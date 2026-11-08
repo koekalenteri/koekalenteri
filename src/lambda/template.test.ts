@@ -410,11 +410,11 @@ describe('service policies', () => {
   // CreateTemplate and UpdateTemplate take no resource type in the Service Authorization Reference,
   // so `*` is the only resource they can have.
   const WITHOUT_RESOURCE = [
-    { action: 'ses:createtemplate', function: 'PutEmailTemplateFunction' },
-    { action: 'ses:updatetemplate', function: 'PutEmailTemplateFunction' },
-    { action: 'ses:createtemplate', function: 'SeedEmailTemplatesFunction' },
-    { action: 'ses:updatetemplate', function: 'SeedEmailTemplatesFunction' },
-  ].map((grant) => `${grant.function} ${grant.action}`)
+    'PutEmailTemplateFunction ses:createtemplate',
+    'PutEmailTemplateFunction ses:updatetemplate',
+    'SeedEmailTemplatesFunction ses:createtemplate',
+    'SeedEmailTemplatesFunction ses:updatetemplate',
+  ]
 
   const arn = (service: string, resource: string) =>
     `!Sub arn:\${AWS::Partition}:${service}:\${AWS::Region}:\${AWS::AccountId}:${resource}`
