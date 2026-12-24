@@ -1,5 +1,6 @@
 import type { APIGatewayProxyEvent } from 'aws-lambda'
 import type { AuditActor } from '../../lib/audit'
+import type { FormatOwner } from '../../lib/event'
 import type { OpenPayment } from '../../lib/payment'
 import type {
   EmailTemplateId,
@@ -21,10 +22,12 @@ import {
   registrationCancelledAudit,
 } from '../../lib/audit'
 import { objectsDiffer } from '../../lib/diff'
+import { isRunClass } from '../../lib/eventClass'
 import { getPaymentPicture } from '../../lib/payment'
 import {
   getRegistrationClass,
   getRegistrationGroupKey,
+  isRegistrationClass,
   isStarter,
   NEW_REGISTRATION_WORKFLOW_FIELDS,
   PUBLIC_REGISTRATION_FIELDS,
@@ -32,11 +35,12 @@ import {
   resolveOwnerPerson,
 } from '../../lib/registration'
 import { withRegistrationDayKeys } from '../../lib/storedDays'
+import { entryTeamError, storedTeamEntry } from '../../lib/team'
 import { isObject, mapWithConcurrency } from '../../lib/utils'
 import { CONFIG } from '../config'
 import { audit, eventAuditKey, registrationAuditKey } from './audit'
 import { emailTo, registrationEmailTags, registrationEmailTemplateData, sendTemplatedMail } from './email'
-import { LambdaError } from './lambda'
+import { httpError, LambdaError } from './lambda'
 import { logger } from './log'
 import { createPatch } from './patch'
 import {
@@ -146,6 +150,18 @@ export const authorizeRegistrationRead = (
   return authorizeRegistrationEdit(event, registration)
 }
 
+/**
+ * The participant's workflow flags, each with the fields that go with it. A participant sets one, never
+ * clears it: clearing is the organizer's. A new registration sets none.
+ */
+const ONE_WAY_PARTICIPANT_FLAGS = [
+  { fields: ['cancelled', 'cancelReason'], flag: 'cancelled' },
+  { fields: ['confirmed'], flag: 'confirmed' },
+  { fields: ['invitationRead'], flag: 'invitationRead' },
+] as const satisfies ReadonlyArray<{ fields: ReadonlyArray<keyof JsonRegistration>; flag: keyof JsonRegistration }>
+
+const ONE_WAY_PARTICIPANT_FIELDS = ONE_WAY_PARTICIPANT_FLAGS.flatMap(({ fields }) => fields)
+
 export const publicRegistrationPatch = (input: Patch<JsonRegistration>, update: boolean): Patch<JsonRegistration> => {
   const result: Patch<JsonRegistration> = {}
   const fields = update ? PUBLIC_REGISTRATION_UPDATE_FIELDS : PUBLIC_REGISTRATION_FIELDS
@@ -153,21 +169,29 @@ export const publicRegistrationPatch = (input: Patch<JsonRegistration>, update: 
     if (Object.hasOwn(input, field)) Object.assign(result, { [field]: input[field] })
   }
 
-  if (!update) {
-    delete result.cancelReason
-    delete result.cancelled
-    delete result.confirmed
-    delete result.invitationRead
-  } else {
-    // Participant workflow flags are one-way transitions. Clearing them is organizer-only.
-    if (result.cancelled !== true) {
-      delete result.cancelled
-      delete result.cancelReason
-    }
-    if (result.confirmed !== true) delete result.confirmed
-    if (result.invitationRead !== true) delete result.invitationRead
+  for (const { fields: flagFields, flag } of ONE_WAY_PARTICIPANT_FLAGS) {
+    if (update && result[flag] === true) continue
+    for (const field of flagFields) delete result[field]
   }
   return result
+}
+
+/**
+ * The stored registration with a participant's operations applied, as it is saved: what they removed
+ * stays removed, a team among them (KOE-1721), and a workflow flag they tried
+ * to clear keeps its stored value, by the rule of `publicRegistrationPatch`. The row is a copy of its
+ * own: applying the operations shares every part they leave alone with the stored row, and the save
+ * writes into its row (the official results, the days as keys) before comparing it with the stored one.
+ */
+export const withParticipantFlagsKept = (patched: JsonRegistration, existing: JsonRegistration): JsonRegistration => {
+  const allowed = publicRegistrationPatch(patched, true)
+  const row: JsonRegistration = structuredClone(patched)
+  for (const field of ONE_WAY_PARTICIPANT_FIELDS) {
+    if (Object.hasOwn(allowed, field)) continue
+    if (Object.hasOwn(existing, field)) Object.assign(row, { [field]: existing[field] })
+    else delete row[field]
+  }
+  return row
 }
 
 /**
@@ -462,14 +486,15 @@ export const sendTemplatedEmailToEventRegistrations = async (
   return { failed, ok }
 }
 
-/**
- * Group registrations by class or eventType
- */
-export const groupRegistrationsByClass = (registrations: JsonRegistration[]): Record<string, JsonRegistration[]> => {
+/** Group registrations by class, or a classless trial's under its format (`getRegistrationClass`). */
+export const groupRegistrationsByClass = (
+  registrations: JsonRegistration[],
+  event: FormatOwner
+): Record<string, JsonRegistration[]> => {
   const result: Record<string, JsonRegistration[]> = {}
 
   for (const reg of registrations) {
-    const classKey = getRegistrationClass(reg)
+    const classKey = getRegistrationClass(reg, event)
     result[classKey] = result[classKey] || []
     result[classKey].push(reg)
   }
@@ -605,4 +630,41 @@ export const hasRegistrationChanges = (existing: JsonRegistration, data: JsonReg
     withRegistrationDayKeys(omitTechnicalRegistrationFields(existing)),
     withRegistrationDayKeys(omitTechnicalRegistrationFields(data))
   )
+}
+
+/**
+ * An entry's class is a class the event runs (KOE-674): one of its class days, an own class's among
+ * them (`isRunClass`). A trial without classes takes none but an official one, as before. Only a class
+ * the save sets or changes is read, so a stored entry whose class the event no longer runs is saved as
+ * it is.
+ */
+export const assertEntryClass = (
+  data: Pick<JsonRegistration, 'class'>,
+  existing: Pick<JsonRegistration, 'class'> | undefined,
+  event: Parameters<typeof isRunClass>[0]
+) => {
+  const eventClass = data.class
+  if (!eventClass || eventClass === existing?.class) return
+  const known = event.classes?.length ? isRunClass(event, eventClass) : isRegistrationClass(eventClass)
+  if (!known) {
+    throw httpError(400, { error: 'invalidClass', message: `Bad request: the event runs no class ${eventClass}` })
+  }
+}
+
+/**
+ * The team an entry names (KOE-1721), held to the one rule both the participant's and the secretary's
+ * save read (`entryTeamError`): a name, written only where the event asks for one. A stored team stays
+ * the entry's to save as it is. It is stored as its tidied name alone (`storedTeamEntry`), whatever else
+ * the request carried.
+ */
+export const assertEntryTeam = (
+  data: JsonRegistration,
+  existing: JsonRegistration | undefined,
+  event: Pick<JsonConfirmedEvent, 'teamCompetition'>
+) => {
+  const reason = entryTeamError(event, data.teamEntry, existing?.teamEntry)
+  if (reason) {
+    throw httpError(400, { error: 'invalidTeamEntry', message: 'Bad request: the team cannot be named', reason })
+  }
+  if (data.teamEntry) data.teamEntry = storedTeamEntry(data.teamEntry)
 }

@@ -33,7 +33,7 @@ All client messages are JSON objects sent to `$default`.
 
 | Action                             | Payload                                                                                                                                         | Result                                                                                                                                                                                                                                                                                                         |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authenticate                       | `{ "action": "authenticate", "token": "<cognito-id-token>" }`                                                                                   | Verifies the Cognito ID token, resolves application authorization, and stores `userId`, `memberOf`, `admin`, and token expiry on the connection.                                                                                                                                                               |
+| Authenticate                       | `{ "action": "authenticate", "token": "<cognito-id-token>" }`                                                                                   | Verifies the Cognito ID token, resolves the application user, also one without a role, and stores `userId`, `admin` (a boolean), `memberOf` (when not empty) and token expiry on the connection.                                                                                                               |
 | Subscribe to admin                 | `{ "action": "subscribe", "channel": "admin" }`                                                                                                 | Marks the connection as admin-subscribed. The connection must be an admin or belong to at least one organizer. Acknowledged with `{ adminSubscribed: true }`, which the client's re-read depends on ("After a reconnect").                                                                                     |
 | Subscribe to event                 | `{ "action": "subscribe", "channel": "event", "eventId": "<event-id>" }`                                                                        | Subscribes the connection to one event's admin updates. The connection must be an admin or member of the event organizer. Acknowledged with `{ eventId, subscribed: true }`.                                                                                                                                   |
 | Subscribe to public start list     | `{ "action": "subscribe", "channel": "public-event", "eventId": "<event-id>" }`                                                                 | Watches one event's published start list. No authentication, and the connection stays in the public audience, so it keeps receiving the event patches broadcast to every anonymous connection. Acknowledged with `{ eventId, subscribed: true }`, which the client answers with a fetch ("After a reconnect"). |
@@ -45,6 +45,14 @@ All client messages are JSON objects sent to `$default`.
 | Keepalive                          | `{ "action": "ping" }`                                                                                                                          | Answered with `{ pong: true }` without a connection lookup. API Gateway closes a WebSocket after 10 minutes without traffic, so clients ping well inside that window rather than reconnecting, and once on waking to find out whether the socket is still alive ("After a reconnect").                         |
 
 Authentication is optional for public broadcasts, but required for admin and event subscriptions.
+
+Authentication says who the user is; each channel decides what they may see. A signed-in user
+without admin or club roles authenticates (`admin: false`, no `memberOf`), keeps the public start
+list and registration channels, and is refused the admin and event channels by
+`connectionPolicy.ts` and `subscriptionService.ts` (KOE-1735). The client (`src/hooks/useWebSocket.ts`)
+reads any `{ ok: false, status: 401 }` or `403` answer as a failed authentication and closes the
+socket for good, so it sends the admin and event subscribes only for a user with admin access: the
+hooks that send them mount under `AdminAccessGuard` (KOE-1734).
 
 ## Outbound payload scopes
 
@@ -73,6 +81,7 @@ messages by the same clock (KOE-1516).
 The page (`usePublicStartList` in `src/hooks`) keeps the highest version it has accepted and turns
 away anything older (`isStartListUpToDate` in `src/lib/startList.ts`). The highest version was read
 after every write that has a broadcast behind it, so an open page always ends on what is stored.
+
 - A message the page cannot use as it is, `stale`, or unversioned once a version has been accepted
   (a Lambda from before versions, during a deploy), is answered with a fetch on a request of its own:
   it never joins a fetch already in flight, so it reads after the message that asked for it.
@@ -91,6 +100,7 @@ after every write that has a broadcast behind it, so an open page always ends on
 - Leaving the event cancels its fetches; a fetch for an event the page has left is never shown.
 
 Accepted risks:
+
 - **Same millisecond.** Equal versions are accepted, so of two reads stamped in the same millisecond
   the later arrival wins, whichever read first.
 - **A replayed write among three overlapping saves.** The stamp is taken before the reads, so a slow
@@ -142,6 +152,7 @@ a read started on it sees everything sent before, and anything later arrives on 
 Connections are stored in the configured WebSocket connections DynamoDB table. The table is queried by the `audience-index` GSI using `audience` values `public` and `admin`, and counted per source by the sparse `source-index` GSI, keyed on `sourceBucket` and projecting only `expiresAt`.
 
 Important fields:
+
 - `connectionId`: API Gateway connection ID and table key.
 - `audience`: coarse routing group. New and authenticated connections start as `public`; admin subscriptions and event subscriptions move the connection to `admin`.
 - `userId`: authenticated application user ID.
@@ -158,7 +169,7 @@ Important fields:
 
 - `actions.ts`: public API for publishing patches, viewer updates, and connection counts; best effort, with the strict variants named above.
 - `livePush.ts`: `bestEffort`, the rule that a push never fails the write before it.
-- `authentication.ts`: verifies Cognito ID tokens and maps claims to application authorization.
+- `authentication.ts`: verifies Cognito ID tokens and resolves the application user with their admin flag and clubs; it refuses only a token without a user, never a user without a role.
 - `broadcast.ts`: sends payloads to recipients in bounded-concurrency batches and reports sent, gone, and failed counts.
 - `connectionLifecycle.ts`: handles the connection limits, connection creation, authentication updates, lookup, disconnect cleanup, and viewer notifications.
 - `connectionPolicy.ts`: centralizes expiry and admin/organizer authorization checks.

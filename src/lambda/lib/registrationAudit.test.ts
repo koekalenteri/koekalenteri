@@ -36,6 +36,28 @@ describe('getRegistrationChanges', () => {
     debugSpy.mockRestore()
   })
 
+  it('reports the team the participant named at entry (KOE-1721)', () => {
+    expect(changesOf({ teamEntry: { name: 'Savon Nuuskut 1' } })).toEqual({
+      changes: [
+        {
+          field: 'teamEntry',
+          labelKey: 'registration.teamEntry',
+          next: { text: 'Savon Nuuskut 1' },
+          previous: { state: 'empty' },
+        },
+      ],
+      messageKey: 'audit.changed',
+    })
+  })
+
+  // KOE-1759: the save stores the name alone, so a mark saved in 2.2.0 comes off without a line.
+  it('reports nothing when a first-team mark stored in 2.2.0 comes off', () => {
+    const marked = { name: 'Ykkönen', primary: true }
+    const before = { ...existing(), teamEntry: marked }
+
+    expect(getRegistrationChanges(before, { ...before, teamEntry: { name: 'Ykkönen' } }, event)).toBeUndefined()
+  })
+
   it('reports nothing when nothing the trail follows changed', () => {
     expect(changesOf({ modifiedAt: '2026-01-01T00:00:00.000Z' })).toBeUndefined()
   })

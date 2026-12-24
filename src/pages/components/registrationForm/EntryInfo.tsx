@@ -1,22 +1,25 @@
 import type { SyntheticEvent } from 'react'
 import type {
+  ClassKey,
   DayKey,
   PublicConfirmedEvent,
   Registration,
-  RegistrationClass,
   RegistrationDate,
   RegistrationTime,
   ReserveChoise,
 } from '@/types'
 import Grid from '@mui/material/Grid'
+import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAdminEventRegistrationDates } from '@/hooks/useAdminEventRegistrationDates'
 import { useLocalState } from '@/hooks/useLocalState'
 import { formatDate } from '@/i18n/dates'
-import { eventDates, registrationDates, uniqueClasses } from '@/lib/event'
-import { getRegistrationClass, isRegistrationClass } from '@/lib/registration'
+import { classLabel, eventDates, registrationDates, uniqueClasses } from '@/lib/event'
+import { isEventClass } from '@/lib/eventClass'
+import { getRegistrationClass } from '@/lib/registration'
 import { unique } from '@/lib/utils'
+import { languageAtom } from '@/pages/state/user/atoms'
 import AutocompleteMulti from '../AutocompleteMulti'
 import AutocompleteSingle from '../AutocompleteSingle'
 import CollapsibleSection from '../CollapsibleSection'
@@ -58,8 +61,11 @@ export function EntryInfo({
   reg,
 }: Props) {
   const { t } = useTranslation()
+  const language = useAtomValue(languageAtom)
 
   // Extract label formatters
+  // The registrant picks a class by its name (an own class's, KOE-674); the registration keeps the code.
+  const getClassLabel = useCallback((key: ClassKey) => classLabel(event, key, language), [event, language])
   const getRegDateLabel = useCallback((o: DayKey) => t('dateFormat.wdshort', { date: o }), [t])
   const getTimeSuffix = useCallback(
     (time?: RegistrationTime) => {
@@ -99,7 +105,7 @@ export function EntryInfo({
   }, [classDate, dates, event.id, reg.dates, reg.eventId, regDates])
 
   // Local state for form fields with debounced updates
-  const [selectedClass, setSelectedClass] = useLocalState<RegistrationClass | null | undefined>(reg.class, (value) => {
+  const [selectedClass, setSelectedClass] = useLocalState<ClassKey | null | undefined>(reg.class, (value) => {
     onChange?.({ class: value })
   })
 
@@ -145,7 +151,7 @@ export function EntryInfo({
   const error = errorStates.class ?? errorStates.dates ?? errorStates.reserve
   const datesText = eventIsMultiDay ? reg.dates?.map(getRegDateSummaryLabel).join(' / ') : ''
   const reserveText = reg.reserve ? t(`registration.reserveChoises.${reg.reserve}`) : ''
-  const infoText = [getRegistrationClass(reg), datesText, reserveText].filter(Boolean).join(', ')
+  const infoText = [getClassLabel(getRegistrationClass(reg, event)), datesText, reserveText].filter(Boolean).join(', ')
   const helperText = error ? t('validation.registration.required', { field: 'classesDetails' }) : infoText
 
   // Update filter dates when dates change
@@ -159,10 +165,10 @@ export function EntryInfo({
   }, [dates, filterDates, showDatesFilter])
 
   // Handle class changes
-  const updateClassIfNeeded = useCallback((): RegistrationClass | undefined | null => {
+  const updateClassIfNeeded = useCallback((): ClassKey | undefined | null => {
     // Case 1: Override with provided className
     if (className && reg.class !== className) {
-      return isRegistrationClass(className) ? className : undefined
+      return isEventClass(event, className) ? className : undefined
     }
 
     // Case 2: Current class is invalid, select first available or undefined
@@ -177,11 +183,11 @@ export function EntryInfo({
 
     // No change needed
     return null
-  }, [className, reg.class, classes])
+  }, [className, reg.class, classes, event])
 
   // Helper to get valid dates based on class
   const getValidDates = useCallback(
-    (classValue?: RegistrationClass | null) => {
+    (classValue?: ClassKey | null) => {
       // datesAndTimes is derived from reg.class, so it is stale only while a class change is
       // pending (classValue set) — then the new class's dates are computed from the event.
       const availableDates = classValue ? registrationDates(event, groups, classValue) : datesAndTimes
@@ -259,7 +265,7 @@ export function EntryInfo({
   }, [disabled, getValidDates, handleDateFiltering, onChange, reg.dates, showDatesFilter, updateClassIfNeeded])
 
   // Event handlers
-  const handleClassChange = useCallback((value: RegistrationClass) => setSelectedClass(value), [setSelectedClass])
+  const handleClassChange = useCallback((value: ClassKey) => setSelectedClass(value), [setSelectedClass])
 
   const handleDatesAndTimesChange = useCallback(
     (_e: SyntheticEvent<Element, Event>, value: readonly RegistrationDate[]) => setSelectedDates([...value]),
@@ -292,6 +298,7 @@ export function EntryInfo({
             error={errorStates.class}
             helperText={helperTexts.class}
             label={t('registration.class')}
+            getOptionLabel={getClassLabel}
             onChange={handleClassChange}
             options={classes}
             value={selectedClass ?? undefined}

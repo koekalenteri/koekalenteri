@@ -5,6 +5,7 @@ import { createElement } from 'react'
 import { eventWithStaticDates } from '@/__mockData__/events'
 import { exportEventToStage, putEvent, putResultsPublished } from '@/api/event'
 import { putStationTurn } from '@/api/station'
+import { getChanges } from '@/lib/utils'
 import { TEST_ID_TOKEN } from '@/test-utils/utils'
 import {
   adminSaveEventAtom,
@@ -28,6 +29,37 @@ describe('buildEventSavePatch', () => {
     expect(buildEventSavePatch(event, current)).toEqual({
       id: current.id,
       kcId: null,
+    })
+  })
+
+  // KOE-1745: the server merges a changed object key by key, so a key taken out of it goes as null.
+  it('carries a key taken out of a changed object as null, at any depth', () => {
+    const current = {
+      ...eventWithStaticDates,
+      names: { en: 'Test', fi: 'Koe' },
+      teamCompetition: { askAtEntry: true, days: [eventWithStaticDates.startDate], litters: true },
+    }
+    const event = { ...current, names: { fi: 'Koe' }, teamCompetition: { litters: true } }
+    const expected = {
+      id: current.id,
+      names: { en: null, fi: 'Koe' },
+      teamCompetition: { askAtEntry: null, days: null, litters: true },
+    }
+
+    expect(buildEventSavePatch(event, current)).toEqual(expected)
+    expect(buildEventSavePatch(event, current, getChanges(current, event))).toEqual(expected)
+  })
+
+  it('takes the fields of the official before out when another is picked', () => {
+    const current = {
+      ...eventWithStaticDates,
+      official: { email: 'vanha@example.com', id: 'old', name: 'Vanha', phone: '040 1' },
+    }
+    const event = { ...current, official: { email: 'uusi@example.com', id: 'new', name: 'Uusi' } }
+
+    expect(buildEventSavePatch(event, current, getChanges(current, event))).toEqual({
+      id: current.id,
+      official: { ...event.official, phone: null },
     })
   })
 
@@ -281,6 +313,39 @@ describe('adminSaveEventAtom (KOE-1666)', () => {
       undefined,
       undefined
     )
+  })
+
+  // KOE-1736: the list's selection is shared by every tab and may be another event; the save is still a
+  // patch against the event it saves, so a cleared field goes as a removal.
+  describe('while the list has another event selected', () => {
+    // Ids of their own: the mocked list holds rows the other tests' saves have changed.
+    const stored = { ...eventWithStaticDates, id: 'edited', kcId: 123456 }
+    const other = { ...eventWithStaticDates, id: 'other' }
+    const { kcId: _kcId, ...cleared } = stored
+    const selectOther = () => {
+      const store = createStore()
+      store.set(adminEventsAtom, [stored, other])
+      store.set(adminEventIdAtom, other.id)
+      vi.mocked(putEvent).mockResolvedValueOnce(stored)
+      return store
+    }
+
+    it('sends the form changes as a patch', async () => {
+      await selectOther().set(adminSaveEventAtom, { event: cleared, formChanges: { kcId: null } })
+
+      expect(putEvent).toHaveBeenCalledWith({ id: stored.id, kcId: null }, TEST_ID_TOKEN, undefined, undefined)
+    })
+
+    it('sends a patch from the actions too', async () => {
+      const store = selectOther()
+      const { result } = renderHook(() => useAdminEventActions(), {
+        wrapper: ({ children }) => createElement(Provider, { store }, children),
+      })
+
+      await act(() => result.current.save(cleared))
+
+      expect(putEvent).toHaveBeenCalledWith({ id: stored.id, kcId: null }, TEST_ID_TOKEN)
+    })
   })
 })
 

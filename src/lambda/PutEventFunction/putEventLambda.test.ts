@@ -2,18 +2,21 @@ import type { SubmittedTask } from '../../lib/results'
 import type {
   EventRotationGroup,
   EventStation,
+  EventTeam,
   JsonConfirmedEvent,
   JsonDogEvent,
   JsonEventResult,
   JsonRegistration,
   JsonUser,
   Patch,
+  TeamCompetition,
 } from '../../types'
 import { vi } from 'vitest'
 import { jsonRegistrationsToEventWithParticipantsInvited } from '../../__mockData__/registrations'
 import { legacyDayValue } from '../../test-utils/finnishDays'
 import koemuotoNOWT from '../lib/KLIntegraatio-fixtures/koemuoto-NOWT.json'
 import { constructAPIGwEvent } from '../test-utils/helpers'
+import { conditionalCheckFailure, registrationStore } from '../test-utils/registrationStore'
 // Loaded before the clock is faked: @date-fns/tz's TZDate extends the Date it finds at load, and on a
 // fake Date it formats in the host zone, so a CI runner in UTC read Finnish midnight as the day before.
 import '../../i18n/dates'
@@ -48,6 +51,7 @@ vi.doMock('../lib/event', () => ({
   findQualificationStartDate: vi.fn(),
   getEvent: vi.fn(),
   patchEvent: vi.fn(),
+  repairReadyRegistrationGroups: vi.fn().mockResolvedValue([]),
   saveEvent: vi.fn(),
   updateRegistrations: vi.fn(),
 }))
@@ -58,24 +62,13 @@ const mockReadEventRegistrations = vi.fn()
  * and the event save write here, and the readers read back what was written.
  */
 const storedRegistrations = new Map<string, JsonRegistration>()
-const storeEventResult = (id: string, eventResult: JsonEventResult) => {
-  const registration = storedRegistrations.get(id)
-  if (registration) storedRegistrations.set(id, { ...registration, eventResult })
-}
-/** Writes over the result it was recomputed from only, as the repository's condition does. */
-const mockWriteRecomputedEventResult = vi.fn(
-  async (_eventId: string, id: string, eventResult: JsonEventResult, previousUpdatedAt: string) => {
-    if (storedRegistrations.get(id)?.eventResult?.updatedAt !== previousUpdatedAt) return false
-    storeEventResult(id, eventResult)
-    return true
-  }
-)
+/** Writes over the result it was worked out from only, as the repository's condition does. */
+const results = registrationStore(storedRegistrations)
+const mockWriteEventResult = vi.fn(results.writeEventResult)
 vi.doMock('../lib/repositories/registrationRepository', () => ({
   readEventRegistrations: mockReadEventRegistrations,
-  updateRegistrationField: vi.fn(async (_eventId: string, id: string, field: string, value: JsonEventResult) => {
-    if (field === 'eventResult') storeEventResult(id, value)
-  }),
-  writeRecomputedEventResult: mockWriteRecomputedEventResult,
+  readRegistration: results.readRegistration,
+  writeEventResult: mockWriteEventResult,
 }))
 
 /** A dog picked into a group of the class, and invited: nothing left for the start list to wait on. */
@@ -116,9 +109,13 @@ const {
   findQualificationStartDate,
   getEvent,
   patchEvent,
+  repairReadyRegistrationGroups,
   saveEvent,
   updateRegistrations,
 } = await import('../lib/event')
+const repairReadyRegistrationGroupsMock = repairReadyRegistrationGroups as import('vitest').Mock<
+  typeof repairReadyRegistrationGroups
+>
 const findEventWithKcGuidMock = findEventWithKcGuid as import('vitest').Mock<typeof findEventWithKcGuid>
 const findEventWithKcIdMock = findEventWithKcId as import('vitest').Mock<typeof findEventWithKcId>
 const findQualificationStartDateMock = findQualificationStartDate as import('vitest').Mock<
@@ -206,6 +203,8 @@ describe('putEventLambda', () => {
     getEventMock.mockReset()
     mockReadOrganizer.mockImplementation(async (id: string) => ({ id, kcId: 1, name: `Club ${id}` }))
     patchEventMock.mockImplementation(async (_id, _existing, next) => ({ event: next }))
+    // A test's queued answer it did not consume must not reach the next test.
+    mockReadEventRegistrations.mockReset()
     mockReadEventRegistrations.mockResolvedValue([
       invitedParticipant(),
       invitedParticipant('ALO'),
@@ -462,7 +461,7 @@ describe('putEventLambda', () => {
       getEventMock.mockResolvedValueOnce({
         ...mockEvent,
         eventType: 'NOWT',
-        stations: [{ date: '2026-09-12', id: 'post-1', number: 1 }],
+        stations: [{ date: '2025-06-01', id: 'post-1', number: 1 }],
       })
 
       const res = await putEventLambda(
@@ -485,8 +484,8 @@ describe('putEventLambda', () => {
 
     describe('rotation groups against the merged event (KOE-1665)', () => {
       const posts: EventStation[] = [
-        { date: '2026-09-12', id: 'post-1', number: 1 },
-        { date: '2026-09-12', id: 'post-2', number: 2 },
+        { date: '2025-06-01', id: 'post-1', number: 1 },
+        { date: '2025-06-01', id: 'post-2', number: 2 },
       ]
       const rotations: EventRotationGroup[] = [
         { class: 'ALO', exercises: [{ stationId: 'post-1' }, { stationId: 'post-2' }] },
@@ -516,6 +515,8 @@ describe('putEventLambda', () => {
         const res = await putEventLambda(
           constructAPIGwEvent({
             ...mockEvent,
+            // A whole event carries its classes, and a save of the classes keeps only the groups of the classes it runs.
+            classes: [{ class: 'ALO', date: '2025-06-01' }],
             eventType: 'NOWT',
             rotations: [{ class: 'ALO', exercises: [{ stationId: 'post-1' }], firstNumber: 9, lastNumber: 1 }],
             stations: posts,
@@ -1788,6 +1789,1201 @@ describe('putEventLambda', () => {
     expect(saveEventMock).not.toHaveBeenCalled()
   })
 
+  // KOE-1736: an exercise's own maximum and half points, only for an unofficial trial following NOWT.
+  describe('the exercise scoring of an unofficial trial (KOE-1736)', () => {
+    const hankinome: JsonDogEvent = { ...mockEvent, eventType: 'Hankinome', officialFormat: 'NOWT' }
+    const patch = async (stored: JsonDogEvent, body: Record<string, unknown>) => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method: 'PATCH' }))
+    }
+
+    it('stores a maximum and half points for a trial following NOWT', async () => {
+      const exerciseScoring = { halfPoints: true, maxPoints: 30 }
+      const res = await patch(hankinome, { exerciseScoring })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ exerciseScoring })
+      )
+    })
+
+    it('keeps the setting once a post has run a turn', async () => {
+      const turn = {
+        dogs: [{ name: 'Dog', number: 1 }],
+        id: 'turn-1',
+        registrationIds: ['run-1'],
+        startedAt: '2026-09-12T08:00:00.000Z',
+        stationId: 'post-1',
+      }
+      const run: JsonDogEvent = { ...hankinome, exerciseScoring: { maxPoints: 30 }, turns: [turn] }
+      const res = await patch(run, { exerciseScoring: { maxPoints: 24 } })
+
+      expect(res.statusCode).toEqual(409)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'exerciseScoringLocked' })
+    })
+
+    it.each([
+      ['an official trial', { ...mockEvent, eventType: 'NOWT' }],
+      ['a trial following no NOWT', { ...hankinome, officialFormat: 'NOU' as const }],
+    ])('refuses the setting on %s', async (_name, stored) => {
+      const res = await patch(stored, { exerciseScoring: { maxPoints: 30 } })
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'invalidExerciseScoring' })
+    })
+
+    it('refuses an odd maximum in whole points', async () => {
+      const res = await patch(hankinome, { exerciseScoring: { maxPoints: 25 } })
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({ errors: [{ kind: 'oddWithoutHalves' }] })
+    })
+
+    // The trial's format is the secretary's to change: a setting the trial no longer qualifies for is
+    // removed, the save is not refused.
+    describe('once the trial no longer follows NOWT', () => {
+      const scored: JsonDogEvent = { ...hankinome, exerciseScoring: { halfPoints: true, maxPoints: 30 } }
+      const savedWithoutScoring = () =>
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          expect.anything(),
+          expect.not.objectContaining({ exerciseScoring: expect.anything() })
+        )
+
+      it.each<[string, JsonDogEvent, Record<string, unknown>]>([
+        ['a save of another format', scored, { officialFormat: 'NOME-B' }],
+        ['a save that clears the format', scored, { officialFormat: null }],
+        // A whole event repeats the stored setting beside the new format.
+        ['a whole-event save of another format', scored, { ...scored, officialFormat: 'NOME-B' }],
+        // A row a save left with the setting while it took another format.
+        ['any later save', { ...scored, officialFormat: 'NOME-B' }, { name: 'Uusi nimi' }],
+      ])('drops the setting on %s', async (_name, stored, body) => {
+        const res = await patch(stored, body)
+
+        expect(res.statusCode).toEqual(200)
+        savedWithoutScoring()
+      })
+
+      it('drops a setting left behind even when a post has run a turn', async () => {
+        const turn = {
+          dogs: [{ name: 'Dog', number: 1 }],
+          id: 'turn-1',
+          registrationIds: ['run-1'],
+          startedAt: '2026-09-12T08:00:00.000Z',
+          stationId: 'post-1',
+        }
+        const res = await patch({ ...scored, officialFormat: 'NOME-B', turns: [turn] }, { name: 'Uusi nimi' })
+
+        expect(res.statusCode).toEqual(200)
+        savedWithoutScoring()
+      })
+    })
+  })
+
+  // KOE-674: an unofficial event's own classes, checked on the merged event through the real rule.
+  describe('the own classes of an unofficial event (KOE-674)', () => {
+    const derby = { code: 'DERBY', name: { fi: 'Derby' } }
+    const veterans = { code: 'VET10', name: { fi: 'Veteraanit' } }
+    const own: JsonDogEvent = {
+      ...mockEvent,
+      classes: [
+        { class: 'DERBY', date: '2025-06-01' },
+        { class: 'VET10', date: '2025-06-02' },
+      ],
+      eventType: 'Labradorien derby',
+      ownClasses: [derby, veterans],
+    }
+    const patch = async (stored: JsonDogEvent, body: Record<string, unknown>) => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method: 'PATCH' }))
+    }
+
+    it('stores own classes, each with its class day, without reading the entries of an event with none', async () => {
+      const { classes, ownClasses } = own
+
+      const res = await patch({ ...mockEvent, eventType: own.eventType }, { classes, ownClasses })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ ownClasses })
+      )
+      expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['on an official type', { eventType: 'NOWT' }, { kind: 'officialType' }],
+      [
+        'with a code that is no code',
+        { ownClasses: [{ ...derby, code: 'DERBY 1' }, veterans] },
+        { code: 'DERBY 1', kind: 'badCode' },
+      ],
+      [
+        'without a class day',
+        { classes: [{ class: 'DERBY', date: '2025-06-01' }] },
+        { code: 'VET10', kind: 'noClassDay' },
+      ],
+      [
+        'without a Finnish name',
+        { ownClasses: [derby, { ...veterans, name: { en: 'Veterans' } }] },
+        { code: 'VET10', kind: 'unnamed' },
+      ],
+      [
+        'with a code twice',
+        { ownClasses: [derby, veterans, { ...derby, name: { fi: 'Toinen' } }] },
+        { code: 'DERBY', kind: 'codeTwice' },
+      ],
+      [
+        'with a class day of no own class',
+        { classes: [...own.classes, { class: 'ALO', date: '2025-06-02' }] },
+        { code: 'ALO', kind: 'notOwnClass' },
+      ],
+      ['taken away while their class days stay', { ownClasses: [] }, { code: 'DERBY', kind: 'notOwnClass' }],
+    ])('refuses own classes %s', async (_name, body, error) => {
+      const res = await patch(own, body)
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({
+        error: 'invalidOwnClasses',
+        errors: expect.arrayContaining([error]),
+      })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses own classes that are not a list of named codes', async () => {
+      const res = await patch(own, { ownClasses: [{ code: 1, name: { fi: 'Derby' } }] })
+
+      expect(res.statusCode).toEqual(400)
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    // The event's count of entries holds neither a cancelled nor an unpaid registration; both keep their class.
+    const renamed = {
+      classes: [own.classes[0], { class: 'VET', date: '2025-06-02' }],
+      ownClasses: [derby, { ...veterans, code: 'VET' }],
+    }
+
+    it.each([
+      ['an entry', {}],
+      ['a cancelled entry', { cancelled: true }],
+      ['an unpaid entry', { state: 'creating' }],
+    ])('refuses changing a code %s holds, whatever the count of entries', async (_name, registration) => {
+      mockReadEventRegistrations.mockResolvedValue([
+        { ...invitedParticipant(), class: 'DERBY' },
+        { ...invitedParticipant(), ...registration, class: 'VET10' },
+      ])
+
+      const res = await patch({ ...own, entries: 0 }, renamed)
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({
+        error: 'invalidOwnClasses',
+        errors: [{ code: 'VET10', kind: 'registered' }],
+      })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('stores a changed code once no registration holds it', async () => {
+      mockReadEventRegistrations.mockResolvedValue([{ ...invitedParticipant(), class: 'DERBY' }])
+
+      expect((await patch(own, renamed)).statusCode).toEqual(200)
+    })
+
+    it.each([
+      ['an empty list', []],
+      ['a null', null],
+    ])('refuses taking the own classes away with %s while an entry holds one', async (_name, ownClasses) => {
+      mockReadEventRegistrations.mockResolvedValue([{ ...invitedParticipant(), cancelled: true, class: 'DERBY' }])
+
+      const res = await patch(own, { classes: [{ class: 'ALO', date: '2025-06-01' }], ownClasses })
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({ errors: [{ code: 'DERBY', kind: 'registered' }] })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('stores the own classes taken away once no registration holds one', async () => {
+      mockReadEventRegistrations.mockResolvedValue([{ ...invitedParticipant(), class: 'ALO' }])
+
+      const res = await patch(own, { classes: [{ class: 'ALO', date: '2025-06-01' }], ownClasses: null })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        own,
+        expect.not.objectContaining({ ownClasses: expect.anything() })
+      )
+    })
+
+    it('refuses a class day of no official class on an event without own classes', async () => {
+      const res = await patch(mockEvent, { classes: [{ class: 'DERBY', date: '2025-06-01' }] })
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({ errors: [{ code: 'DERBY', kind: 'notOwnClass' }] })
+    })
+
+    it('reads no entries for a save that keeps every class the event had', async () => {
+      const res = await patch(
+        { ...own, entries: 2 },
+        { ownClasses: [veterans, { ...derby, name: { fi: 'Derby 2026' } }] }
+      )
+
+      expect(res.statusCode).toEqual(200)
+      expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+    })
+
+    it('leaves the own classes unchecked by a save that carries nothing they rest on', async () => {
+      const res = await patch({ ...own, classes: [] }, { name: 'Uusi nimi' })
+
+      expect(res.statusCode).toEqual(200)
+    })
+
+    // The posts and the running order of a trial that follows NOWT: a group for each class.
+    describe('the running order of a class taken away', () => {
+      const stations: EventStation[] = [{ date: '2025-06-01', id: 'post-1', number: 1 }]
+      const derbyGroup: EventRotationGroup = { class: 'DERBY', exercises: [{ stationId: 'post-1' }] }
+      const veteransGroup: EventRotationGroup = { class: 'VET10', exercises: [{ stationId: 'post-1' }] }
+      const following: JsonDogEvent = {
+        ...own,
+        officialFormat: 'NOWT',
+        rotations: [derbyGroup, veteransGroup],
+        stations,
+      }
+      const withoutVeterans = { classes: [own.classes[0]], ownClasses: [derby] }
+
+      beforeEach(() => mockReadEventRegistrations.mockResolvedValue([{ ...invitedParticipant(), class: 'DERBY' }]))
+
+      it('drops the groups of the class with the class', async () => {
+        const res = await patch(following, withoutVeterans)
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          expect.anything(),
+          expect.objectContaining({ rotations: [derbyGroup] })
+        )
+      })
+
+      // A save of the whole event carries the stored groups back with the classes.
+      it('saves the whole event that still carries the group of the class taken away', async () => {
+        const res = await patch(following, { ...following, ...withoutVeterans, entryEndDate: '2025-05-20' })
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          expect.anything(),
+          expect.objectContaining({ rotations: [derbyGroup] })
+        )
+      })
+
+      it('still refuses a save of the groups alone that names a class the event does not run', async () => {
+        const res = await patch(
+          { ...following, ...withoutVeterans, rotations: [derbyGroup] },
+          {
+            rotations: [derbyGroup, veteransGroup],
+          }
+        )
+
+        expect(res.statusCode).toEqual(400)
+        expect(JSON.parse(res.body)).toMatchObject({ errors: [{ group: 1, kind: 'unknownClass' }] })
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+
+      // An event left without classes keys a group as a classless dog, never by a class code.
+      it('drops the group of the last class taken away', async () => {
+        mockReadEventRegistrations.mockResolvedValue([])
+
+        const res = await patch(
+          { ...following, ...withoutVeterans, rotations: [derbyGroup] },
+          { classes: [], ownClasses: null }
+        )
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          expect.anything(),
+          expect.objectContaining({ rotations: [] })
+        )
+      })
+    })
+  })
+
+  // KOE-1741: a change of the trial's days takes its posts and their groups along, never refusing.
+  describe('the posts and groups when the days change (KOE-1741)', () => {
+    const first: EventStation = { date: '2025-06-01', id: 'post-1', number: 1 }
+    const second: EventStation = { date: '2025-06-02', id: 'post-2', number: 1 }
+    const firstDay: EventRotationGroup = { class: 'ALO', exercises: [{ stationId: 'post-1' }] }
+    const secondDay: EventRotationGroup = { class: 'ALO', exercises: [{ stationId: 'post-2' }] }
+    const nowt: JsonDogEvent = {
+      ...mockEvent,
+      classes: [
+        { class: 'ALO', date: '2025-06-01' },
+        { class: 'ALO', date: '2025-06-02' },
+      ],
+      eventType: 'NOWT',
+      rotations: [firstDay, secondDay],
+      stations: [first, second],
+    }
+    const patch = async (stored: JsonDogEvent, body: Record<string, unknown>) => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method: 'PATCH' }))
+    }
+    const expectSaved = (fields: Partial<JsonDogEvent>) =>
+      expect(patchEventMock).toHaveBeenCalledWith('existing', expect.anything(), expect.objectContaining(fields))
+
+    beforeEach(() => mockReadEventRegistrations.mockResolvedValue([]))
+
+    // The event form sends what it changed: the days and the classes it moved with the start.
+    it.each<[string, Partial<JsonDogEvent>, EventStation[], EventRotationGroup[]]>([
+      [
+        'a start moved with the same length',
+        {
+          classes: [
+            { class: 'ALO', date: '2025-06-08' },
+            { class: 'ALO', date: '2025-06-09' },
+          ],
+          endDate: '2025-06-09',
+          startDate: '2025-06-08',
+        },
+        [
+          { ...first, date: '2025-06-08' },
+          { ...second, date: '2025-06-09' },
+        ],
+        [firstDay, secondDay],
+      ],
+      [
+        'a day added at the start',
+        {
+          classes: [
+            { class: 'ALO', date: '2025-05-31' },
+            { class: 'ALO', date: '2025-06-01' },
+          ],
+          endDate: '2025-06-02',
+          startDate: '2025-05-31',
+        },
+        [
+          { ...first, date: '2025-05-31' },
+          { ...second, date: '2025-06-01' },
+        ],
+        [firstDay, secondDay],
+      ],
+      ['a day added at the end', { endDate: '2025-06-03' }, [first, second], [firstDay, secondDay]],
+      [
+        'the last day taken away',
+        { classes: [{ class: 'ALO', date: '2025-06-01' }], endDate: '2025-06-01' },
+        [first],
+        [firstDay],
+      ],
+      [
+        'a start moved past the first day',
+        {
+          classes: [{ class: 'ALO', date: '2025-06-02' }],
+          endDate: '2025-06-02',
+          startDate: '2025-06-02',
+        },
+        [{ ...first, date: '2025-06-02' }],
+        [firstDay],
+      ],
+    ])('moves the posts and their groups along with %s', async (_name, body, stations, rotations) => {
+      const res = await patch(nowt, body)
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({ rotations, stations })
+    })
+
+    it('moves the posts of a whole-event save that carries them back as stored', async () => {
+      const res = await patch(nowt, {
+        ...nowt,
+        classes: [
+          { class: 'ALO', date: '2025-06-08' },
+          { class: 'ALO', date: '2025-06-09' },
+        ],
+        endDate: '2025-06-09',
+        startDate: '2025-06-08',
+      })
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({
+        rotations: [firstDay, secondDay],
+        stations: [
+          { ...first, date: '2025-06-08' },
+          { ...second, date: '2025-06-09' },
+        ],
+      })
+    })
+
+    it('keeps the day a save gives a post itself', async () => {
+      const res = await patch(nowt, {
+        endDate: '2025-06-09',
+        startDate: '2025-06-08',
+        stations: [
+          { ...first, date: '2025-06-09' },
+          { ...second, date: '2025-06-08' },
+        ],
+      })
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({
+        stations: [
+          { ...first, date: '2025-06-09' },
+          { ...second, date: '2025-06-08' },
+        ],
+      })
+    })
+
+    // A row an earlier save left with posts on a day the trial no longer has.
+    it('drops the posts and groups already off the days on the next save of the days', async () => {
+      const stored: JsonDogEvent = { ...nowt, endDate: '2025-06-01' }
+
+      const res = await patch(stored, { endDate: '2025-06-01', startDate: '2025-06-01' })
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({ rotations: [firstDay], stations: [first] })
+    })
+
+    it('leaves the posts alone on a save that carries neither the days nor the posts', async () => {
+      const stored: JsonDogEvent = { ...nowt, endDate: '2025-06-01' }
+
+      const res = await patch(stored, { name: 'Uusi nimi' })
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({ rotations: [firstDay, secondDay], stations: [first, second] })
+    })
+
+    // The live timeline names its posts by id: a post that has run a turn keeps its day.
+    /** A turn run at a post: the live timeline names the post by its id. */
+    const turnAt = (stationId: string) => ({
+      dogs: [],
+      id: `turn-${stationId}`,
+      registrationIds: [],
+      startedAt: '2025-06-01T08:00:00.000Z',
+      stationId,
+    })
+
+    it.each([
+      ['drop', 'post-2', { classes: [nowt.classes[0]], endDate: '2025-06-01' }],
+      [
+        'move',
+        'post-1',
+        {
+          classes: [
+            { class: 'ALO', date: '2025-06-08' },
+            { class: 'ALO', date: '2025-06-09' },
+          ],
+          endDate: '2025-06-09',
+          startDate: '2025-06-08',
+        },
+      ],
+    ])('refuses a change of the days that would %s a post that has run a turn', async (_verb, stationId, body) => {
+      const res = await patch({ ...nowt, turns: [turnAt(stationId)] }, body)
+
+      expect(res.statusCode).toEqual(409)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'stationDaysLocked' })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    // The lock is the run post's alone: the day that has run stays, the other goes.
+    it('saves a change of the days that leaves every post that has run a turn on its day', async () => {
+      const res = await patch(
+        { ...nowt, turns: [turnAt('post-1')] },
+        { classes: [nowt.classes[0]], endDate: '2025-06-01' }
+      )
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({ rotations: [firstDay], stations: [first] })
+    })
+
+    // A copy is saved as a new event: its posts are on its days, moved there by the copy and the form.
+    it('keeps the posts and groups of a new event on its days', async () => {
+      signIn(mockSecretary)
+      const { id: _id, ...copy } = { ...nowt, name: 'Kopio' }
+
+      const res = await putEventLambda(constructAPIGwEvent<Partial<JsonDogEvent>>(copy))
+
+      expect(res.statusCode).toEqual(200)
+      expect(saveEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'new-id', rotations: [firstDay, secondDay], stations: [first, second] })
+      )
+    })
+  })
+
+  // KOE-1752: the day groups and the places per day follow the trial's days. The event form moves them
+  // itself, as it moves the classes, so what a save carries is on the days it gives; what a save leaves
+  // out (a form loaded before) still holds the stored days and moves as many days as the start did. A
+  // day the trial no longer has is left out either way.
+  describe('the day groups and the places per day when the days change (KOE-1752)', () => {
+    const grouped: JsonDogEvent = {
+      ...mockEvent,
+      dates: [
+        { date: '2025-06-01', time: 'kp' },
+        { date: '2025-06-02', time: 'ap' },
+        { date: '2025-06-02', time: 'ip' },
+      ],
+      placesPerDay: { '2025-06-01': 10, '2025-06-02': 20 },
+    }
+    const movedWeek: Pick<JsonDogEvent, 'dates' | 'placesPerDay'> = {
+      dates: [
+        { date: '2025-06-08', time: 'kp' },
+        { date: '2025-06-09', time: 'ap' },
+        { date: '2025-06-09', time: 'ip' },
+      ],
+      placesPerDay: { '2025-06-08': 10, '2025-06-09': 20 },
+    }
+    const patch = async (stored: JsonDogEvent, body: Record<string, unknown>) => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method: 'PATCH' }))
+    }
+    const expectSaved = (fields: Partial<JsonDogEvent>) =>
+      expect(patchEventMock).toHaveBeenCalledWith('existing', expect.anything(), expect.objectContaining(fields))
+
+    beforeEach(() => mockReadEventRegistrations.mockResolvedValue([]))
+
+    it.each<[string, Partial<JsonDogEvent>, Pick<JsonDogEvent, 'dates' | 'placesPerDay'>]>([
+      ['a start moved with the same length', { endDate: '2025-06-09', startDate: '2025-06-08' }, movedWeek],
+      [
+        'a day added at the start',
+        { startDate: '2025-05-31' },
+        {
+          dates: [
+            { date: '2025-05-31', time: 'kp' },
+            { date: '2025-06-01', time: 'ap' },
+            { date: '2025-06-01', time: 'ip' },
+          ],
+          placesPerDay: { '2025-05-31': 10, '2025-06-01': 20 },
+        },
+      ],
+      ['a day added at the end', { endDate: '2025-06-03' }, grouped],
+      [
+        'the last day taken away',
+        { endDate: '2025-06-01' },
+        { dates: [{ date: '2025-06-01', time: 'kp' }], placesPerDay: { '2025-06-01': 10 } },
+      ],
+    ])('moves the stored ones along with %s', async (_name, body, { dates, placesPerDay }) => {
+      const res = await patch(grouped, body)
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({ dates, placesPerDay })
+    })
+
+    // An empty list of groups would leave the trial none at all: with none left the trial's defaults hold.
+    it('stores no groups or places once the day they were on is taken away', async () => {
+      const lastDayOnly: JsonDogEvent = {
+        ...mockEvent,
+        dates: [{ date: '2025-06-02', time: 'ap' }],
+        placesPerDay: { '2025-06-02': 20 },
+      }
+
+      const res = await patch(lastDayOnly, { endDate: '2025-06-01' })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        lastDayOnly,
+        expect.not.objectContaining({ dates: expect.anything() })
+      )
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        lastDayOnly,
+        expect.not.objectContaining({ placesPerDay: expect.anything() })
+      )
+    })
+
+    it('keeps what a whole-event save carries on the new days', async () => {
+      const res = await patch(grouped, { ...grouped, ...movedWeek, endDate: '2025-06-09', startDate: '2025-06-08' })
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved(movedWeek)
+    })
+
+    it('keeps what the save gives itself, and leaves out a day the trial does not have', async () => {
+      const res = await patch(grouped, {
+        dates: [
+          { date: '2025-06-08', time: 'ap' },
+          { date: '2025-06-09', time: 'kp' },
+          { date: '2025-06-10', time: 'kp' },
+        ],
+        endDate: '2025-06-09',
+        placesPerDay: { '2025-06-01': null, '2025-06-02': null, '2025-06-08': 5, '2025-06-10': 7 },
+        startDate: '2025-06-08',
+      })
+
+      expect(res.statusCode).toEqual(200)
+      expectSaved({
+        dates: [
+          { date: '2025-06-08', time: 'ap' },
+          { date: '2025-06-09', time: 'kp' },
+        ],
+        placesPerDay: { '2025-06-08': 5 },
+      })
+    })
+  })
+
+  // KOE-1745: the save sends a key taken out of a changed object as null, which the merge deletes.
+  describe('a key taken out of a changed object', () => {
+    const patch = async (stored: JsonDogEvent, body: Record<string, unknown>) => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method: 'PATCH' }))
+    }
+
+    it('stores the official picked in place of another, without the fields of the one before', async () => {
+      const stored: JsonDogEvent = {
+        ...mockEvent,
+        official: { email: 'vanha@example.com', id: 'old', name: 'Vanha', phone: '040 1' },
+      }
+      const official = { email: 'uusi@example.com', id: 'new', name: 'Uusi' }
+
+      const res = await patch(stored, { official: { ...official, phone: null } })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith('existing', stored, expect.objectContaining({ official }))
+    })
+
+    it('stores the cost without a breed taken out of it, keyed by its code', async () => {
+      const stored: JsonDogEvent = { ...mockEvent, cost: { breed: { '110': 40, '111': 45 }, normal: 50 } }
+
+      const res = await patch(stored, { cost: { breed: { '110': null, '111': 45 }, normal: 50 } })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        stored,
+        expect.objectContaining({ cost: { breed: { '111': 45 }, normal: 50 } })
+      )
+    })
+  })
+
+  describe('the teams of a team competition (KOE-1714)', () => {
+    const putTeams = async (teams: unknown) => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(mockEvent)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', teams }, { method: 'PATCH' }))
+    }
+    const members = (count: number) => Array.from({ length: count }, (_, index) => `dog-${index}`)
+    /** Entries that run, under the ids the teams name: before their class is picked every one may join. */
+    const entriesOf = (ids: readonly string[]) =>
+      ids.map((id) => ({ ...invitedParticipant('ALO'), id, state: 'ready' }))
+
+    beforeEach(() => {
+      mockReadEventRegistrations.mockResolvedValue(entriesOf([...'abcdefgh', ...members(26)]))
+    })
+
+    it.each([
+      [
+        'a dog in two teams',
+        [{ registrationIds: ['a'] }, { registrationIds: ['a'] }],
+        { kind: 'twice', registrationId: 'a' },
+      ],
+      ['a team of 27 dogs', [{ registrationIds: members(27) }], { kind: 'tooMany', team: 0 }],
+    ])('refuses %s', async (_name, teams, error) => {
+      const res = await putTeams(teams)
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'invalidTeams', errors: [error] })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['without a list of dogs', [{ name: 'Joukkue' }]],
+      ['with a name that is not text', [{ name: 1, registrationIds: [] }]],
+      ['with a run-off mark that is not a boolean', [{ registrationIds: [], runOffWon: 'yes' }]],
+      ['with a first-team mark that is not true (KOE-1722)', [{ primary: false, registrationIds: [] }]],
+    ])('refuses a team %s', async (_name, teams) => {
+      const res = await putTeams(teams)
+
+      expect(res.statusCode).toEqual(400)
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('stores a first-team mark (KOE-1722)', async () => {
+      const teams = [{ primary: true, registrationIds: ['a'] }, { registrationIds: ['b'] }]
+
+      const res = await putTeams(teams)
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith('existing', mockEvent, expect.objectContaining({ teams }))
+    })
+
+    it('stores named teams, a full one and an empty one among them, reading the entries of the dogs that join', async () => {
+      const teams = [{ name: 'Team Finland 1', registrationIds: members(26) }, { registrationIds: [] }]
+
+      const res = await putTeams(teams)
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith('existing', mockEvent, expect.objectContaining({ teams }))
+      expect(mockReadEventRegistrations).toHaveBeenCalledWith('existing')
+    })
+
+    // KOE-1725: once a dog's class is picked, only the dogs picked into it join a team.
+    describe('the candidates (KOE-1725)', () => {
+      const picked: JsonDogEvent = { ...mockEvent, classes: [{ class: 'ALO', date: '2025-06-01', state: 'picked' }] }
+      const putOver = async (stored: JsonDogEvent, teams: unknown) => {
+        signIn(mockSecretary)
+        getEventMock.mockResolvedValueOnce(stored)
+        return putEventLambda(constructAPIGwEvent({ id: 'existing', teams }, { method: 'PATCH' }))
+      }
+      const reserve = { ...invitedParticipant('ALO'), group: { key: 'reserve', number: 1 }, id: 'wait', state: 'ready' }
+
+      beforeEach(() => {
+        mockReadEventRegistrations.mockResolvedValue([...entriesOf(['a']), reserve])
+      })
+
+      it.each([
+        ['a reserve dog once its class is picked', 'wait'],
+        ['a dog the entries do not hold', 'nobody'],
+      ])('refuses %s joining a team', async (_name, id) => {
+        const res = await putOver(picked, [{ registrationIds: ['a', id] }])
+
+        expect(res.statusCode).toEqual(400)
+        expect(JSON.parse(res.body)).toMatchObject({
+          error: 'invalidTeams',
+          errors: [{ kind: 'notCandidate', registrationId: id }],
+        })
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+
+      it('refuses an entry that is not finished, though its class is not picked yet', async () => {
+        mockReadEventRegistrations.mockResolvedValue([
+          ...entriesOf(['a']),
+          { ...invitedParticipant('ALO'), id: 'unpaid', state: 'creating' },
+        ])
+
+        const res = await putOver(mockEvent, [{ registrationIds: ['a', 'unpaid'] }])
+
+        expect(res.statusCode).toEqual(400)
+        expect(JSON.parse(res.body)).toMatchObject({ errors: [{ kind: 'notCandidate', registrationId: 'unpaid' }] })
+      })
+
+      it('lets a reserve dog join while its class is not picked yet', async () => {
+        const res = await putOver(mockEvent, [{ registrationIds: ['a', 'wait'] }])
+
+        expect(res.statusCode).toEqual(200)
+      })
+
+      it('keeps a dog that was in a team before, and reads no entries when no dog joins', async () => {
+        const stored: JsonDogEvent = { ...picked, teams: [{ registrationIds: ['wait', 'a'] }] }
+
+        const res = await putOver(stored, [{ registrationIds: ['a'] }, { name: 'Varalla', registrationIds: ['wait'] }])
+
+        expect(res.statusCode).toEqual(200)
+        expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+      })
+    })
+
+    it('leaves the stored teams unchecked by a save that carries nothing they rest on (KOE-1720)', async () => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce({ ...mockEvent, teams: [{ registrationIds: ['a', 'a'] }] })
+
+      const res = await putEventLambda(constructAPIGwEvent({ id: 'existing', name: 'Uusi nimi' }, { method: 'PATCH' }))
+
+      expect(res.statusCode).toEqual(200)
+    })
+
+    // KOE-1720: the teams are checked on the merged event whenever a save changes what they rest on.
+    describe('in series and on the merged event (KOE-1720)', () => {
+      const series = [
+        { id: 'open', name: { fi: 'Avoin' } },
+        { id: 'breed', name: { fi: 'Rotu' } },
+      ]
+      const inSeries = {
+        ...mockEvent,
+        teamCompetition: { series },
+        teams: [{ registrationIds: ['a'], seriesId: 'open' }],
+      }
+      const patch = async (stored: JsonDogEvent, body: Record<string, unknown>) => {
+        signIn(mockSecretary)
+        getEventMock.mockResolvedValueOnce(stored)
+        return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method: 'PATCH' }))
+      }
+
+      it('stores a team in a series of the competition, without reading the entries', async () => {
+        const teams = [{ registrationIds: ['a'], seriesId: 'breed' }]
+
+        const res = await patch(inSeries, { teams })
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith('existing', inSeries, expect.objectContaining({ teams }))
+        expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+      })
+
+      it('refuses a team in a series the competition does not have', async () => {
+        const res = await patch(inSeries, { teams: [{ registrationIds: ['a'], seriesId: 'gone' }] })
+
+        expect(res.statusCode).toEqual(400)
+        expect(JSON.parse(res.body)).toMatchObject({
+          error: 'invalidTeams',
+          errors: [{ kind: 'unknownSeries', seriesId: 'gone', team: 0 }],
+        })
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+
+      it('refuses removing a series a team is in, through the competition alone', async () => {
+        const res = await patch(inSeries, { teamCompetition: { series: [series[1]] } })
+
+        expect(res.statusCode).toEqual(400)
+        expect(JSON.parse(res.body)).toMatchObject({
+          error: 'invalidTeams',
+          errors: [{ kind: 'unknownSeries', seriesId: 'open', team: 0 }],
+        })
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+
+      it('stores a series removed together with moving its team out of it', async () => {
+        const teams = [{ registrationIds: ['a'], seriesId: 'breed' }]
+
+        const res = await patch(inSeries, { teamCompetition: { series: [series[1]] }, teams })
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          inSeries,
+          expect.objectContaining({ teamCompetition: { series: [series[1]] }, teams })
+        )
+      })
+
+      it('refuses removing the competition settings while a team is in a series', async () => {
+        const res = await patch(inSeries, { teamCompetition: null })
+
+        expect(res.statusCode).toEqual(400)
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+
+      it('refuses series that do not fit together', async () => {
+        const res = await patch(mockEvent, {
+          teamCompetition: { series: [series[0], { id: 'open', name: { fi: 'Toinen' } }] },
+        })
+
+        expect(res.statusCode).toEqual(400)
+        expect(JSON.parse(res.body)).toMatchObject({
+          error: 'invalidTeamCompetition',
+          errors: [{ kind: 'seriesTwice', seriesId: 'open' }],
+        })
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['a series without an id', { series: [{ name: { fi: 'Avoin' } }] }],
+        ['a series with an empty id', { series: [{ id: '', name: { fi: 'Avoin' } }] }],
+        ['a series name that is not text', { series: [{ id: 'open', name: { fi: 1 } }] }],
+        ['a question at entry that is not a boolean', { askAtEntry: 'yes' }],
+        ['counted days that are not a list', { days: '2025-06-01' }],
+        ['a counted day that is not a day', { days: ['1.6.2025'] }],
+      ])('refuses competition settings with %s', async (_name, teamCompetition) => {
+        const res = await patch(mockEvent, { teamCompetition })
+
+        expect(res.statusCode).toEqual(400)
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+
+      it('removes one setting of the competition on a PATCH that sends it as null', async () => {
+        const stored = { ...mockEvent, teamCompetition: { askAtEntry: true, series } }
+
+        const res = await patch(stored, { teamCompetition: { askAtEntry: null } })
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          stored,
+          expect.objectContaining({ teamCompetition: { series } })
+        )
+      })
+
+      // KOE-1745: the teams page takes one setting off with a null while another stays on.
+      it.each([
+        ['the question at entry', { askAtEntry: null }, { days: ['2025-06-01'], litters: true }],
+        ['litter teams', { litters: null }, { askAtEntry: true, days: ['2025-06-01'] }],
+        ['the counted days', { days: null }, { askAtEntry: true, litters: true }],
+      ])('takes off %s and keeps the settings left on', async (_name, off, kept) => {
+        const stored: JsonDogEvent = {
+          ...mockEvent,
+          teamCompetition: { askAtEntry: true, days: ['2025-06-01'], litters: true },
+        }
+
+        const res = await patch(stored, { teamCompetition: { ...kept, ...off } })
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          stored,
+          expect.objectContaining({ teamCompetition: kept })
+        )
+      })
+
+      // Off is no setting at all: settings left with none on are no settings, not an empty object.
+      it.each<[string, TeamCompetition, Record<string, unknown>]>([
+        ['the last setting taken off', { askAtEntry: true }, { teamCompetition: { askAtEntry: null } }],
+        ['the counted days the trial no longer has', { days: ['2025-06-02'] }, { endDate: '2025-06-01' }],
+      ])('stores no settings once %s leaves none', async (_name, teamCompetition, body) => {
+        const stored: JsonDogEvent = { ...mockEvent, teamCompetition }
+
+        const res = await patch(stored, body)
+
+        expect(res.statusCode).toEqual(200)
+        expect(patchEventMock).toHaveBeenCalledWith(
+          'existing',
+          stored,
+          expect.not.objectContaining({ teamCompetition: expect.anything() })
+        )
+      })
+
+      // KOE-1726: a change of the trial's days leaves out a counted day it no longer has, never refusing.
+      describe('the counted days', () => {
+        const counted: JsonDogEvent = {
+          ...mockEvent,
+          teamCompetition: { askAtEntry: true, days: ['2025-06-01', '2025-06-02'] },
+          teams: [{ registrationIds: ['a'] }],
+        }
+
+        it.each([
+          [
+            'an earlier last day',
+            { endDate: '2025-06-01', startDate: '2025-06-01' },
+            { askAtEntry: true, days: ['2025-06-01'] },
+          ],
+          [
+            'classes on other days',
+            { classes: [{ class: 'ALO', date: '2025-06-03' }], endDate: '2025-06-03' },
+            { askAtEntry: true },
+          ],
+        ])(
+          'leaves out the days a save of %s takes from the trial, and publishes the list',
+          async (_name, body, kept) => {
+            const res = await patch(counted, body)
+
+            expect(res.statusCode).toEqual(200)
+            expect(patchEventMock).toHaveBeenCalledWith(
+              'existing',
+              counted,
+              expect.objectContaining({ teamCompetition: kept })
+            )
+            expect(mockPublishPublicStartList).toHaveBeenCalledWith('existing')
+          }
+        )
+
+        it('leaves out a counted day the trial does not have from a save of the settings', async () => {
+          const res = await patch(counted, { teamCompetition: { days: ['2025-06-02', '2025-07-01'] } })
+
+          expect(res.statusCode).toEqual(200)
+          expect(patchEventMock).toHaveBeenCalledWith(
+            'existing',
+            counted,
+            expect.objectContaining({ teamCompetition: { askAtEntry: true, days: ['2025-06-02'] } })
+          )
+        })
+
+        it('keeps the counted days, and publishes nothing, on a save that leaves the trial its days', async () => {
+          const res = await patch(counted, {
+            classes: [
+              { class: 'ALO', date: '2025-06-01' },
+              { class: 'AVO', date: '2025-06-02' },
+            ],
+          })
+
+          expect(res.statusCode).toEqual(200)
+          expect(patchEventMock).toHaveBeenCalledWith(
+            'existing',
+            counted,
+            expect.objectContaining({ teamCompetition: counted.teamCompetition })
+          )
+          expect(mockPublishPublicStartList).not.toHaveBeenCalled()
+        })
+      })
+
+      // KOE-1752: the counted days follow the trial's days as its classes and posts do: a counted day still
+      // on its stored day moves as many days as the start did, one the save counts itself keeps its day,
+      // and one the trial no longer has is left out.
+      describe('the counted days when the days change (KOE-1752)', () => {
+        const secondCounted: JsonDogEvent = {
+          ...mockEvent,
+          classes: [
+            { class: 'ALO', date: '2025-06-01' },
+            { class: 'ALO', date: '2025-06-02' },
+          ],
+          teamCompetition: { askAtEntry: true, days: ['2025-06-02'] },
+        }
+        const movedWeek = {
+          classes: [
+            { class: 'ALO', date: '2025-06-08' },
+            { class: 'ALO', date: '2025-06-09' },
+          ],
+          endDate: '2025-06-09',
+          startDate: '2025-06-08',
+        }
+
+        it.each<[string, Record<string, unknown>, TeamCompetition]>([
+          ['a start moved with the same length', movedWeek, { askAtEntry: true, days: ['2025-06-09'] }],
+          [
+            'a day added at the start',
+            {
+              classes: [
+                { class: 'ALO', date: '2025-05-31' },
+                { class: 'ALO', date: '2025-06-01' },
+              ],
+              startDate: '2025-05-31',
+            },
+            { askAtEntry: true, days: ['2025-06-01'] },
+          ],
+          [
+            'a later first day',
+            { classes: [{ class: 'ALO', date: '2025-06-02' }], startDate: '2025-06-02' },
+            { askAtEntry: true },
+          ],
+          [
+            'a day added at the end',
+            { classes: [...secondCounted.classes, { class: 'ALO', date: '2025-06-03' }], endDate: '2025-06-03' },
+            { askAtEntry: true, days: ['2025-06-02'] },
+          ],
+          [
+            'the last day taken away',
+            { classes: [{ class: 'ALO', date: '2025-06-01' }], endDate: '2025-06-01' },
+            { askAtEntry: true },
+          ],
+          ['a whole-event save', { ...secondCounted, ...movedWeek }, { askAtEntry: true, days: ['2025-06-09'] }],
+          [
+            'a day the save counts itself',
+            { ...movedWeek, teamCompetition: { days: ['2025-06-08'] } },
+            { askAtEntry: true, days: ['2025-06-08'] },
+          ],
+        ])('follows %s', async (_name, body, kept) => {
+          const res = await patch(secondCounted, body)
+
+          expect(res.statusCode).toEqual(200)
+          expect(patchEventMock).toHaveBeenCalledWith(
+            'existing',
+            secondCounted,
+            expect.objectContaining({ teamCompetition: kept })
+          )
+        })
+      })
+
+      // A stored row whose teams break a rule: the save that changes what they rest on reads them again.
+      const broken = { ...mockEvent, teams: [{ registrationIds: ['a', 'a'] }] }
+
+      it.each([
+        ['the classes', { classes: [{ class: 'ALO', date: '2025-06-01' }] }],
+        ['the first day', { startDate: '2025-05-31' }],
+        ['the last day', { endDate: '2025-06-03' }],
+      ])('checks the stored teams on a save of %s that does not carry them', async (_name, body) => {
+        const res = await patch(broken, body)
+
+        expect(res.statusCode).toEqual(400)
+        expect(JSON.parse(res.body)).toMatchObject({ error: 'invalidTeams' })
+        expect(patchEventMock).not.toHaveBeenCalled()
+      })
+    })
+
+    it('removes the stored teams on a PATCH that sends them as null', async () => {
+      const stored = { ...mockEvent, teams: [{ registrationIds: ['a'] }] }
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+
+      const res = await putEventLambda(constructAPIGwEvent({ id: 'existing', teams: null }, { method: 'PATCH' }))
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        stored,
+        expect.not.objectContaining({ teams: expect.anything() })
+      )
+      expect(Object.hasOwn(JSON.parse(res.body), 'teams')).toBe(false)
+    })
+
+    // KOE-1715: the public start list shows each dog's team, so a teams save has to reach open pages.
+    describe('republishing the start list (KOE-1715)', () => {
+      const team = { name: 'Team Finland 1', registrationIds: ['a', 'b'] }
+      const putOver = async (
+        storedTeams: EventTeam[] | undefined,
+        teams: EventTeam[] | null,
+        teamCompetition?: TeamCompetition
+      ) => {
+        signIn(mockSecretary)
+        getEventMock.mockResolvedValueOnce({ ...mockEvent, teamCompetition, teams: storedTeams })
+        return putEventLambda(constructAPIGwEvent({ id: 'existing', teams }, { method: 'PATCH' }))
+      }
+
+      it.each([
+        ['new teams', undefined, [team]],
+        ['a renamed team', [team], [{ ...team, name: 'Team Finland 2' }]],
+        ['a reordered team', [team], [{ ...team, registrationIds: ['b', 'a'] }]],
+        // KOE-1717: the run-off decides a placing the list shows.
+        ['a run-off won', [team], [{ ...team, runOffWon: true }]],
+        ['removed teams', [team], null],
+      ])('publishes %s', async (_name, storedTeams, teams) => {
+        const res = await putOver(storedTeams, teams)
+
+        expect(res.statusCode).toEqual(200)
+        expect(mockPublishPublicStartList).toHaveBeenCalledWith('existing')
+      })
+
+      it.each([
+        ['the same teams', [team], [{ ...team, registrationIds: ['a', 'b'] }]],
+        ['no teams over none stored', undefined, []],
+      ])('publishes nothing for %s', async (_name, storedTeams, teams) => {
+        const res = await putOver(storedTeams, teams)
+
+        expect(res.statusCode).toEqual(200)
+        expect(mockPublishPublicStartList).not.toHaveBeenCalled()
+      })
+
+      it('publishes a team moved to another series (KOE-1720)', async () => {
+        const res = await putOver([{ ...team, seriesId: 'open' }], [{ ...team, seriesId: 'breed' }], {
+          series: [
+            { id: 'open', name: { fi: 'Avoin' } },
+            { id: 'breed', name: { fi: 'Rotu' } },
+          ],
+        })
+
+        expect(res.statusCode).toEqual(200)
+        expect(mockPublishPublicStartList).toHaveBeenCalledWith('existing')
+      })
+
+      it('publishes a change of the counted days, and nothing for a renamed series (KOE-1720)', async () => {
+        const series = [{ id: 'open', name: { fi: 'Avoin' } }]
+        signIn(mockSecretary)
+        getEventMock.mockResolvedValueOnce({ ...mockEvent, teamCompetition: { series }, teams: [team] })
+
+        const renamed = await putEventLambda(
+          constructAPIGwEvent(
+            { id: 'existing', teamCompetition: { series: [{ id: 'open', name: { fi: 'Uusi' } }] } },
+            { method: 'PATCH' }
+          )
+        )
+
+        expect(renamed.statusCode).toEqual(200)
+        expect(mockPublishPublicStartList).not.toHaveBeenCalled()
+
+        signIn(mockSecretary)
+        getEventMock.mockResolvedValueOnce({ ...mockEvent, teamCompetition: { series }, teams: [team] })
+
+        const days = await putEventLambda(
+          constructAPIGwEvent({ id: 'existing', teamCompetition: { days: ['2025-06-01'] } }, { method: 'PATCH' })
+        )
+
+        expect(days.statusCode).toEqual(200)
+        expect(mockPublishPublicStartList).toHaveBeenCalledWith('existing')
+      })
+
+      it('publishes nothing for a save that does not carry the teams', async () => {
+        signIn(mockSecretary)
+        getEventMock.mockResolvedValueOnce({ ...mockEvent, teams: [team] })
+
+        const res = await putEventLambda(
+          constructAPIGwEvent({ id: 'existing', name: 'Uusi nimi' }, { method: 'PATCH' })
+        )
+
+        expect(res.statusCode).toEqual(200)
+        expect(mockPublishPublicStartList).not.toHaveBeenCalled()
+      })
+    })
+  })
+
   describe('the payment terms once the event has registrations (KOE-1568)', () => {
     const earlyBird = { earlyBird: { cost: 30, days: 7 }, normal: 40 }
     const priced: JsonDogEvent = {
@@ -1917,6 +3113,221 @@ describe('putEventLambda', () => {
     })
   })
 
+  describe('the official type an unofficial trial follows (KOE-1718)', () => {
+    const unofficial: JsonDogEvent = { ...mockEvent, eventType: 'NOU-harjoitus', officialFormat: 'NOU' }
+    const ready = { id: 'a', state: 'ready' }
+    const resulted = {
+      ...ready,
+      eventResult: { result: 'NOU1', updatedAt: '2025-06-01T10:00:00.000Z', updatedBy: 'Test User' },
+    }
+    /** A span the post's link recorded: the live timeline is on the event itself. */
+    const turned: JsonDogEvent = {
+      ...unofficial,
+      turns: [
+        { dogs: [], id: 'turn-1', registrationIds: ['a'], startedAt: '2025-06-01T09:00:00.000Z', stationId: '1' },
+      ],
+    }
+
+    beforeEach(() => mockReadEventRegistrations.mockReset())
+
+    const put = async (stored: JsonDogEvent, change: Patch<JsonDogEvent>, method: 'PATCH' | 'PUT' = 'PATCH') => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent<Patch<JsonDogEvent>>({ id: 'existing', ...change }, { method }))
+    }
+
+    it.each<[string, Patch<JsonDogEvent>]>([
+      ['changes', { officialFormat: 'NOME-A' }],
+      ['clears', { officialFormat: null }],
+    ])('saves a request that %s it while no result or turn is saved', async (_name, change) => {
+      mockReadEventRegistrations.mockResolvedValue([ready])
+
+      const res = await put(unofficial, change)
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalled()
+    })
+
+    it.each<[string, Patch<JsonDogEvent>, 'PATCH' | 'PUT']>([
+      ['a change', { officialFormat: 'NOME-A' }, 'PATCH'],
+      ['clearing it', { officialFormat: null }, 'PATCH'],
+      ['a whole event with another one', { ...unofficial, officialFormat: 'NOME-A' }, 'PUT'],
+    ])('refuses %s once a result is saved', async (_name, change, method) => {
+      mockReadEventRegistrations.mockResolvedValue([resulted])
+
+      const res = await put(unofficial, change, method)
+
+      expect(res.statusCode).toEqual(409)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'officialFormatLocked' })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses a change once a post has recorded a turn, without reading the registrations', async () => {
+      const res = await put(turned, { officialFormat: 'NOME-A' })
+
+      expect(res.statusCode).toEqual(409)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'officialFormatLocked' })
+      expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('saves a request repeating the stored type once a result is saved', async () => {
+      mockReadEventRegistrations.mockResolvedValue([resulted])
+
+      const res = await put(unofficial, { name: 'renamed', officialFormat: 'NOU' })
+
+      expect(res.statusCode).toEqual(200)
+    })
+
+    it('refuses one on an official event type', async () => {
+      const res = await put({ ...mockEvent, eventType: 'NOME-B' }, { officialFormat: 'NOU' })
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'officialFormatOnOfficialType' })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses a value that is none of the four types', async () => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(unofficial)
+
+      // A body as a browser could send it, outside the types.
+      const res = await putEventLambda(
+        constructAPIGwEvent({ id: 'existing', officialFormat: 'harjoitus' }, { method: 'PATCH' })
+      )
+
+      expect(res.statusCode).toEqual(400)
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses NOWT on an event whose stored rotation groups do not fit its posts', async () => {
+      mockReadEventRegistrations.mockResolvedValue([])
+
+      const res = await put(
+        {
+          ...mockEvent,
+          eventType: 'WT-harjoitus',
+          rotations: [{ class: 'ALO', exercises: [{ stationId: 'post-1' }, { stationId: 'gone' }] }],
+          stations: [{ date: '2025-06-01', id: 'post-1', number: 1 }],
+        },
+        { officialFormat: 'NOWT' }
+      )
+
+      expect(res.statusCode).toEqual(400)
+      expect(JSON.parse(res.body)).toMatchObject({
+        error: 'invalidRotation',
+        errors: [{ group: 0, kind: 'unknownPost', stationId: 'gone' }],
+      })
+      expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    // The entries keep the class they were made in, so the classes come and go only while there are none.
+    it.each<[string, JsonDogEvent, Patch<JsonDogEvent>]>([
+      [
+        'gives a classless trial classes',
+        { ...mockEvent, entries: 2, eventType: 'NOU-harjoitus' },
+        { officialFormat: 'NOWT' },
+      ],
+      [
+        'takes the classes of a trial away',
+        { ...mockEvent, classes: [{ class: 'ALO', date: '2025-06-01' }], entries: 2, eventType: 'WT-harjoitus' },
+        { officialFormat: 'NOU' },
+      ],
+      [
+        'stops following the type that gave it classes',
+        { ...unofficial, entries: 2, officialFormat: 'NOWT' },
+        { officialFormat: null },
+      ],
+    ])('refuses a change that %s once the event has entries', async (_name, stored, change) => {
+      mockReadEventRegistrations.mockResolvedValue([ready])
+
+      const res = await put(stored, change)
+
+      expect(res.statusCode).toEqual(409)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'officialFormatClassShape' })
+      expect(patchEventMock).not.toHaveBeenCalled()
+      expect(repairReadyRegistrationGroupsMock).not.toHaveBeenCalled()
+    })
+
+    it('saves a change that gives a classless trial classes while it has no entries', async () => {
+      mockReadEventRegistrations.mockResolvedValue([])
+
+      const res = await put({ ...mockEvent, eventType: 'NOU-harjoitus' }, { officialFormat: 'NOWT' })
+
+      expect(res.statusCode).toEqual(200)
+    })
+
+    it('moves what a classless trial keeps under its key to the key of the type it now follows', async () => {
+      mockReadEventRegistrations.mockResolvedValue([ready])
+      const uploadedAt = '2025-05-01T10:00:00.000Z'
+      const stored: JsonDogEvent = {
+        ...mockEvent,
+        entries: 2,
+        eventType: 'NOU-harjoitus',
+        invitationAttachmentHistory: {
+          'class-key': { className: 'NOU-harjoitus', uploadedAt },
+          'common-key': { uploadedAt },
+        },
+        invitationAttachments: { 'NOU-harjoitus': 'class-key' },
+        startNumberLinkVersions: { 'NOU-harjoitus': 3 },
+      }
+
+      const res = await put(stored, { officialFormat: 'NOU' })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({
+          invitationAttachmentHistory: {
+            'class-key': { className: 'NOU', uploadedAt },
+            'common-key': { uploadedAt },
+          },
+          invitationAttachments: { NOU: 'class-key' },
+          officialFormat: 'NOU',
+          startNumberLinkVersions: { NOU: 3 },
+        })
+      )
+    })
+
+    it('numbers the reserves anew when the trial starts or stops sharing one reserve list', async () => {
+      mockReadEventRegistrations.mockResolvedValue([ready])
+      const stored: JsonDogEvent = {
+        ...mockEvent,
+        classes: [{ class: 'ALO', date: '2025-06-01' }],
+        entries: 2,
+        eventType: 'WT-harjoitus',
+      }
+
+      const res = await put(stored, { officialFormat: 'NOWT' })
+
+      expect(res.statusCode).toEqual(200)
+      expect(repairReadyRegistrationGroupsMock).toHaveBeenCalledWith(
+        'existing',
+        expect.objectContaining({ eventType: 'WT-harjoitus', officialFormat: 'NOWT' }),
+        mockSecretary
+      )
+    })
+
+    it('neither moves keys nor numbers anew when the type followed stays', async () => {
+      const stored: JsonDogEvent = {
+        ...unofficial,
+        startNumberLinkVersions: { NOU: 2 },
+      }
+
+      const res = await put(stored, { name: 'renamed' })
+
+      expect(res.statusCode).toEqual(200)
+      expect(repairReadyRegistrationGroupsMock).not.toHaveBeenCalled()
+      expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ startNumberLinkVersions: { NOU: 2 } })
+      )
+    })
+  })
+
   describe('the stored results when the posts change (KOE-1666)', () => {
     const day = '2025-06-01'
     const judge = { id: 1000001, name: 'Pääty Tuomari' }
@@ -1980,7 +3391,7 @@ describe('putEventLambda', () => {
       }
     }
     const kcSent = (registrations: JsonRegistration[], event: JsonConfirmedEvent) => {
-      const placements = placementsFor(registrations)
+      const placements = placementsFor(registrations, event)
       return registrations.map((registration) => {
         const outcome = buildKcResult(event, registration, koemuotoNOWT, placements.get(registration.id))
         if (!outcome.ok) throw new Error(`not sendable: ${outcome.problems.map((p) => p.code).join(',')}`)
@@ -1998,6 +3409,8 @@ describe('putEventLambda', () => {
         Object.entries(results).map(([id, tasks]) => ({ eventResult: { tasks }, id })),
         'Sihteeri'
       )
+      // The tests count the writes the event save makes; these were the result save's.
+      mockWriteEventResult.mockClear()
     }
     const patchStations = (stations: EventStation[], query?: Record<string, string>) => {
       signIn(mockSecretary)
@@ -2022,7 +3435,7 @@ describe('putEventLambda', () => {
       // Two exercises at the first post, one at the second: A 8 + 12 + 20 = 40/60 (66.7 %, so ALO2),
       // B 12 + 12 + 12 = 36/60 (60 %, ALO3). A places first.
       await record(nowtEvent, { 'dog-a': scores([8, 12], 20), 'dog-b': scores([12, 12], 12) })
-      expect(placementsFor(stored())).toEqual(
+      expect(placementsFor(stored(), nowtEvent)).toEqual(
         new Map([
           ['dog-a', 1],
           ['dog-b', 2],
@@ -2058,8 +3471,8 @@ describe('putEventLambda', () => {
       expect(stored().map((registration) => registration.eventResult?.result)).toEqual(['ALO3', 'ALO3'])
       // Exercises 1 and 2, both at the first post, keep their scores (KOE-1665).
       expect(eventResultOf('dog-a')?.tasks?.map((task) => task.exercise)).toEqual([1, 2])
-      expect(placementsFor(stored())).toEqual(placementsFor(shown))
-      expect(placementsFor(stored()).get('dog-b')).toEqual(1)
+      expect(placementsFor(stored(), nowtEvent)).toEqual(placementsFor(shown, nowtEvent))
+      expect(placementsFor(stored(), nowtEvent).get('dog-b')).toEqual(1)
       expect(kcSent(stored(), changed)).toEqual(kcSent(shown, changed))
       expect(eventResultOf('dog-a')).toMatchObject({ updatedAt: '2025-03-22T10:45:33.000Z', updatedBy: 'Test User' })
       expect(auditMock).toHaveBeenCalledWith(
@@ -2083,7 +3496,7 @@ describe('putEventLambda', () => {
 
       expect(res.statusCode).toEqual(409)
       expect(JSON.parse(res.body)).toMatchObject({ dogs: [{ id: 'dog-a', tasks: 1 }], error: 'resultTasksDropped' })
-      expect(mockWriteRecomputedEventResult).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
     })
 
     it('recomputes without asking where nothing is dropped, and the patch removes a prize the round no longer has', async () => {
@@ -2171,7 +3584,7 @@ describe('putEventLambda', () => {
 
       expect(res.statusCode).toEqual(423)
       expect(JSON.parse(res.body)).toEqual({ error: 'resultsLocked' })
-      expect(mockWriteRecomputedEventResult).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
       expect(patchEventMock).not.toHaveBeenCalled()
     })
 
@@ -2189,7 +3602,7 @@ describe('putEventLambda', () => {
       const res = await patchRotations(firstOnly, { confirmDrops: asked.confirmation })
 
       expect(res.statusCode).toEqual(423)
-      expect(mockWriteRecomputedEventResult).toHaveBeenCalledTimes(1)
+      expect(mockWriteEventResult).toHaveBeenCalledTimes(1)
       expect(patchEventMock).not.toHaveBeenCalled()
     })
 
@@ -2215,14 +3628,27 @@ describe('putEventLambda', () => {
     it('stops before the event is saved when a post saved the dog meanwhile', async () => {
       await record(nowtEvent, { 'dog-a': scores([10, 20], 10), 'dog-b': scores([12, 12], 12) })
       const asked = JSON.parse((await patchRotations(firstOnly)).body)
-      mockWriteRecomputedEventResult.mockResolvedValueOnce(false)
+      mockWriteEventResult.mockRejectedValueOnce(conditionalCheckFailure())
 
       const res = await patchRotations(firstOnly, { confirmDrops: asked.confirmation })
 
       expect(res.statusCode).toEqual(409)
       expect(JSON.parse(res.body)).toMatchObject({ error: 'staleData' })
-      expect(mockWriteRecomputedEventResult).toHaveBeenCalledTimes(1)
+      expect(mockWriteEventResult).toHaveBeenCalledTimes(1)
       expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    it('fails the save, not as stale, when the write fails for another reason', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await record(nowtEvent, { 'dog-a': scores([10, 20], 10), 'dog-b': scores([12, 12], 12) })
+      const asked = JSON.parse((await patchRotations(firstOnly)).body)
+      mockWriteEventResult.mockRejectedValueOnce(new Error('throttled'))
+
+      const res = await patchRotations(firstOnly, { confirmDrops: asked.confirmation })
+
+      expect(res.statusCode).toEqual(500)
+      expect(patchEventMock).not.toHaveBeenCalled()
+      errorSpy.mockRestore()
     })
 
     it('recomputes without asking where the task dropped is an empty field', async () => {
@@ -2288,7 +3714,7 @@ describe('putEventLambda', () => {
         const res = await putEventLambda(constructAPIGwEvent({ id: 'existing', ...corrected }, { method: 'PATCH' }))
 
         expect(res.statusCode).toEqual(200)
-        expect(mockWriteRecomputedEventResult).not.toHaveBeenCalled()
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
         expect(
           shownResult({ ...fourPostEvent, ...corrected }, storedRegistrations.get('dog-a') ?? dogAt('dog-a', 1))
         ).toMatchObject({
@@ -2345,7 +3771,7 @@ describe('putEventLambda', () => {
         const res = await patchRotations([reordered])
 
         expect(res.statusCode).toEqual(200)
-        expect(mockWriteRecomputedEventResult).not.toHaveBeenCalled()
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
       })
 
       it('recomputes the dogs of a class moved to another day, whose group is then no longer read', async () => {

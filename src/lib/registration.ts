@@ -29,11 +29,13 @@ import type {
   RegistrationTime,
 } from '../types'
 import type { AuditActor } from './audit'
-import type { EventVitals } from './event'
+import type { EventVitals, FormatOwner } from './event'
 import { nanoid } from 'nanoid'
 import { emptyBreeder, emptyDog, emptyPerson } from './data'
 import { addDays, calendarDayOf, dayOf, TIME_ZONE } from './day'
 import {
+  classLabel,
+  formatTypeOf,
   getEventStateForClass,
   groupKeyOf,
   hasSharedReserveList,
@@ -116,22 +118,28 @@ export const createRegistrationDraft = (mode: 'admin' | 'participant'): Registra
  * an edit and a patch; this is where a new registration is held to the full shape.
  */
 export const isCompleteRegistration = (registration: Patch<JsonRegistration>): registration is JsonRegistration =>
-  typeof registration.agreeToTerms === 'boolean' &&
-  isObject(registration.breeder) &&
-  typeof registration.createdAt === 'string' &&
-  typeof registration.createdBy === 'string' &&
-  Array.isArray(registration.dates) &&
-  isObject(registration.dog) &&
-  typeof registration.eventId === 'string' &&
-  typeof registration.eventType === 'string' &&
-  typeof registration.id === 'string' &&
-  (registration.language === 'fi' || registration.language === 'en') &&
-  typeof registration.modifiedAt === 'string' &&
-  typeof registration.modifiedBy === 'string' &&
-  typeof registration.notes === 'string' &&
-  Array.isArray(registration.qualifyingResults) &&
-  typeof registration.reserve === 'string'
+  REQUIRED_REGISTRATION_FIELDS.every(([field, holds]) => holds(registration[field]))
 
+const isString = (value: unknown) => typeof value === 'string'
+
+/** What every stored registration has, each with what it must be (`isCompleteRegistration`). */
+const REQUIRED_REGISTRATION_FIELDS = [
+  ['agreeToTerms', (value) => typeof value === 'boolean'],
+  ['breeder', isObject],
+  ['createdAt', isString],
+  ['createdBy', isString],
+  ['dates', Array.isArray],
+  ['dog', isObject],
+  ['eventId', isString],
+  ['eventType', isString],
+  ['id', isString],
+  ['language', (value) => value === 'fi' || value === 'en'],
+  ['modifiedAt', isString],
+  ['modifiedBy', isString],
+  ['notes', isString],
+  ['qualifyingResults', Array.isArray],
+  ['reserve', isString],
+] as const satisfies ReadonlyArray<readonly [keyof JsonRegistration, (value: unknown) => boolean]>
 type PublicRegistrationField = keyof JsonRegistration
 
 /** What a participant's request may write; `PARTICIPANT_FIELD_SECTIONS` (`registrationLocks.ts`) says when each closes. */
@@ -160,6 +168,7 @@ export const PUBLIC_REGISTRATION_FIELDS = [
   'reserve',
   'results',
   'selectedCost',
+  'teamEntry',
 ] as const satisfies ReadonlyArray<PublicRegistrationField>
 
 /** A field a participant's request may write. */
@@ -292,6 +301,31 @@ const PUBLIC_REGISTRATION_OPERATION_FIELD_NAMES: ReadonlySet<string> = new Set(P
 export const isPublicRegistrationOperationField = (field: unknown): field is PublicRegistrationField =>
   typeof field === 'string' && PUBLIC_REGISTRATION_OPERATION_FIELD_NAMES.has(field)
 
+/**
+ * What an entry keeps once it has it (KOE-1721): the participant's part of what every registration has
+ * (`REQUIRED_REGISTRATION_FIELDS`), and the class and the people the entry form requires
+ * (`registrationForm/validation.ts`). A participant's edit may change these, never take one away; the
+ * team, the costs and the manual results stay theirs to clear.
+ */
+const KEPT_REGISTRATION_FIELDS: ReadonlyArray<keyof JsonRegistration> = [
+  ...REQUIRED_REGISTRATION_FIELDS.map(([field]) => field).filter(isPublicRegistrationOperationField),
+  'class',
+  'handler',
+  'owner',
+  'ownerHandles',
+  'ownerPays',
+  'owners',
+  'payer',
+]
+
+const isPresent = (value: unknown) => value !== undefined && value !== null
+
+/** The field of `KEPT_REGISTRATION_FIELDS` the stored entry has and the edited one has not, if any. */
+export const removedKeptRegistrationField = (
+  stored: Partial<JsonRegistration>,
+  edited: Partial<JsonRegistration>
+): string | undefined => KEPT_REGISTRATION_FIELDS.find((field) => isPresent(stored[field]) && !isPresent(edited[field]))
+
 const REGISTRATION_ARRAY_FIELDS = [
   { path: ['dates'], required: true },
   { path: ['dog', 'results'], required: false },
@@ -329,13 +363,17 @@ export const nomeBChQualificationStartDay = (qualificationStartDate: Date | stri
 
 export const REG_CLASSES = new Set<RegistrationClass>(['ALO', 'AVO', 'VOI'])
 
-export function getRegistrationClass(registration: Pick<JsonRegistration | Registration, 'class' | 'eventType'>): string
-export function getRegistrationClass(registration: { class?: string | null; eventType?: string }): string | undefined
-export function getRegistrationClass(registration: { class?: string | null; eventType?: string }) {
-  return registration.class ?? registration.eventType
-}
+/**
+ * The class the entry runs in, or for a classless trial the trial's format (`formatTypeOf`): the key a
+ * classless trial's start list, links, attachments and publishing flags go by. The format is the
+ * event's to say (KOE-1718), which an entry does not carry, so the event is always given.
+ */
+export const getRegistrationClass = (
+  registration: Pick<SortableRegistration, 'class' | 'eventType'>,
+  event: FormatOwner
+): string => registration.class ?? formatTypeOf(event)
 
-type RegistrationEditingEvent = EventVitals & Parameters<typeof getEventStateForClass>[0]
+type RegistrationEditingEvent = EventVitals & Parameters<typeof getEventStateForClass>[0] & FormatOwner
 type RegistrationClassFields = Parameters<typeof getRegistrationClass>[0]
 
 /**
@@ -347,7 +385,7 @@ export const isRegistrationEditingClosed = (
   event: RegistrationEditingEvent,
   registration: RegistrationClassFields,
   now = new Date()
-): boolean => isEntryEditingClosed(event, getEventStateForClass(event, getRegistrationClass(registration)), now)
+): boolean => isEntryEditingClosed(event, getEventStateForClass(event, getRegistrationClass(registration, event)), now)
 
 /**
  * Whether the participant may no longer change what the entry says: from the close of entry to the
@@ -671,38 +709,28 @@ const byTimeAndNumber = <T extends SortableRegistration>(a: T, b: T): number =>
     ? (placementOf(a)?.number ?? Number.MAX_SAFE_INTEGER) - (placementOf(b)?.number ?? Number.MAX_SAFE_INTEGER)
     : getRegistrationGroupTime(a).localeCompare(getRegistrationGroupTime(b))
 
-const byClassTimeAndNumber = <T extends SortableRegistration>(a: T, b: T): number =>
-  getRegistrationClass(a) === getRegistrationClass(b)
-    ? byTimeAndNumber(a, b)
-    : (getRegistrationClass(a) ?? '').localeCompare(getRegistrationClass(b) ?? '')
-
-export const sortRegistrationsByDateClassTimeAndNumber = <T extends SortableRegistration>(a: T, b: T): number =>
-  sortableDate(placementOf(a)?.date) === sortableDate(placementOf(b)?.date)
-    ? byClassTimeAndNumber(a, b)
-    : sortableDate(placementOf(a)?.date).localeCompare(sortableDate(placementOf(b)?.date))
-
 /**
- * Items that name a registration by its id, in the order the secretary's start list has those
- * registrations (KOE-1652): day, class, time and number. An item whose registration is not in the
- * list goes last, and items the list cannot tell apart keep the order they came in.
+ * The order of a start list, by a class order of the caller's: day, then class (`compareClass`), then
+ * time and number. The entries of one trial all run in classes or none does, and a classless trial's
+ * key is the same for every entry, so the order needs no format (KOE-1718). The class order is the
+ * event's (`registrationOrder` in `eventClass.ts`, KOE-674).
  */
-export const inRegistrationOrder = <T extends { readonly id: string }>(
-  items: readonly T[],
-  registrations: readonly (SortableRegistration & { readonly id: string })[]
-): T[] => {
-  const rank = new Map(
-    [...registrations]
-      .sort(sortRegistrationsByDateClassTimeAndNumber)
-      .map((registration, index) => [registration.id, index])
-  )
-  const rankOf = (item: T) => rank.get(item.id) ?? rank.size
-  return [...items].sort((a, b) => rankOf(a) - rankOf(b))
-}
+export const registrationSort =
+  (compareClass: (a: string, b: string) => number) =>
+  <T extends SortableRegistration>(a: T, b: T): number => {
+    const aDay = sortableDate(placementOf(a)?.date)
+    const bDay = sortableDate(placementOf(b)?.date)
+    if (aDay !== bDay) return aDay.localeCompare(bDay)
+    const aClass = a.class ?? ''
+    const bClass = b.class ?? ''
+    return aClass === bClass ? byTimeAndNumber(a, b) : compareClass(aClass, bClass)
+  }
 
 export const getRegistrationNumberingGroupKey = <T extends JsonRegistration | Registration>(
-  reg: Pick<T, 'cancelled' | 'class' | 'eventType' | 'group'>
+  reg: Pick<T, 'cancelled' | 'class' | 'group'>,
+  event: FormatOwner
 ) => {
-  const classOrType = getRegistrationClass(reg)
+  const classOrType = getRegistrationClass(reg, event)
   if (reg.cancelled) {
     return `${GROUP_KEY_CANCELLED}-${classOrType}`
   }
@@ -710,7 +738,7 @@ export const getRegistrationNumberingGroupKey = <T extends JsonRegistration | Re
     return 'participants'
   }
   // A WT trial's reserve list is the whole trial's, so its numbers run across the classes (KOE-912).
-  return hasSharedReserveList(reg.eventType) ? GROUP_KEY_RESERVE : `${GROUP_KEY_RESERVE}-${classOrType}`
+  return hasSharedReserveList(formatTypeOf(event)) ? GROUP_KEY_RESERVE : `${GROUP_KEY_RESERVE}-${classOrType}`
 }
 
 export const isParticipantGroup = (group?: string): boolean =>
@@ -764,18 +792,19 @@ export const hasPaymentPicture = <T extends Pick<Registration, 'payment'>>(
 ): registration is T & { payment: PaymentPicture } => registration.payment !== undefined
 
 /**
- * The picked participants by class, a classless event's under its event type: what the publishing
- * gates count on the panel and on the server alike (KOE-1466).
+ * The picked participants by class, a classless event's under its format (`getRegistrationClass`): what
+ * the publishing gates count on the panel and on the server alike (KOE-1466).
  */
 export const groupParticipantsByClass = <
-  T extends Pick<JsonRegistration | Registration, 'cancelled' | 'class' | 'eventType' | 'group'>,
+  T extends Pick<JsonRegistration | Registration, 'cancelled' | 'class' | 'group'>,
 >(
-  registrations: readonly T[]
+  registrations: readonly T[],
+  event: FormatOwner
 ): Record<string, T[]> => {
   const byClass: Record<string, T[]> = {}
   for (const registration of registrations) {
     if (!isStarter(registration)) continue
-    const eventClass = getRegistrationClass(registration)
+    const eventClass = getRegistrationClass(registration, event)
     byClass[eventClass] ??= []
     byClass[eventClass].push(registration)
   }
@@ -844,7 +873,8 @@ type InvitationAttachmentEvent = Partial<
     ConfirmedEvent | JsonConfirmedEvent,
     'entryEndDate' | 'invitationAttachment' | 'invitationAttachments' | 'startDate'
   >
->
+> &
+  FormatOwner
 export type InvitationAttachmentRegistration = Pick<
   JsonRegistration | Registration,
   'class' | 'eventType' | 'invitationAttachmentRead' | 'invitationAttachmentSent' | 'invitationRead' | 'messagesSent'
@@ -890,9 +920,10 @@ export const getInvitationReadStatus = (registration: InvitationState): Invitati
 }
 
 export const getCurrentInvitationAttachment = (
-  event: Partial<Pick<ConfirmedEvent | JsonConfirmedEvent, 'invitationAttachment' | 'invitationAttachments'>>,
+  event: Partial<Pick<ConfirmedEvent | JsonConfirmedEvent, 'invitationAttachment' | 'invitationAttachments'>> &
+    FormatOwner,
   registration: Pick<JsonRegistration | Registration, 'class' | 'eventType'>
-) => event.invitationAttachments?.[getRegistrationClass(registration)] ?? event.invitationAttachment
+) => event.invitationAttachments?.[getRegistrationClass(registration, event)] ?? event.invitationAttachment
 
 export const getSentInvitationAttachment = (
   event: InvitationAttachmentEvent,
@@ -933,7 +964,7 @@ export const shouldSendInvitationToRegistration = (
   }
 
   const currentAttachment = getCurrentInvitationAttachment(event, registration)
-  const currentClassAttachment = event.invitationAttachments?.[getRegistrationClass(registration)]
+  const currentClassAttachment = event.invitationAttachments?.[getRegistrationClass(registration, event)]
 
   if (!registration.invitationAttachmentSent) {
     return Boolean(currentClassAttachment)
@@ -985,7 +1016,7 @@ type PaidForPlace = Pick<PaymentPicture, 'paidForPlace'>
  * trial as a whole is. Both are what the group move reads when it decides to invite a dog it lifts.
  */
 const isInvitedRound = (event: InvitationPaymentEvent, registration: InvitationPaymentRegistration): boolean =>
-  event.state === 'invited' || getEventStateForClass(event, getRegistrationClass(registration)) === 'invited'
+  event.state === 'invited' || getEventStateForClass(event, getRegistrationClass(registration, event)) === 'invited'
 
 /**
  * Whether this participant is still owed the koekutsu of a round that has already gone out: the
@@ -1114,7 +1145,12 @@ export const getRegistrationEmailTemplateData = (
     paymentLink,
     paymentPaid: paymentBalance ? formatMoney(paymentBalance.paid) : '',
     qualifyingResults,
-    reg: registration,
+    // `reg.class` is the class as the registrant reads it (KOE-674): an own class by its name in their
+    // language, an official one by its code. The stored templates print `{{reg.class}}`, so the name
+    // reaches every template without rewriting one; the registration itself keeps the code.
+    reg: registration.class
+      ? { ...registration, class: classLabel(confirmedEvent, registration.class, registration.language) }
+      : registration,
     regDates,
     reserveText,
     selectedServices,

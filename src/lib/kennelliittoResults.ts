@@ -14,7 +14,7 @@ import { isMicrochip } from './dog'
 import { hasRetrieveTypeChoice, isMockTrialClass } from './event'
 import { makeArray } from './judge'
 import { scoresAtPosts } from './liveFormat'
-import { getRegistrationGroupDay, getRegistrationPlacement } from './registration'
+import { getRegistrationGroupDay, getRegistrationPlacement, isRegistrationClass } from './registration'
 import { parseEventResultCode, resultMarks, resultPrefixAsKennelClub, shownEventResult } from './results'
 
 /**
@@ -67,7 +67,7 @@ export const countSentResults = (registrations: ReadonlyArray<{ kcResult?: Pick<
 const RESULT_TYPE = 247
 const INFO_TYPE = 250
 
-export interface KcKoemuotoResult {
+interface KcKoemuotoResult {
   hylätty: boolean
   keskeytys: boolean
   tulos: string
@@ -109,7 +109,7 @@ export interface KcResultBody {
   tarkenne?: string
 }
 
-export type KcProblemCode =
+type KcProblemCode =
   | 'noKcGuid'
   | 'noResult'
   | 'noDay'
@@ -220,7 +220,7 @@ const additionalInfo = (
     else problems.push({ code: 'additionalInfoNotAllowed', detail: label })
   }
   // A Mock trial is the event's property, but Kennelliitto holds it as an additional info of the result.
-  if (event.mockTrial && registration.class && isMockTrialClass(registration.class)) {
+  if (event.mockTrial && isRegistrationClass(registration.class) && isMockTrialClass(registration.class)) {
     const row = infoRow(koemuoto, 'mocktrial')
     if (row) infos.push(row.tulos)
   }
@@ -644,7 +644,7 @@ export interface KcDogReport {
   tulosId?: number
 }
 
-export type KcBlockerCode =
+type KcBlockerCode =
   | 'notOfficial'
   | 'noKcGuid'
   | 'kcGuidChoose'
@@ -661,7 +661,7 @@ export interface KcBlocker {
   virheet?: string[]
 }
 
-export type KcSendOutcome = 'sent' | 'failed' | 'skipped' | 'unchanged'
+type KcSendOutcome = 'sent' | 'failed' | 'skipped' | 'unchanged'
 
 export interface KcSendReport {
   /**

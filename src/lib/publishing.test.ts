@@ -208,7 +208,9 @@ describe('lib/publishing', () => {
       [{ ALO: true }, true],
       [{ ALO: ['2026-09-12'] }, true],
       [{ ALO: 'x' }, false],
-      [{ foo: true }, false],
+      // KOE-674: the shape alone; whether the key is a class of the event is the writer's to say.
+      [{ DERBY: ['2026-09-12'] }, true],
+      [{ '': true }, false],
       [[1], false],
       [null, false],
       [undefined, false],
@@ -308,14 +310,17 @@ describe('lib/publishing', () => {
   })
 
   describe('groupParticipantsByClass', () => {
-    it('counts only the dogs picked into a group, a classless one under its event type', () => {
+    it('counts only the dogs picked into a group, a classless one under its format', () => {
       const picked = { eventType: 'NOU', group: { key: 'day-1', number: 1 } }
-      const byClass = groupParticipantsByClass([
-        picked,
-        { ...picked, group: { key: 'reserve', number: 1 } },
-        { ...picked, cancelled: true },
-        { eventType: 'NOU' },
-      ])
+      const byClass = groupParticipantsByClass(
+        [
+          picked,
+          { ...picked, group: { key: 'reserve', number: 1 } },
+          { ...picked, cancelled: true },
+          { group: undefined },
+        ],
+        { eventType: 'NOU' }
+      )
 
       expect(byClass).toEqual({ NOU: [picked] })
     })

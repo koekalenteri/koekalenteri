@@ -11,7 +11,7 @@ import { enqueueSnackbar } from 'notistack'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getEventDays } from '@/lib/event'
-import { compareEventClass } from '../components/EventClasses'
+import { sameEventClass } from '../components/EventClasses'
 import {
   calculateTotalFromClasses,
   calculateTotalFromDays,
@@ -56,7 +56,7 @@ export default function EventFormPlaces({ event, disabled, helperTexts, onChange
 
   const handleClassChange = (c: DeepPartial<EventClass>, value?: number) => {
     const newClasses = event.classes.map((ec) => structuredClone(ec))
-    const cls = newClasses.find((ec) => compareEventClass(ec, c) === 0)
+    const cls = newClasses.find((ec) => sameEventClass(ec, c))
     if (cls) {
       cls.places = Math.max(0, Math.min(value ?? 0, 200))
     }
@@ -151,25 +151,19 @@ export default function EventFormPlaces({ event, disabled, helperTexts, onChange
         >
           <Typography variant="subtitle1">{t('event.placesEditor.title')}</Typography>
           <ToggleButtonGroup exclusive size="small" disabled={disabled} value={mode} onChange={handleModeChange}>
-            <ToggleButton
-              value="total"
-              disabled={disabled || locked}
-              title={locked ? t('event.placesEditor.locked') : undefined}
-            >
+            <ToggleButton value="total" disabled={disabled || locked}>
               {t('event.placesEditor.total')}
             </ToggleButton>
             {isMultiDay && (
-              <ToggleButton
-                value="perDay"
-                disabled={disabled || locked}
-                title={locked ? t('event.placesEditor.locked') : undefined}
-              >
+              <ToggleButton value="perDay" disabled={disabled || locked}>
                 {t('event.placesEditor.perDay')}
               </ToggleButton>
             )}
             {hasClasses && <ToggleButton value="perClass">{t('event.placesEditor.perClass')}</ToggleButton>}
           </ToggleButtonGroup>
         </Stack>
+        {/* A disabled button shows no tooltip, so the lock is explained as text (KOE-1756). */}
+        {locked && <FormHelperText>{t('event.placesEditor.locked')}</FormHelperText>}
 
         {mode === 'total' && (
           <TotalPlacesField disabled={!!disabled} value={event.places} onChange={handleTotalChange} />

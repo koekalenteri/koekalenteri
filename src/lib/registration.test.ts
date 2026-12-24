@@ -1,6 +1,8 @@
 import type { TFunction } from 'i18next'
 import type {
+  ClassKey,
   DeepPartial,
+  EventClass,
   JsonConfirmedEvent,
   JsonQualifyingResult,
   JsonRegistration,
@@ -13,6 +15,7 @@ import i18n from 'i18next'
 import { eventWithStaticDates } from '../__mockData__/events'
 import { registrationWithStaticDates } from '../__mockData__/registrations'
 import { legacyDayValue } from '../test-utils/finnishDays'
+import { compareRegistrationClasses } from './event'
 import { getPaymentPicture } from './payment'
 import { PRIORITY_INVITED, PRIORITY_MEMBER, PRIORIZED_BREED_CODES } from './priority'
 import {
@@ -43,7 +46,6 @@ import {
   hasInvalidRegistrationArrayFields,
   hasPriority,
   hasRefundableBalance,
-  inRegistrationOrder,
   isAdminRegistrationOperationField,
   isCompleteRegistration,
   isFinishedEntry,
@@ -64,13 +66,14 @@ import {
   priorityDescriptionKey,
   REGISTRATION_MONEY_FIELDS,
   registrationActor,
+  registrationSort,
+  removedKeptRegistrationField,
   resolveInvitationRead,
   resolveOwnerPerson,
   resolveOwnerSelection,
   selectsSomeoneElse,
   shouldSendInvitationAfterPayment,
   shouldSendInvitationToRegistration,
-  sortRegistrationsByDateClassTimeAndNumber,
   withoutAdminProtectedFields,
   withoutParticipantResponses,
   withoutRegistrationMoney,
@@ -177,10 +180,15 @@ describe('lib/registration', () => {
   })
 
   describe('getRegistrationClass', () => {
-    it('prefers class and falls back to event type', () => {
-      expect(getRegistrationClass({ class: 'ALO', eventType: 'NOME-B' })).toBe('ALO')
-      expect(getRegistrationClass({ eventType: 'NOU' })).toBe('NOU')
-      expect(getRegistrationClass({})).toBeUndefined()
+    it('prefers class and falls back to the format of the event', () => {
+      expect(getRegistrationClass({ class: 'ALO' }, { eventType: 'NOME-B' })).toBe('ALO')
+      expect(getRegistrationClass({}, { eventType: 'NOU' })).toBe('NOU')
+    })
+
+    // KOE-1718: a classless trial's key is the official type it follows, as its results are spelled.
+    it('keys a classless trial by the official type it follows', () => {
+      expect(getRegistrationClass({}, { eventType: 'NOU-harjoitus', officialFormat: 'NOU' })).toBe('NOU')
+      expect(getRegistrationClass({}, { eventType: 'NOU-harjoitus' })).toBe('NOU-harjoitus')
     })
   })
 
@@ -194,10 +202,12 @@ describe('lib/registration', () => {
       endDate: '2021-02-11',
       entryEndDate: '2021-02-07',
       entryStartDate: '2021-02-01',
+      eventType: 'NOME-B',
       startDate: '2021-02-10',
       state: 'started' as const,
     }
     const avo = { class: 'AVO', eventType: 'NOME-B' }
+
     const alo = { class: 'ALO', eventType: 'NOME-B' }
     const at = (stamp: string) => new Date(`${stamp}+02:00`)
 
@@ -607,7 +617,9 @@ describe('lib/registration', () => {
     })
   })
 
-  describe('sortRegistrationsByDateClassTimeAndNumber', () => {
+  describe('registrationSort', () => {
+    const byDayClassTimeAndNumber = registrationSort(compareRegistrationClasses)
+
     it('sorts hydrated registrations and leaves reserves last', () => {
       const firstDate = '2026-08-08' as const
       const secondDate = '2026-08-09' as const
@@ -645,7 +657,7 @@ describe('lib/registration', () => {
         },
       ]
 
-      regs.sort(sortRegistrationsByDateClassTimeAndNumber)
+      regs.sort(byDayClassTimeAndNumber)
 
       expect(regs.map(({ id }) => id)).toEqual([
         'first-ap-1',
@@ -681,7 +693,7 @@ describe('lib/registration', () => {
         },
       ]
 
-      regs.sort(sortRegistrationsByDateClassTimeAndNumber)
+      regs.sort(byDayClassTimeAndNumber)
 
       expect(regs.map(({ id }) => id)).toEqual(['alo-key', 'avo-instant', 'alo-next-day'])
     })
@@ -699,7 +711,7 @@ describe('lib/registration', () => {
         { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 23, time: 'ip' } },
         { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 24, time: 'ip' } },
       ]
-      regs.sort(sortRegistrationsByDateClassTimeAndNumber)
+      regs.sort(byDayClassTimeAndNumber)
       expect(regs.map((r) => r.group?.number)).toEqual([19, 20, 22, 23, 23.5, 24])
     })
 
@@ -718,115 +730,55 @@ describe('lib/registration', () => {
         { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 23, time: 'ip' } },
         { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 24, time: 'ip' } },
       ]
-      regs2.sort(sortRegistrationsByDateClassTimeAndNumber)
+      regs2.sort(byDayClassTimeAndNumber)
       expect(regs2.map((r) => r.group?.number)).toEqual([19, 20, 22, 23, 23.5, 24])
     })
   })
 
-  describe('inRegistrationOrder (KOE-1652)', () => {
-    const placed = (id: string, eventClass: string, number: number, extra: Partial<SortableRegistration> = {}) => ({
-      class: eventClass,
-      group: { date: '2026-08-08' as const, key: 'ap', number, time: 'ap' as const },
-      id,
-      ...extra,
-    })
-    const report = (id: string) => ({ id, name: `Koira ${id}` })
-
-    it('puts the items in the order of the start list: day, class, time and number', () => {
-      const registrations = [
-        placed('avo', 'AVO', 1),
-        placed('alo-2', 'ALO', 3),
-        placed('alo-ip', 'ALO', 5, { group: { date: '2026-08-08', key: 'ip', number: 0, time: 'ip' } }),
-        placed('alo-1', 'ALO', 2),
-        placed('next-day', 'ALO', 4, { group: { date: '2026-08-09', key: 'ap', number: 4, time: 'ap' } }),
-      ]
-
-      const ordered = inRegistrationOrder(['next-day', 'avo', 'alo-ip', 'alo-2', 'alo-1'].map(report), registrations)
-
-      expect(ordered.map(({ id }) => id)).toEqual(['alo-1', 'alo-2', 'alo-ip', 'avo', 'next-day'])
-    })
-
-    it('reads the drawn number over the working order, as the start list does', () => {
-      const registrations = [
-        placed('first', 'ALO', 1, { startGroup: { date: '2026-08-08', key: 'ap', number: 2, time: 'ap' } }),
-        placed('second', 'ALO', 2, { startGroup: { date: '2026-08-08', key: 'ap', number: 1, time: 'ap' } }),
-      ]
-
-      const ordered = inRegistrationOrder([report('first'), report('second')], registrations)
-
-      expect(ordered.map(({ id }) => id)).toEqual(['second', 'first'])
-    })
-
-    it('puts items not on the list last, in the order they came in', () => {
-      const ordered = inRegistrationOrder(
-        [report('gone-b'), report('on-list'), report('gone-a')],
-        [placed('on-list', 'ALO', 1)]
-      )
-
-      expect(ordered.map(({ id }) => id)).toEqual(['on-list', 'gone-b', 'gone-a'])
-    })
-
-    it('leaves the items it is given as they were', () => {
-      const items = [report('b'), report('a')]
-
-      inRegistrationOrder(items, [placed('a', 'ALO', 1), placed('b', 'ALO', 2)])
-
-      expect(items.map(({ id }) => id)).toEqual(['b', 'a'])
-    })
-
-    it('answers nothing for nothing', () => {
-      expect(inRegistrationOrder([], [placed('a', 'ALO', 1)])).toEqual([])
-    })
-  })
-
   describe('getRegistrationNumberingGroupKey', () => {
+    const nomeB = { eventType: 'NOME-B' }
+    const nou = { eventType: 'NOU' }
+
     it('should return cancelled for class or eventType', () => {
-      expect(getRegistrationNumberingGroupKey({ cancelled: true, class: 'AVO', eventType: 'NOME-B' })).toEqual(
-        'cancelled-AVO'
-      )
-      expect(getRegistrationNumberingGroupKey({ cancelled: true, eventType: 'NOU' })).toEqual('cancelled-NOU')
+      expect(getRegistrationNumberingGroupKey({ cancelled: true, class: 'AVO' }, nomeB)).toEqual('cancelled-AVO')
+      expect(getRegistrationNumberingGroupKey({ cancelled: true }, nou)).toEqual('cancelled-NOU')
     })
 
     it('should return participants if group has date', () => {
       expect(
-        getRegistrationNumberingGroupKey({
-          class: 'AVO',
-          eventType: 'NOME-B',
-          group: { date: '2026-08-15', key: 'test', number: 1 },
-        })
+        getRegistrationNumberingGroupKey({ class: 'AVO', group: { date: '2026-08-15', key: 'test', number: 1 } }, nomeB)
       ).toEqual('participants')
     })
 
     it('should return reserve for rest', () => {
-      expect(
-        getRegistrationNumberingGroupKey({
-          class: 'AVO',
-          eventType: 'NOME-B',
-          group: { key: 'test', number: 1 },
-        })
-      ).toEqual('reserve-AVO')
-      expect(
-        getRegistrationNumberingGroupKey({
-          eventType: 'NOU',
-          group: { key: 'test', number: 1 },
-        })
-      ).toEqual('reserve-NOU')
-      expect(
-        getRegistrationNumberingGroupKey({
-          eventType: 'NOU',
-        })
-      ).toEqual('reserve-NOU')
+      expect(getRegistrationNumberingGroupKey({ class: 'AVO', group: { key: 'test', number: 1 } }, nomeB)).toEqual(
+        'reserve-AVO'
+      )
+      expect(getRegistrationNumberingGroupKey({ group: { key: 'test', number: 1 } }, nou)).toEqual('reserve-NOU')
+      expect(getRegistrationNumberingGroupKey({}, nou)).toEqual('reserve-NOU')
     })
 
     it.each(['NOWT', 'NOWT SM'])('numbers the reserves of a %s trial across its classes', (eventType) => {
       // The WT reserve list belongs to the trial, not the class (KOE-912), so every class shares
       // one numbering group and the position a dog is told counts the whole trial.
-      expect(getRegistrationNumberingGroupKey({ class: 'ALO', eventType })).toEqual('reserve')
-      expect(getRegistrationNumberingGroupKey({ class: 'VOI', eventType })).toEqual('reserve')
+      expect(getRegistrationNumberingGroupKey({ class: 'ALO' }, { eventType })).toEqual('reserve')
+      expect(getRegistrationNumberingGroupKey({ class: 'VOI' }, { eventType })).toEqual('reserve')
+    })
+
+    // KOE-1718: an unofficial trial that follows NOWT has NOWT's reserve list, and a classless one is keyed
+    // by the type it follows.
+    it('numbers the reserves by the official type an unofficial trial follows', () => {
+      expect(
+        getRegistrationNumberingGroupKey({ class: 'ALO' }, { eventType: 'WT-harjoitus', officialFormat: 'NOWT' })
+      ).toEqual('reserve')
+      expect(getRegistrationNumberingGroupKey({ class: 'ALO' }, { eventType: 'WT-harjoitus' })).toEqual('reserve-ALO')
+      expect(getRegistrationNumberingGroupKey({}, { eventType: 'NOU-harjoitus', officialFormat: 'NOU' })).toEqual(
+        'reserve-NOU'
+      )
     })
 
     it("still numbers a WT trial's cancelled entries by class", () => {
-      expect(getRegistrationNumberingGroupKey({ cancelled: true, class: 'ALO', eventType: 'NOWT' })).toEqual(
+      expect(getRegistrationNumberingGroupKey({ cancelled: true, class: 'ALO' }, { eventType: 'NOWT' })).toEqual(
         'cancelled-ALO'
       )
     })
@@ -1034,6 +986,17 @@ describe('lib/registration', () => {
       expect(isRegistrationClass('')).toBe(false)
       expect(isRegistrationClass(null)).toBe(false)
       expect(isRegistrationClass(undefined)).toBe(false)
+    })
+
+    // KOE-674: an event's class is a key, an own code among them; the official paths take only ALO, AVO, VOI.
+    it('narrows a class key to an official class, and an own code to none', () => {
+      const derby: EventClass = { class: 'DERBY', date: '2026-08-01' }
+      const official = (eventClass: RegistrationClass) => eventClass
+      const keys: ClassKey[] = [derby.class, 'AVO']
+
+      // @ts-expect-error an own code is no official class
+      official(derby.class)
+      expect(keys.filter(isRegistrationClass).map(official)).toEqual(['AVO'])
     })
   })
 
@@ -1332,6 +1295,51 @@ describe('lib/registration', () => {
       expect(result.groupNumber).toBe(5)
     })
 
+    // KOE-674: an own class reaches the registrant by its name in their language; the code is for links.
+    it.each([
+      ['en', 'Derby (open)'],
+      ['fi', 'Derby'],
+    ] as const)('names an own class in the email in the registrant language %s', (language, expected) => {
+      const registration = asJsonRegistration({
+        class: 'DERBY',
+        dates: [],
+        dog: {},
+        eventId: 'event1',
+        id: 'reg1',
+        language,
+        qualifyingResults: [],
+      })
+      const confirmedEvent = asJsonEvent({
+        endDate: '2024-08-02' as const,
+        eventType: 'WT-harjoitus',
+        ownClasses: [{ code: 'DERBY', name: { en: 'Derby (open)', fi: 'Derby' } }],
+        startDate: '2024-08-01' as const,
+      })
+
+      const data = getRegistrationEmailTemplateData(registration, confirmedEvent, undefined, '', undefined, t)
+
+      expect(data.reg.class).toBe(expected)
+      // The registration itself keeps the code.
+      expect(registration.class).toBe('DERBY')
+    })
+
+    it('leaves an official class as its code in the email', () => {
+      const registration = asJsonRegistration({
+        class: 'ALO',
+        dates: [],
+        dog: {},
+        eventId: 'event1',
+        id: 'reg1',
+        language: 'en',
+        qualifyingResults: [],
+      })
+      const confirmedEvent = asJsonEvent({ endDate: '2024-08-02' as const, startDate: '2024-08-01' as const })
+
+      expect(
+        getRegistrationEmailTemplateData(registration, confirmedEvent, undefined, '', undefined, t).reg.class
+      ).toBe('ALO')
+    })
+
     it('should give the entered dates as the group date of a dog not placed on a day (KOE-1458)', () => {
       const echo = ((key: string, options?: { date?: string }) =>
         options?.date ? `${key}:${options.date}` : key) as unknown as TFunction
@@ -1559,7 +1567,7 @@ describe('lib/registration', () => {
   })
 
   describe('clearInvitationState (KOE-1564)', () => {
-    const event = { invitationAttachments: { ALO: 'copy-key' } }
+    const event = { eventType: 'NOU', invitationAttachments: { ALO: 'copy-key' } }
 
     it('forgets the invitation and its reading, keeps the other messages, and leaves the entry to be invited', () => {
       const registration: InvitationAttachmentRegistration = {
@@ -1671,6 +1679,7 @@ describe('lib/registration', () => {
     const now = new Date('2024-01-10T12:00:00.000Z')
     const event = {
       entryEndDate: '2024-01-05' as const,
+      eventType: 'NOME-B',
       invitationAttachment: 'common-attachment',
       invitationAttachments: { ALO: 'alo-attachment' },
       startDate: '2024-01-20' as const,
@@ -1791,6 +1800,7 @@ describe('invitation payment gate', () => {
     cost: 40,
     costMember: 40,
     entryStartDate: '2026-01-01' as const,
+    eventType: 'NOME-B',
     state: 'picked' as const,
   }
   const participant = {
@@ -1855,7 +1865,8 @@ describe('invitation payment gate', () => {
 })
 
 describe('resolveInvitationRead', () => {
-  const event = { invitationAttachment: 'attachment-2' }
+  const event = { eventType: 'NOME-B', invitationAttachment: 'attachment-2' }
+
   const sent = { eventType: 'NOME-B', invitationAttachmentSent: 'attachment-2', messagesSent: { invitation: true } }
 
   it('counts the first reading of the sent invitation', () => {
@@ -1918,6 +1929,39 @@ describe('isCompleteRegistration', () => {
     'reserve',
   ])('rejects a body without %s', (field) => {
     expect(isCompleteRegistration({ ...stamped, [field]: undefined })).toBe(false)
+  })
+})
+
+describe('removedKeptRegistrationField (KOE-1721)', () => {
+  const handler = { email: 'handler@example.com', location: '', membership: false, name: 'Handler', phone: '' }
+  const stored = { class: 'ALO' as const, handler, notes: '' }
+
+  it('names a kept field the edit takes away, or sets to null', () => {
+    expect(removedKeptRegistrationField(stored, { ...stored, handler: undefined })).toBe('handler')
+    expect(removedKeptRegistrationField(stored, { ...stored, class: null })).toBe('class')
+  })
+
+  it('names none for a change, an emptied text, a field the stored entry lacks, or one outside the list', () => {
+    expect(removedKeptRegistrationField(stored, { ...stored, class: 'AVO', notes: '' })).toBeUndefined()
+    expect(
+      removedKeptRegistrationField({ ...stored, class: null }, { handler: stored.handler, notes: '' })
+    ).toBeUndefined()
+    expect(removedKeptRegistrationField({ ...stored, teamEntry: { name: 'Kultaiset' } }, stored)).toBeUndefined()
+  })
+
+  it.each(['agreeToTerms', 'breeder', 'dates', 'dog', 'language', 'notes', 'reserve'] as const)(
+    'keeps the %s every registration has',
+    (field) => {
+      const complete = JSON.parse(JSON.stringify(registrationWithStaticDates))
+
+      expect(removedKeptRegistrationField(complete, { ...complete, [field]: undefined })).toBe(field)
+    }
+  )
+
+  it('leaves out what every registration has but a participant never writes', () => {
+    const complete = JSON.parse(JSON.stringify(registrationWithStaticDates))
+
+    expect(removedKeptRegistrationField(complete, { ...complete, eventType: undefined, id: undefined })).toBeUndefined()
   })
 })
 

@@ -1,26 +1,26 @@
 import type { AutocompleteChangeReason } from '@mui/material'
 import type { SyntheticEvent } from 'react'
-import type { RegistrationClass, RegistrationDate } from '@/types'
+import type { ClassKey, RegistrationDate } from '@/types'
 import type { EntryEvent, SectionProps } from '../../types'
 import Box from '@mui/material/Box'
 import Stack from '@mui/material/Stack'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { applyNewGroupsToDogEventClass } from '@/lib/event'
+import { applyNewGroupsToDogEventClass, formatTypeOf } from '@/lib/event'
 import { adminEventTypeGroupsAtom } from '@/pages/admin/state'
 import AutocompleteMulti from '@/pages/components/AutocompleteMulti'
 
 interface Props extends Pick<SectionProps, 'disabled' | 'onChange'> {
   readonly event: EntryEvent
-  eventClass: RegistrationClass
+  eventClass: ClassKey
   readonly error?: boolean
   readonly helperText?: string
 }
 
 export const ClassGroups = ({ disabled, error, event, eventClass, helperText, onChange }: Readonly<Props>) => {
   const { t } = useTranslation()
-  const typeGroups = useAtomValue(adminEventTypeGroupsAtom(event.eventType))
+  const typeGroups = useAtomValue(adminEventTypeGroupsAtom(formatTypeOf(event)))
   const defaultGroups = useMemo(() => typeGroups.filter((g) => g !== 'kp'), [typeGroups])
   const classes = useMemo(() => event.classes.filter((c) => c.class === eventClass), [event.classes, eventClass])
   const options = useMemo(

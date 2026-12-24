@@ -8,6 +8,7 @@ import type {
   PublicConfirmedEvent,
   Registration,
   RegistrationPerson,
+  TeamEntry,
   TestResult,
 } from '../../types'
 import Cancel from '@mui/icons-material/Cancel'
@@ -37,6 +38,7 @@ import { dayOf, TIME_ZONE } from '../../lib/day'
 import { getDiffOperations } from '../../lib/diff'
 import { minDogAgeFor } from '../../lib/dog'
 import { isDevEnv } from '../../lib/env'
+import { classLabel } from '../../lib/event'
 import { formatMoney } from '../../lib/money'
 import { getFormPayment } from '../../lib/payment'
 import { getPrioritySort, PRIORITY_MEMBER, priorityValuesToPriority, RESTRICTION } from '../../lib/priority'
@@ -77,6 +79,7 @@ import { OwnerInfo } from './registrationForm/OwnerInfo'
 import { PayerInfo } from './registrationForm/PayerInfo'
 import PaymentInfo from './registrationForm/PaymentInfo'
 import QualifyingResultsInfo from './registrationForm/QualifyingResultsInfo'
+import { TeamEntryInfo } from './registrationForm/TeamEntryInfo'
 import { formSections, typedDogChange } from './registrationForm/typedDogOnly'
 import { validateRegistration, validateTypedDog } from './registrationForm/validation'
 
@@ -85,7 +88,7 @@ import { validateRegistration, validateTypedDog } from './registrationForm/valid
  * own state, which starts open and does not follow the toggles the form records.
  */
 type SectionOpenState = Record<
-  'breeder' | 'dog' | 'entry' | 'handler' | 'info' | 'internalNotes' | 'owner' | 'payer' | 'qr',
+  'breeder' | 'dog' | 'entry' | 'handler' | 'info' | 'internalNotes' | 'owner' | 'payer' | 'qr' | 'team',
   boolean
 >
 
@@ -104,6 +107,7 @@ function defaultSectionOpenState(large: boolean): SectionOpenState {
     owner: large,
     payer: true,
     qr: large,
+    team: true,
   }
 }
 
@@ -259,6 +263,22 @@ export default function RegistrationForm({
     [disabled, registration, event, onChange, typedDogOnly]
   )
 
+  // The team named at entry (KOE-1721): asked where the event asks for one, and shown where the entry
+  // already names one, so a stored team stays in view. A cleared name leaves the entry without a team,
+  // which the save sends as the team's removal.
+  const asksTeam = !!event.teamCompetition?.askAtEntry || !!registration.teamEntry
+  const handleTeamEntry = useCallback(
+    (teamEntry: TeamEntry | undefined) => {
+      if (disabled) return
+      // The team replaces the one before it: a merge would keep a key the stored team has and the new one
+      // lacks, such as the first-team mark an entry saved in 2.2.0 holds (KOE-1759).
+      if (teamEntry) return handleChange({ teamEntry }, true)
+      const { teamEntry: _cleared, ...rest } = registration
+      onChange?.(rest)
+    },
+    [disabled, handleChange, onChange, registration]
+  )
+
   const handleOpenChange = useCallback(
     (id: keyof SectionOpenState, value: boolean) => {
       const newState = large
@@ -277,6 +297,7 @@ export default function RegistrationForm({
             owner: false,
             payer: !selectsSomeoneElse(registration.ownerPays),
             qr: false,
+            team: false,
             [id]: value,
           }
       setOpen(newState)
@@ -286,7 +307,8 @@ export default function RegistrationForm({
 
   const [helperTexts, errorStates] = useMemo(() => {
     const states: { [Property in keyof Registration]?: boolean } = {}
-    const texts = getSectionHelperTexts(registration, t)
+    const className = registration.class ? classLabel(event, registration.class, language) : undefined
+    const texts = getSectionHelperTexts(registration, className, t)
     // A breed-only restriction is the dog's to meet; an incomplete dog is reported ahead of it.
     if (restriction?.section === 'dog') {
       texts.dog = restriction.text
@@ -301,7 +323,7 @@ export default function RegistrationForm({
       states.breeder = states.owner = states.qualifyingResults = true
     }
     return [texts, states]
-  }, [errors, registration, restriction, sectionRegistration, t])
+  }, [errors, event, language, registration, restriction, sectionRegistration, t])
 
   // The address check needs the list of top-level domains; it is fetched here, once, so it has
   // arrived by the time anyone has typed an address (KOE-1347).
@@ -444,6 +466,17 @@ export default function RegistrationForm({
           onOpenChange={(value) => handleOpenChange('entry', value)}
           open={open.entry}
         />
+        {asksTeam ? (
+          <TeamEntryInfo
+            disabled={disabled || sectionLocks.entry}
+            error={errorStates.teamEntry}
+            helperText={helperTexts.teamEntry}
+            onChange={handleTeamEntry}
+            onOpenChange={(value) => handleOpenChange('team', value)}
+            open={open.team}
+            teamEntry={registration.teamEntry}
+          />
+        ) : null}
         <DogInfo
           reg={registration}
           eventDate={event.startDate}
@@ -673,8 +706,13 @@ function getRestrictionNotice(
   return { section: 'membership', text: t(key, { breeds }) }
 }
 
+/**
+ * The line under each section's title. `className` is the entry's class as the registrant reads it: an own
+ * class by its name (KOE-674), an official one by its code.
+ */
 function getSectionHelperTexts(
   registration: Registration,
+  className: string | undefined,
   t: TFunction<'translation', undefined>
 ): { [Property in keyof Registration]?: string } {
   return {
@@ -684,7 +722,7 @@ function getSectionHelperTexts(
     owner: formatOwnerNames(registration),
     payer: getPayingPerson(registration)?.name || '',
     qualifyingResults: t('registration.qualifyingResultsInfo', {
-      class: registration.class,
+      class: className,
       eventType: registration.eventType,
       qualifies: t(registration.qualifies ? 'registration.qualifyingResultsYes' : 'registration.qualifyingResultsNo'),
     }),

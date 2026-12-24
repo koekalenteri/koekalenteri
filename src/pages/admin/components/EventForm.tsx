@@ -1,6 +1,13 @@
 import type { Theme } from '@mui/material'
 import type { DogEvent, EventState, Patch } from '@/types'
-import type { PartialEvent } from './eventForm/types'
+import type {
+  BasicInfoEvent,
+  EntryEvent,
+  JudgesEvent,
+  PartialEvent,
+  PaymentEvent,
+  SectionSlice,
+} from './eventForm/types'
 import Cancel from '@mui/icons-material/Cancel'
 import Save from '@mui/icons-material/Save'
 import { useMediaQuery } from '@mui/material'
@@ -11,8 +18,18 @@ import Stack from '@mui/material/Stack'
 import { atom, useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { daysBetween } from '@/lib/day'
 import { objectsDiffer } from '@/lib/diff'
-import { getEventSeason, isEventOver } from '@/lib/event'
+import {
+  datesFollowingDays,
+  followTrialDays,
+  formatTypeOf,
+  getEventSeason,
+  isEventOver,
+  placesFollowingDays,
+  shiftStations,
+  shiftTeamDays,
+} from '@/lib/event'
 import { allMaybe } from '@/lib/maybePromise'
 import { hasEarlyBirdPrice } from '@/lib/payment'
 import { merge, withTimeout } from '@/lib/utils'
@@ -21,6 +38,8 @@ import AutocompleteSingle from '../../components/AutocompleteSingle'
 import {
   adminActiveEventTypesAtom,
   adminActiveJudgesAtom,
+  adminEventEnteredClassesAtom,
+  adminEventOfficialFormatLockedAtom,
   adminEventPaymentLockedAtom,
   adminEventTypeClassesAtom,
   adminLocationNamesAtom,
@@ -48,6 +67,24 @@ interface Props {
 }
 
 const SELECTABLE_EVENT_STATES: EventState[] = ['draft', 'tentative', 'confirmed', 'cancelled']
+
+/**
+ * What the event keeps by day follows a change of its days on the form (`followTrialDays`), in place on
+ * `next`. The day groups and the places per day are the form's own, shown and edited on it, so they
+ * follow here for every event, as the classes do (KOE-1752); the save carries them on the new days, and
+ * the day groups' defaults (`EventGroups`) fill only a day added. An event not yet saved, a copy, has no
+ * stored posts or counted days for the save to move: they move here with the start too (KOE-1741,
+ * KOE-1752). A saved event's posts and counted days are moved by the save.
+ */
+const followDays = (event: DogEvent, next: DogEvent) => {
+  const follow = followTrialDays(event, next)
+  if (next.dates) next.dates = datesFollowingDays(next.dates, follow, true)
+  if (next.placesPerDay) next.placesPerDay = placesFollowingDays(next.placesPerDay, follow, true)
+  if (event.id || next.startDate === event.startDate) return
+  const shift = daysBetween(event.startDate, next.startDate)
+  if (event.stations?.length) next.stations = shiftStations(event.stations, shift)
+  if (event.teamCompetition) next.teamCompetition = shiftTeamDays(event.teamCompetition, shift)
+}
 
 /**
  * The form renders nothing until every list it offers has loaded, so this load must end one way or
@@ -81,8 +118,12 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     useAtomValue(eventFormOptionsAtom)
   // The event's registrations lock its payment terms, as PutEvent does (KOE-1568).
   const paymentLocked = useAtomValue(adminEventPaymentLockedAtom(event.id ?? ''))
+  // A turn or a result locks the official type an unofficial trial follows, as PutEvent does (KOE-1718).
+  const officialFormatLocked = useAtomValue(adminEventOfficialFormatLockedAtom(event.id ?? ''))
   const entryStartLocked = paymentLocked && hasEarlyBirdPrice(event)
-  const [errors, setErrors] = useState(event ? validateEvent(event, { judges: activeJudges }) : [])
+  // The classes the registrations are in, cancelled ones too, which PutEvent keeps (KOE-674).
+  const enteredClasses = useAtomValue(adminEventEnteredClassesAtom(event.id ?? ''))
+  const [errors, setErrors] = useState(event ? validateEvent(event, { enteredClasses, judges: activeJudges }) : [])
   const [open, setOpen] = useState<{ [key: string]: boolean | undefined }>({
     basic: true,
     contact: md,
@@ -115,17 +156,16 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     () => activeEventTypes?.find((et) => et.eventType === event.eventType),
     [activeEventTypes, event.eventType]
   )
-  const selectedEventTypeClasses = useMemo(
-    () => eventTypeClasses?.[event.eventType],
-    [event.eventType, eventTypeClasses]
-  )
+  // The classes of the format the trial runs by: an unofficial trial following NOWT has NOWT's (KOE-1718).
+  const formatType = formatTypeOf(event)
+  const selectedEventTypeClasses = useMemo(() => eventTypeClasses?.[formatType], [formatType, eventTypeClasses])
 
   // Narrow slices of `event` for the sections below, memoized by the specific fields each
   // section actually reads. `event`'s sub-fields keep their previous reference when untouched
   // (see lib/utils#merge), so these only produce a new object when a relevant field changes —
   // letting the memoized sections skip re-rendering on unrelated edits.
   const basicInfoEvent = useMemo(
-    () => ({
+    (): SectionSlice<BasicInfoEvent> => ({
       classes: event.classes,
       contactInfo: event.contactInfo,
       dates: event.dates,
@@ -134,6 +174,8 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       entryEndDate: event.entryEndDate,
       entryStartDate: event.entryStartDate,
       eventType: event.eventType,
+      // The exercises' own scoring goes when the trial stops following NOWT (KOE-1736).
+      exerciseScoring: event.exerciseScoring,
       id: event.id,
       judges: event.judges,
       kcEvent: event.kcEvent,
@@ -144,7 +186,9 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       name: event.name,
       names: event.names,
       official: event.official,
+      officialFormat: event.officialFormat,
       organizer: event.organizer,
+      ownClasses: event.ownClasses,
       placesPerDay: event.placesPerDay,
       retrieveType: event.retrieveType,
       secretary: event.secretary,
@@ -159,6 +203,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       event.entryEndDate,
       event.entryStartDate,
       event.eventType,
+      event.exerciseScoring,
       event.id,
       event.judges,
       event.kcEvent,
@@ -169,7 +214,9 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       event.name,
       event.names,
       event.official,
+      event.officialFormat,
       event.organizer,
+      event.ownClasses,
       event.placesPerDay,
       event.retrieveType,
       event.secretary,
@@ -177,18 +224,30 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     ]
   )
   const judgesEvent = useMemo(
-    () => ({
+    (): SectionSlice<JudgesEvent> => ({
       classes: event.classes,
       endDate: event.endDate,
       eventType: event.eventType,
       judges: event.judges,
       mockTrial: event.mockTrial,
+      officialFormat: event.officialFormat,
+      // The classes a judge judges are listed in the event's order (KOE-674).
+      ownClasses: event.ownClasses,
       startDate: event.startDate,
     }),
-    [event.classes, event.endDate, event.eventType, event.judges, event.mockTrial, event.startDate]
+    [
+      event.classes,
+      event.endDate,
+      event.eventType,
+      event.judges,
+      event.mockTrial,
+      event.officialFormat,
+      event.ownClasses,
+      event.startDate,
+    ]
   )
   const entryEvent = useMemo(
-    () => ({
+    (): SectionSlice<EntryEvent> => ({
       classes: event.classes,
       createdAt: event.createdAt,
       dates: event.dates,
@@ -196,6 +255,9 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       entryEndDate: event.entryEndDate,
       entryStartDate: event.entryStartDate,
       eventType: event.eventType,
+      officialFormat: event.officialFormat,
+      // The places and the entry times list the classes in the event's order (KOE-674).
+      ownClasses: event.ownClasses,
       places: event.places,
       placesPerDay: event.placesPerDay,
       priority: event.priority,
@@ -210,6 +272,8 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       event.entryEndDate,
       event.entryStartDate,
       event.eventType,
+      event.officialFormat,
+      event.ownClasses,
       event.places,
       event.placesPerDay,
       event.priority,
@@ -218,7 +282,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     ]
   )
   const paymentEvent = useMemo(
-    () => ({
+    (): SectionSlice<PaymentEvent> => ({
       cost: event.cost,
       costMember: event.costMember,
       entryStartDate: event.entryStartDate,
@@ -261,6 +325,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       if (props.startDate) {
         newState.season = getEventSeason(newState.startDate)
       }
+      if (props.startDate || props.endDate) followDays(event, newState)
       // The next change merges into this one, even when it comes before the form renders again: two
       // debounced fields delivering back to back, or a click landing before the render (KOE-1483).
       eventRef.current = newState
@@ -268,12 +333,12 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       // Keep the previous errors reference when nothing actually changed, so the errorStates/
       // helperTexts memo below (and any memoized section relying on them) can skip recomputing.
       setErrors((prev) => {
-        const next = validateEvent(newState, { judges: activeJudges })
+        const next = validateEvent(newState, { enteredClasses, judges: activeJudges })
         return objectsDiffer(prev, next) ? next : prev
       })
       onChange?.(newState)
     },
-    [activeJudges, onChange]
+    [activeJudges, enteredClasses, onChange]
   )
 
   const handleOpenChange = useCallback(
@@ -362,10 +427,14 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
           bgcolor: 'background.form',
           overflow: 'auto',
           pb: 0.5,
+          // Holds text hidden for screen readers, which is absolutely positioned: in the event details
+          // dialog it would otherwise stretch the dialog paper into a second scroll bar (KOE-1758).
+          position: 'relative',
         }}
       >
         <BasicInfoSection
           disabled={allDisabled}
+          enteredClasses={enteredClasses}
           errorStates={errorStates}
           event={basicInfoEvent}
           eventTypeClasses={eventTypeClasses}
@@ -373,6 +442,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
           fields={fields}
           helperTexts={helperTexts}
           locations={locations}
+          officialFormatLocked={officialFormatLocked}
           officials={officials}
           onChange={handleChange}
           onOpenChange={handleBasicOpenChange}

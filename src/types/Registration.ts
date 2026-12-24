@@ -17,7 +17,23 @@ import type {
 } from '.'
 import type { DogEventCostSegment, PaymentPicture } from './Cost'
 
+/**
+ * The official classes (KOE-674): what Kennelliitto knows and eligibility is ruled by. A reader on
+ * those paths takes this type, and an event's class key reaches it through `isRegistrationClass`.
+ */
 export type RegistrationClass = 'ALO' | 'AVO' | 'VOI'
+declare const ownClassBrand: unique symbol
+/**
+ * An unofficial event's own class (KOE-674), such as DERBY: the code the secretary gives it. Any text
+ * is one, so the type keeps an own code from passing for an official class, not from being written.
+ */
+export type OwnClassCode = string & { readonly [ownClassBrand]?: never }
+/**
+ * The key of an event's class and of everything kept per class: an official class, an event's own
+ * class, or the format of a classless trial (`getRegistrationClass`, KOE-1718). An event's classes,
+ * its per-class publishing state and an entry's class are keys; the official paths narrow one first.
+ */
+export type ClassKey = RegistrationClass | OwnClassCode
 export type RegistrationTemplateContext = '' | 'cancel' | 'confirm' | 'receipt' | 'update' | 'invitation' | 'refund'
 
 /**
@@ -360,6 +376,14 @@ export interface LastEmail extends Omit<JsonLastEmail, 'sentAt'> {
   sentAt: Date
 }
 
+/**
+ * The team a participant names at entry (KOE-1721). Rows saved in 2.2.0 may also hold `primary`, a
+ * first-team mark nothing reads (KOE-1759); the secretary marks a first team on the team (`EventTeam`).
+ */
+export interface TeamEntry {
+  name: string
+}
+
 export interface JsonRegistration extends JsonDbRecord {
   agreeToTerms: boolean
   breeder: RegistrationBreeder
@@ -367,7 +391,7 @@ export interface JsonRegistration extends JsonDbRecord {
   cancelReason?: string
   /** Secret client-generated key allowing only the original create retry to resume. */
   creationIdempotencyKey?: string
-  class?: RegistrationClass | null
+  class?: ClassKey | null
   /** registrant has comfirmed participation */
   confirmed?: boolean
   dates: JsonRegistrationDate[]
@@ -446,6 +470,12 @@ export interface JsonRegistration extends JsonDbRecord {
   refundStatus?: PaymentStatus
   reserve: ReserveChoise | ''
   reserveNotified?: number | true // true is only found in old records
+  /**
+   * The team the participant names at entry (KOE-1721), where the event asks for one
+   * (`teamCompetition.askAtEntry`): the team's name as they wrote it, tidied. A wish for the secretary,
+   * who assembles the teams; the start list shows the teams.
+   */
+  teamEntry?: TeamEntry
   results?: JsonManualTestResult[]
   /** The result recorded for THIS event by the secretary. See `JsonEventResult`. */
   eventResult?: JsonEventResult
@@ -659,6 +689,34 @@ export interface JsonPublicRegistration {
   points?: number
   maxPoints?: number
   percentage?: number
+  /**
+   * The dog's team in a team competition (KOE-1715), derived from the event's teams when the list is
+   * built. The teams themselves stay on the server: they name their dogs by registration id. Absent on
+   * a dog in no team and on a cancelled dog's row.
+   */
+  team?: PublicTeamPlace
+}
+
+/**
+ * A dog's place in its team as the start list shows it: "Joukkue 1", its name, and the dog's code "1B".
+ * The team's standing over the whole trial rides beside it, the same on every row of the team, and only
+ * once every result it is worked out from is published (KOE-1717).
+ */
+export interface PublicTeamPlace {
+  code: string
+  name?: string
+  number: number
+  /**
+   * The team's series (KOE-1720), by id: the page names it in the viewer's language from the public
+   * event's `teamCompetition.series`, so a renamed series needs no new list. Absent on a team in none.
+   */
+  seriesId?: string
+  /** The team's points over the trial. */
+  points?: number
+  /** The team's placing over the trial in its series; teams level on points share one. */
+  placement?: number
+  /** The team was tied for first, so a run-off task decides (or decided) first place. */
+  runOff?: true
 }
 
 export interface PublicRegistration extends Omit<JsonPublicRegistration, 'dog' | 'group'> {

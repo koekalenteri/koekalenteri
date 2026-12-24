@@ -32,7 +32,17 @@ export type FieldRequirements = {
   state: RequiredFieldState
   required: RequiredFields
 }
-export type JudgesEvent = Pick<PartialEvent, 'classes' | 'endDate' | 'eventType' | 'judges' | 'mockTrial' | 'startDate'>
+/**
+ * A section's slice of the event as EventForm builds it: every field the section's type lists, each one
+ * written out, so a field left out of the slice fails the typecheck rather than reading as empty in the
+ * section (KOE-1440, KOE-1736).
+ */
+export type SectionSlice<T> = { [K in keyof Required<T>]: T[K] }
+
+export type JudgesEvent = Pick<
+  PartialEvent,
+  'classes' | 'endDate' | 'eventType' | 'judges' | 'mockTrial' | 'officialFormat' | 'ownClasses' | 'startDate'
+>
 
 export type BasicInfoEvent = Pick<
   PartialEvent,
@@ -44,6 +54,7 @@ export type BasicInfoEvent = Pick<
   | 'entryEndDate'
   | 'entryStartDate'
   | 'eventType'
+  | 'exerciseScoring'
   | 'id'
   | 'judges'
   | 'kcEvent'
@@ -54,7 +65,9 @@ export type BasicInfoEvent = Pick<
   | 'name'
   | 'names'
   | 'official'
+  | 'officialFormat'
   | 'organizer'
+  | 'ownClasses'
   | 'placesPerDay'
   | 'retrieveType'
   | 'secretary'
@@ -72,6 +85,8 @@ export type EntryEvent = Pick<
   | 'entryEndDate'
   | 'entryStartDate'
   | 'eventType'
+  | 'officialFormat'
+  | 'ownClasses'
   | 'places'
   | 'placesPerDay'
   | 'priority'

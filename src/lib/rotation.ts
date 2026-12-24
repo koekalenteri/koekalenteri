@@ -1,21 +1,21 @@
 import type { TFunction } from 'i18next'
 import type {
+  ClassKey,
+  DayKey,
   EventClass,
   EventExercise,
   EventRotationGroup,
   EventStation,
-  RegistrationClass,
+  Language,
   StationVisitLayout,
 } from '../types'
+import type { ClassLabelOwner, ClassOrderOwner, TrialDays } from './event'
+import type { ExerciseScoringOwner } from './exerciseScoring'
 import type { SortableRegistration } from './registration'
-import { compareRegistrationClasses } from './event'
+import { classLabel, classOrder, followTrialDays, formatTypeOf } from './event'
+import { registrationOrder } from './eventClass'
 import { stationDogsAtOnce } from './liveFormat'
-import {
-  getRegistrationClass,
-  getRegistrationGroupDay,
-  getRegistrationPlacement,
-  sortRegistrationsByDateClassTimeAndNumber,
-} from './registration'
+import { getRegistrationGroupDay, getRegistrationPlacement } from './registration'
 
 /**
  * The running orders of a trial day (KOE-1665): the posts are fixed and the groups pass them, each a
@@ -86,7 +86,8 @@ export const moveExercise = (
 ): EventExercise => exerciseOf(to, exerciseSettingsOf(from, exercise))
 
 /** What the rotation reads of an event. */
-export interface RotationEvent {
+/** An unofficial event's own classes (`ClassOrderOwner`) are the order the groups and the dogs follow (KOE-674). */
+export interface RotationEvent extends ClassOrderOwner, ExerciseScoringOwner {
   stations?: readonly RotationStation[]
   rotations?: readonly EventRotationGroup[]
   /** The classes of each day. A stored group of a class that is not on its day is not read. */
@@ -132,7 +133,7 @@ interface RotationVisit extends StationVisitLayout {
 
 /**
  * A group as the readers see it. A stored group names one of the classes; the default group of a
- * classless type is named by its event type, as its dogs' class is (`getRegistrationClass`).
+ * classless type is named by its event type, as its dogs' class is (`rotationDogOf`).
  */
 type RotationGroup = Omit<EventRotationGroup, 'class'> & { class: string }
 
@@ -142,11 +143,17 @@ interface StationArrival extends RotationVisit {
 
 type Registrationish = SortableRegistration
 
-/** A registration's place in the rotation: the frozen placement wins over the working order. */
+/**
+ * A registration's place in the rotation: the frozen placement wins over the working order.
+ *
+ * The class is the dog's own, or for a classless dog its entry's event type. Rotations run only where
+ * posts score (NOWT, which has classes), and a classless dog's key is only compared with the default
+ * group made of the same dogs, so it needs no format (`getRegistrationClass`, KOE-1718).
+ */
 export const rotationDogOf = (registration: Registrationish): RotationDog => {
   const placement = getRegistrationPlacement(registration)
   return {
-    class: getRegistrationClass(registration),
+    class: registration.class ?? registration.eventType,
     day: getRegistrationGroupDay(placement?.date),
     number: placement?.number,
   }
@@ -175,7 +182,7 @@ const classesOfDay = (event: RotationEvent, day: string): string[] =>
     ...new Set(
       (event.classes ?? []).filter((item) => getRegistrationGroupDay(item.date) === day).map((item) => item.class)
     ),
-  ].sort(compareRegistrationClasses)
+  ].sort(classOrder(event))
 
 /** Whether a stored group is read on a day: its posts are on that day and its class runs then. */
 const readsOn = (event: RotationEvent, group: RotationGroup, day: string): boolean => {
@@ -229,7 +236,7 @@ export const rotationGroupsOfDay = (event: RotationEvent, day: string): Rotation
     if (readsOn(event, group, day)) classes.add(group.class)
   }
 
-  return [...classes].sort(compareRegistrationClasses).flatMap((eventClass) => {
+  return [...classes].sort(classOrder(event)).flatMap((eventClass) => {
     const stored = storedGroupsOf(event, eventClass, day)
     return stored.length ? stored : [defaultGroup(event, eventClass, day)]
   })
@@ -269,11 +276,14 @@ export const dogVisits = (event: RotationEvent, dog: RotationDog): RotationVisit
 const groupStationVisits = (event: RotationEvent, group: RotationGroup, stationId: string): RotationVisit[] =>
   groupVisits(event, group).filter((visit) => visit.station.id === stationId)
 
-/** Arrival order at a post: the exercise number, then class, then start number. */
-const compareArrivals = (a: StationArrival, b: StationArrival) =>
-  a.exercise - b.exercise ||
-  compareRegistrationClasses(a.group.class, b.group.class) ||
-  (a.group.firstNumber ?? 0) - (b.group.firstNumber ?? 0)
+/** Arrival order at a post: the exercise number, then class in the event's order, then start number. */
+const compareArrivals = (event: RotationEvent) => {
+  const byClass = classOrder(event)
+  return (a: StationArrival, b: StationArrival) =>
+    a.exercise - b.exercise ||
+    byClass(a.group.class, b.group.class) ||
+    (a.group.firstNumber ?? 0) - (b.group.firstNumber ?? 0)
+}
 
 /** A group's visits to a post as arrivals: each exercise it does there, with the group. */
 const arrivalsOf = (event: RotationEvent, group: RotationGroup, stationId: string): StationArrival[] =>
@@ -291,7 +301,7 @@ export const stationArrivals = (event: RotationEvent, stationId: string): Statio
 
   return rotationGroupsOfDay(event, stationDay(station))
     .flatMap((group) => arrivalsOf(event, group, stationId))
-    .sort(compareArrivals)
+    .sort(compareArrivals(event))
 }
 
 /** What the link is sent of a visit: the layout, without the post. */
@@ -321,6 +331,8 @@ export const stationQueueEntries = <T extends Registrationish>(
   stationId: string,
   registrations: readonly T[]
 ): { registrations: T[]; visit: StationVisitLayout }[] => {
+  const byArrival = compareArrivals(event)
+  const byRegistration = registrationOrder(event)
   const arrivals = registrations
     .flatMap((registration) =>
       arrivalsOf(event, rotationGroupOf(event, rotationDogOf(registration)), stationId).map((arrival) => ({
@@ -328,11 +340,7 @@ export const stationQueueEntries = <T extends Registrationish>(
         registration,
       }))
     )
-    .sort(
-      (a, b) =>
-        compareArrivals(a.arrival, b.arrival) ||
-        sortRegistrationsByDateClassTimeAndNumber(a.registration, b.registration)
-    )
+    .sort((a, b) => byArrival(a.arrival, b.arrival) || byRegistration(a.registration, b.registration))
 
   const entries: { key: string; registrations: T[]; visit: StationVisitLayout }[] = []
   for (const { arrival, registration } of arrivals) {
@@ -381,7 +389,7 @@ const runsOf = (exercises: readonly EventExercise[]): { stationId: string; lengt
  */
 export const nextRotationGroup = (
   stations: readonly RotationStation[],
-  classes: readonly RegistrationClass[],
+  classes: readonly ClassKey[],
   dayGroups: readonly EventRotationGroup[]
 ): EventRotationGroup & { exercises: EventExercise[] } => {
   const withoutGroup = classes.find((item) => !dayGroups.some((group) => group.class === item))
@@ -415,6 +423,86 @@ type RotationShapeError =
   | { kind: 'unknownPost'; group: number; stationId: string }
   | { kind: 'mixedDays'; group: number }
   | { kind: 'overlap'; group: number; other: number }
+  | { kind: 'unknownClass'; group: number }
+
+/**
+ * Whether a group's class is one the event runs (KOE-674): one of its class days, an own class's among
+ * them. An event without classes, a classless trial, keys its groups by its format and is not read here.
+ */
+const runsGroupClass = (event: RotationEvent, group: EventRotationGroup): boolean =>
+  !event.classes?.length || event.classes.some((eventClass) => eventClass.class === group.class)
+
+/**
+ * The groups of the classes the event runs (KOE-674): a class taken away takes its groups with it, as
+ * PutEvent saves a change of the classes, the last class too. An event left without classes keeps only
+ * the groups keyed as a classless dog is (`rotationDogOf`): by the trial's format or its own type. Only
+ * NOWT is scored at posts and it has classes, so in practice such an event keeps none.
+ */
+export const pruneRotationClasses = (event: RotationEvent): EventRotationGroup[] => {
+  const rotations = event.rotations ?? []
+  if (event.classes?.length) return rotations.filter((group) => runsGroupClass(event, group))
+  const classlessKeys = new Set([formatTypeOf(event), event.eventType])
+  return rotations.filter((group) => classlessKeys.has(group.class))
+}
+
+/** What the posts follow of an event (KOE-1741): its days, its posts and their groups. */
+export interface PostDaysEvent {
+  startDate: DayKey
+  endDate: DayKey
+  stations?: readonly EventStation[]
+  rotations?: readonly EventRotationGroup[]
+}
+
+/** The posts and groups of an event once they have followed its days, and the stored posts whose day changed. */
+interface PostsFollowingDays {
+  stations: EventStation[]
+  rotations: EventRotationGroup[]
+  /** The ids of the stored posts the save keeps on another day than stored, or takes away by their day. */
+  changed: string[]
+}
+
+/**
+ * The posts and groups follow the trial's days (KOE-1741), as the event form moves the classes
+ * (`updateClassDates`): a post still on the day stored for it moves as many days as the start did, a post
+ * the save placed itself keeps the day it was given, and a post on a day the trial does not have is taken
+ * away, with its exercises in the groups. A post the stored days had already left behind is taken away
+ * by them before anything moves, never moved into view. A group left without exercises is taken away too;
+ * one that had none stays. A group has no day of its own, so it moves with its posts.
+ */
+export const postsFollowingDays = (
+  before: Pick<PostDaysEvent, 'startDate' | 'endDate' | 'stations'> | undefined,
+  after: PostDaysEvent
+): PostsFollowingDays => {
+  const follow = followTrialDays<TrialDays>(before, after)
+  const storedDays = new Map(before?.stations?.map((station) => [station.id, station.date]))
+  const given = after.stations ?? []
+  const carriesStoredDay = (station: EventStation) => storedDays.get(station.id) === station.date
+  const followed = given.map((station) => follow(station.date, carriesStoredDay(station)))
+  const moved = given.map((station, index) => {
+    const date = followed[index] ?? station.date
+    return date === station.date ? station : { ...station, date }
+  })
+  const kept = followed.map((day) => day !== undefined)
+  const stations = moved.filter((_station, index) => kept[index])
+
+  // Only the posts taken away here take their exercises along: a group still naming a post the save
+  // removed itself is the rotation check's to refuse.
+  const gone = new Set(given.filter((_station, index) => !kept[index]).map((station) => station.id))
+  const rotations = (after.rotations ?? []).flatMap((group) => {
+    const exercises = groupExercises(group)
+    const left = exercises.filter((exercise) => !gone.has(exercise.stationId))
+    if (left.length === exercises.length) return [group]
+    return left.length ? [{ ...group, exercises: left }] : []
+  })
+  const changed = given
+    .filter(
+      (station, index) =>
+        storedDays.has(station.id) && (!kept[index] || moved[index].date !== storedDays.get(station.id))
+    )
+    .map((station) => station.id)
+
+  return { changed, rotations, stations }
+}
 
 const exerciseErrors = (event: RotationEvent, group: EventRotationGroup, index: number): RotationShapeError[] => {
   const exercises = groupExercises(group)
@@ -448,8 +536,9 @@ const overlaps = (a: RotationGroup, b: RotationGroup): boolean => {
 }
 
 /**
- * What makes a stored running order unreadable: a group with no exercises, a post the event does not
- * have, posts of different days in one group, or two groups of one class and day sharing a number. A
+ * What makes a stored running order unreadable: a group of a class the event does not run (KOE-674), a
+ * group with no exercises, a post the event does not have, posts of different days in one group, or two
+ * groups of one class and day sharing a number. A
  * post may come more than once, in a row or apart (Jukka 1.11.2026). A group without a range holds every
  * number, so it may not share its class and day with any other group. A range is both numbers or
  * neither, the first not after the last. The posts page and the event save read this same rule.
@@ -458,6 +547,7 @@ export const rotationShapeErrors = (event: RotationEvent): RotationShapeError[] 
   const rotations = event.rotations ?? []
   const errors = rotations.flatMap((group, index) => [
     ...(rangeIsWhole(group) ? [] : [{ group: index, kind: 'range' as const }]),
+    ...(runsGroupClass(event, group) ? [] : [{ group: index, kind: 'unknownClass' as const }]),
     ...exerciseErrors(event, group, index),
   ])
 
@@ -518,11 +608,19 @@ export const rotationCoverageErrors = (
     return covered ? [] : [{ class: eventClass ?? '', day, number, registrationId: registration.id }]
   })
 
-/** A group as the secretary and the handlers read it: its class, and its start numbers where it has a range. */
-export const formatRotationGroup = (group: RotationGroup, t: TFunction<'translation'>): string =>
+/**
+ * A group as the secretary and the handlers read it: its class, and its start numbers where it has a
+ * range. `label` names the class; the admin's and the posts' sheets keep the code, and the public start
+ * list passes an own class's name (KOE-674).
+ */
+export const formatRotationGroup = (
+  group: RotationGroup,
+  t: TFunction<'translation'>,
+  label: (eventClass: string) => string = (eventClass) => eventClass
+): string =>
   group.firstNumber === undefined || group.lastNumber === undefined
-    ? group.class
-    : t('event.rotation.group', { eventClass: group.class, first: group.firstNumber, last: group.lastNumber })
+    ? label(group.class)
+    : t('event.rotation.group', { eventClass: label(group.class), first: group.firstNumber, last: group.lastNumber })
 
 /** The exercises of a group's visits in a row as a post's sheet names them: "rasti 1", "rastit 3 ja 4". */
 const formatExercises = (numbers: readonly number[], split: boolean, t: TFunction<'translation'>) => {
@@ -564,9 +662,14 @@ export const formatStationArrivals = (
   })
 
 /** A group's running order as the start list reads it, as posts: "ALO: suorituspaikat 1, 2, 3, 3". */
-const formatRotationRound = (event: RotationEvent, group: RotationGroup, t: TFunction<'translation'>): string =>
+const formatRotationRound = (
+  event: RotationEvent,
+  group: RotationGroup,
+  t: TFunction<'translation'>,
+  label: (eventClass: string) => string
+): string =>
   t('event.rotation.startLine', {
-    group: formatRotationGroup(group, t),
+    group: formatRotationGroup(group, t, label),
     order: groupVisits(event, group)
       .map((visit) => visit.station.number)
       .join(', '),
@@ -575,15 +678,17 @@ const formatRotationRound = (event: RotationEvent, group: RotationGroup, t: TFun
 /**
  * The rotation lines a start list shows under a class on a day: one per group the secretary laid out,
  * none where the day runs in number order as it always has. A range names start numbers, so a group
- * of one is shown only once the class's numbers are out.
+ * of one is shown only once the class's numbers are out. The list is public, so an own class is named
+ * in the reader's language (KOE-674).
  */
 export const rotationStartLines = (
-  event: RotationEvent,
+  event: RotationEvent & ClassLabelOwner,
   eventClass: string,
   day: string,
   numbersPublished: boolean,
-  t: TFunction<'translation'>
+  t: TFunction<'translation'>,
+  language: Language
 ): string[] =>
   storedGroupsOf(event, eventClass, day)
     .filter((group) => numbersPublished || group.firstNumber === undefined)
-    .map((group) => formatRotationRound(event, group, t))
+    .map((group) => formatRotationRound(event, group, t, (key) => classLabel(event, key, language)))

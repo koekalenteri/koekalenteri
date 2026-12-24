@@ -1,11 +1,11 @@
 import type {
+  ClassKey,
   ClassOrNone,
   ConfirmedEvent,
   DogEvent,
   JsonConfirmedEvent,
   JsonRegistration,
   Registration,
-  RegistrationClass,
   ResultsDayScope,
   ResultsPublishedState,
 } from '../types'
@@ -13,6 +13,7 @@ import type { InvitationAttachmentRegistration } from './registration'
 import {
   canPublishResults,
   canPublishStartList,
+  formatTypeOf,
   getEventStateForClass,
   hasDayStarted,
   haveInvitationsLapsed,
@@ -21,7 +22,7 @@ import {
   isStartListAvailableForClass,
   isStartListPublishedForClass,
 } from './event'
-import { getInvitationRecipients, getRegistrationGroupDay, isRegistrationClass } from './registration'
+import { getInvitationRecipients, getRegistrationGroupDay } from './registration'
 import { isObject } from './utils'
 
 /**
@@ -41,7 +42,7 @@ export type PublishBlocker = 'participants' | 'state' | 'invitations' | 'startLi
 /** The class's entry — its first day's, for a class running on several — or none for a classless event. */
 export const classEntry = (
   event: { readonly classes: ReadonlyArray<Pick<ClassEntry, 'class' | 'state'>> },
-  eventClass: RegistrationClass | undefined
+  eventClass: ClassKey | undefined
 ): Pick<ClassEntry, 'class' | 'state'> | undefined =>
   eventClass ? event.classes.find((item) => item.class === eventClass) : undefined
 
@@ -59,10 +60,10 @@ export const isStartListPublished = (event: StartListEvent, eventClass?: Pick<Cl
  * carried the event to 'invited'; read as published everywhere, it hid the first publish of a trial
  * that never sent invitations (KOE-1465).
  */
-export const isStartListFlagPublished = (event: StartListEvent, eventClass: RegistrationClass | undefined) =>
+export const isStartListFlagPublished = (event: StartListEvent, eventClass: ClassKey | undefined) =>
   event.startListPublished === undefined
     ? isStartListPublished(event, classEntry(event, eventClass))
-    : isStartListPublishedForClass(event, eventClass ?? event.eventType)
+    : isStartListPublishedForClass(event, eventClass ?? formatTypeOf(event))
 
 /**
  * What still stands before the start list of the class, or of a classless event without one: the
@@ -73,7 +74,7 @@ export const isStartListFlagPublished = (event: StartListEvent, eventClass: Regi
  */
 export const getStartListBlocker = (
   event: PublishingEvent,
-  eventClass: RegistrationClass | undefined,
+  eventClass: ClassKey | undefined,
   participants: readonly InvitationAttachmentRegistration[]
 ): PublishBlocker | undefined => {
   const state = getEventStateForClass(event, eventClass)
@@ -91,7 +92,7 @@ export const getStartListBlocker = (
 /** The numbers wait on everything the start list does, and on the list itself being out. */
 export const getStartNumbersBlocker = (
   event: PublishingEvent,
-  eventClass: RegistrationClass | undefined,
+  eventClass: ClassKey | undefined,
   participants: readonly InvitationAttachmentRegistration[]
 ): PublishBlocker | undefined => {
   const blocker = getStartListBlocker(event, eventClass, participants)
@@ -129,8 +130,10 @@ const isDayScope = (value: unknown): value is ResultsDayScope =>
 
 /**
  * A value shaped like a stored results flag (KOE-1510): one day scope, or a map of them keyed by
- * class. Read where a written row comes back from the database, so nothing is taken on trust.
+ * class. Read where a written row comes back from the database, so nothing is taken on trust. The shape
+ * only: any class key, an own class among them (KOE-674); whether it is a class of the event is the
+ * writer's to say.
  */
 export const isResultsPublishedState = (value: unknown): value is ResultsPublishedState =>
   isDayScope(value) ||
-  (isObject(value) && Object.entries(value).every(([key, scope]) => isRegistrationClass(key) && isDayScope(scope)))
+  (isObject(value) && Object.entries(value).every(([key, scope]) => key !== '' && isDayScope(scope)))

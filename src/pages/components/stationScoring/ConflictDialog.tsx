@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
-import type { EventResultVersion, RegistrationClass, ResultConflict } from '@/types'
+import type { FormatOwner } from '@/lib/event'
+import type { ClassKey, EventResultVersion, ResultConflict } from '@/types'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -12,6 +13,8 @@ import RadioGroup from '@mui/material/RadioGroup'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { useTranslation } from 'react-i18next'
+import { formatTypeOf } from '@/lib/event'
+import { formatPoints } from '@/lib/exerciseScoring'
 import { shownEventResult } from '@/lib/results'
 import { isRecordedTask, stationTasks, stationWriter } from '@/lib/resultTasks'
 import { AsyncButton } from '../AsyncButton'
@@ -21,14 +24,15 @@ export type ConflictChoice = 'stored' | 'mine'
 
 interface Props {
   readonly conflicts: ResultConflict[]
-  readonly eventType: string
+  /** The trial, whose format (`formatTypeOf`) spells the results. */
+  readonly event: FormatOwner
   /**
    * The exercises of a dog a post's own view disputes. The row then shows those scores, since a post's
    * version carries no totals and the prize depends on posts it cannot see. Absent where the dispute is
    * over the whole result.
    */
   readonly exercisesOf?: (id: string) => readonly number[]
-  readonly registrations: readonly { id: string; class?: RegistrationClass | null; dog?: { name?: string } }[]
+  readonly registrations: readonly { id: string; class?: ClassKey | null; dog?: { name?: string } }[]
   readonly choices: Record<string, ConflictChoice>
   readonly onChoose: (id: string, choice: ConflictChoice) => void
   readonly onResolve: () => Promise<void>
@@ -36,17 +40,21 @@ interface Props {
 }
 
 /** One version of the result, spelled as Kennelliitto lists it (KOE-1592), with its points where it has them. */
-const describe = (result: EventResultVersion, eventType: string, eventClass?: string) =>
+const describe = (result: EventResultVersion, language: string, eventType: string, eventClass?: string) =>
   [
     shownEventResult(result.result, eventType, eventClass),
-    result.points === undefined ? undefined : `${result.points} p`,
+    result.points === undefined ? undefined : `${formatPoints(result.points, language)} p`,
   ]
     .filter(Boolean)
     .join(' · ')
 
 /** One exercise's score, its parts summed by eye and a zero's reason beside it: "Rasti 2: 8 + 7 p". */
-const exerciseScore = (tasks: NonNullable<EventResultVersion['tasks']>, t: TFunction<'translation'>) => {
-  const points = tasks.map((task) => task.points ?? '–').join(' + ')
+const exerciseScore = (
+  tasks: NonNullable<EventResultVersion['tasks']>,
+  t: TFunction<'translation'>,
+  language: string
+) => {
+  const points = tasks.map((task) => (task.points === null ? '–' : formatPoints(task.points, language))).join(' + ')
   const reasons = tasks.flatMap((task) => (task.zeroFault ? [t(`results.zeroFaults.${task.zeroFault}`)] : []))
   const reason = reasons.length ? ` (${reasons.join(', ')})` : ''
 
@@ -60,14 +68,20 @@ const outcomeOf = ({ elimination, retirement }: EventResultVersion, t: TFunction
 }
 
 /** One version as a post's own: what the post recorded and how the round ended, or that it holds nothing. */
-const describeAtPost = (result: EventResultVersion, exercises: readonly number[], t: TFunction<'translation'>) => {
+const describeAtPost = (
+  result: EventResultVersion,
+  exercises: readonly number[],
+  t: TFunction<'translation'>,
+  language: string
+) => {
   const recorded = stationTasks(result.tasks, exercises)
     .filter(isRecordedTask)
     .sort((a, b) => a.exercise - b.exercise || a.part - b.part)
   const scores = [...new Set(recorded.map((task) => task.exercise))].map((exercise) =>
     exerciseScore(
       recorded.filter((task) => task.exercise === exercise),
-      t
+      t,
+      language
     )
   )
 
@@ -83,7 +97,7 @@ const describeAtPost = (result: EventResultVersion, exercises: readonly number[]
  */
 export const ConflictDialog = ({
   conflicts,
-  eventType,
+  event,
   exercisesOf,
   registrations,
   choices,
@@ -91,13 +105,16 @@ export const ConflictDialog = ({
   onResolve,
   onClose,
 }: Props) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const eventType = formatTypeOf(event)
   const registrationOf = (id: string) => registrations.find((reg) => reg.id === id)
   const nameOf = (id: string) => registrationOf(id)?.dog?.name ?? id
   const classOf = (id: string) => registrationOf(id)?.class ?? undefined
 
   const versionOf = (version: EventResultVersion, id: string) =>
-    exercisesOf ? describeAtPost(version, exercisesOf(id), t) : describe(version, eventType, classOf(id))
+    exercisesOf
+      ? describeAtPost(version, exercisesOf(id), t, i18n.language)
+      : describe(version, i18n.language, eventType, classOf(id))
 
   // A post's version is its own tasks', which may have a writer of their own; a post's link gets no names at all.
   const storedLabel = ({ id, stored }: ResultConflict) => {

@@ -1,23 +1,44 @@
-import type { JsonConfirmedEvent, JsonDogEvent, JsonUser, Patch, RegistrationClass } from '../../types'
+import type { ClassKey, JsonConfirmedEvent, JsonDogEvent, JsonUser, Patch } from '../../types'
 import type { EventChange } from '../lib/event'
 import { nanoid } from 'nanoid'
+import { objectsDiffer } from '../../lib/diff'
 import {
+  datesFollowingDays,
+  followTrialDays,
+  formatTypeOf,
   getEventSeason,
+  hasEntries,
+  hasSharedReserveList,
+  isClassShapeChange,
   isEntryOpen,
   isEventDateString,
   isEventDeletable,
   isSameResultsPublished,
   isStartNumbersAvailable,
   isStartNumbersAvailableForClass,
+  moveClasslessKey,
+  OFFICIAL_EVENT_TYPES,
+  ownClassCodes,
+  placesFollowingDays,
   uniqueClasses,
 } from '../../lib/event'
+import { isEventClass, ownClassErrors } from '../../lib/eventClass'
+import { effectiveExerciseScoring, exerciseScoringErrors } from '../../lib/exerciseScoring'
 import { scoresAtPosts } from '../../lib/liveFormat'
 import { hasPaymentLockingRegistrations, paymentTermsDiffer } from '../../lib/payment'
 import { getStartListBlocker, isStartListFlagPublished } from '../../lib/publishing'
 import { groupParticipantsByClass } from '../../lib/registration'
-import { rotationShapeErrors } from '../../lib/rotation'
+import { isOfficialFormatLocked } from '../../lib/results'
+import { postsFollowingDays, pruneRotationClasses, rotationShapeErrors } from '../../lib/rotation'
 import { eventBodySchema } from '../../lib/schema/event'
 import { legacyEventDay, rekeyEventDays, requestDay } from '../../lib/storedDays'
+import {
+  teamCompetitionDiffers,
+  teamCompetitionErrors,
+  teamDaysFollowingDays,
+  teamErrors,
+  teamsDiffer,
+} from '../../lib/team'
 import { patchMerge } from '../../lib/utils'
 import { CONFIG } from '../config'
 import { audit, eventAuditKey, getEventAuditMessages } from '../lib/audit'
@@ -28,6 +49,7 @@ import {
   findQualificationStartDate,
   getEvent,
   patchEvent,
+  repairReadyRegistrationGroups,
   saveEvent,
   updateRegistrations,
 } from '../lib/event'
@@ -93,7 +115,7 @@ const freezeAbsentStartNumbersState = (
   if (!Object.hasOwn(item, 'startListPublished')) return
 
   if (existing.classes?.length) {
-    const frozen: Partial<Record<RegistrationClass, boolean>> = {}
+    const frozen: Partial<Record<ClassKey, boolean>> = {}
     for (const eventClass of existing.classes) {
       // A class can run on several days; its numbers stay out if any of its days had them out.
       frozen[eventClass.class] = frozen[eventClass.class] || isStartNumbersAvailableForClass(existing, eventClass)
@@ -110,10 +132,10 @@ const freezeAbsentStartNumbersState = (
  */
 const newlyPublished = (
   data: JsonConfirmedEvent,
-  published: (event: JsonConfirmedEvent, eventClass: RegistrationClass | undefined) => boolean,
+  published: (event: JsonConfirmedEvent, eventClass: ClassKey | undefined) => boolean,
   existing: JsonConfirmedEvent
-): Array<RegistrationClass | undefined> => {
-  const classes: Array<RegistrationClass | undefined> = data.classes?.length ? uniqueClasses(data) : [undefined]
+): Array<ClassKey | undefined> => {
+  const classes: Array<ClassKey | undefined> = data.classes?.length ? uniqueClasses(data) : [undefined]
   return classes.filter((eventClass) => published(data, eventClass) && !published(existing, eventClass))
 }
 
@@ -133,9 +155,9 @@ const checkPublishing = async (
     ? newlyPublished(data, isStartListFlagPublished, existing)
     : []
   if (startLists.length) {
-    const participants = groupParticipantsByClass(await readEventRegistrations(data.id))
+    const participants = groupParticipantsByClass(await readEventRegistrations(data.id), data)
     for (const eventClass of startLists) {
-      const reason = getStartListBlocker(data, eventClass, participants[eventClass ?? data.eventType] ?? [])
+      const reason = getStartListBlocker(data, eventClass, participants[eventClass ?? formatTypeOf(data)] ?? [])
       if (reason) throw httpError(422, { error: 'publishBlocked', eventClass, publish: 'startList', reason })
     }
   }
@@ -192,6 +214,217 @@ const invalidEventDateField = (data: JsonConfirmedEvent, item: Patch<JsonConfirm
   )
 
 /**
+ * The fields of a save the teams rest on (KOE-1720): the teams and the competition's settings, and the
+ * classes and days of the trial, which decide what a team can count. A save that carries any of them has
+ * the teams checked on the merged event, so a change of either side still has to fit the other.
+ */
+const TEAM_GROUND = ['teams', 'teamCompetition', 'classes', 'startDate', 'endDate', 'officialFormat'] as const
+
+const restsOnTeamGround = (item: Patch<JsonConfirmedEvent>) => TEAM_GROUND.some((field) => Object.hasOwn(item, field))
+
+/**
+ * The competition's settings as stored, on the merged event (`teamDaysFollowingDays`). The counted days
+ * follow the trial's days (KOE-1752): a change of the trial's days is the secretary's to make, so it is
+ * saved, not refused; a counted day still on its stored day moves as many days as the start did, and one
+ * the trial no longer has is left out (KOE-1726). With none left every day counts. A change of the
+ * counted days changes the standings, so the start list is published anew (`teamCompetitionDiffers`).
+ * Settings left with nothing on, by a null for the last one or by the days pruned, are no settings at all
+ * (KOE-1745).
+ */
+const settleTeamCompetition = (
+  data: JsonConfirmedEvent,
+  item: Patch<JsonConfirmedEvent>,
+  existing: JsonConfirmedEvent | undefined
+) => {
+  if (!restsOnTeamGround(item) || !data.teamCompetition) return
+  const settings = teamDaysFollowingDays(existing, data)
+  if (settings) data.teamCompetition = settings
+  else delete data.teamCompetition
+}
+
+/**
+ * A class taken away takes its running order groups with it (KOE-674), on the merged event and before the
+ * rotation is checked: the change of classes is saved, not refused, also by a save that carries the stored
+ * groups back. A save of the groups alone that names a class the event does not run is still refused.
+ */
+const pruneGroupsOfClassesGone = (data: JsonConfirmedEvent, item: Patch<JsonConfirmedEvent>) => {
+  if (!Object.hasOwn(item, 'classes') || !data.rotations?.length) return
+  const kept = pruneRotationClasses(data)
+  if (kept.length !== data.rotations.length) data.rotations = kept
+}
+
+/** The fields of a save the posts' days rest on (KOE-1741): the trial's days and the posts themselves. */
+const POST_DAYS_GROUND = ['startDate', 'endDate', 'stations'] as const
+
+/**
+ * The posts and their groups follow the trial's days (KOE-1741, `postsFollowingDays`), on the merged event
+ * and before the rotation is checked: a change of the days is saved, not refused, and the posts of a day
+ * the trial no longer has go with their groups, also those an earlier save left there. A post that has run
+ * a turn keeps its day: the live timeline names it, so a save that would move or take it away is refused.
+ */
+const settlePostsToDays = (
+  data: JsonConfirmedEvent,
+  item: Patch<JsonConfirmedEvent>,
+  existing: JsonConfirmedEvent | undefined
+) => {
+  if (!data.stations?.length || !POST_DAYS_GROUND.some((field) => Object.hasOwn(item, field))) return
+  const { changed, rotations, stations } = postsFollowingDays(existing, data)
+  if (existing?.turns?.some((turn) => changed.includes(turn.stationId))) {
+    throw httpError(409, { error: 'stationDaysLocked', message: 'A post has run a turn; it keeps its day' })
+  }
+  data.stations = stations
+  if (data.rotations) data.rotations = rotations
+}
+
+/** The fields of a save the day groups and the places per day rest on (KOE-1752). */
+const DAY_DATA_GROUND = ['startDate', 'endDate', 'dates', 'placesPerDay'] as const
+
+/**
+ * The day groups of a classless trial and the places per day follow the trial's days (KOE-1752,
+ * `followTrialDays`), on the merged event. The event form moves them itself with the start, as it moves
+ * the classes, so what a save carries is on the days it gives and only loses a day the trial does not
+ * have; a whole event sent as a patch leaves the stored days' places beside the new ones, and they go.
+ * What a save leaves out (a form loaded before) still holds the stored days and moves as many days as the
+ * start did. Nothing left is no field: an empty list of groups would leave the trial none at all.
+ */
+const settleDayData = (
+  data: JsonConfirmedEvent,
+  item: Patch<JsonConfirmedEvent>,
+  existing: JsonConfirmedEvent | undefined
+) => {
+  if (!DAY_DATA_GROUND.some((field) => Object.hasOwn(item, field))) return
+  const follow = followTrialDays(existing, data)
+  if (data.dates) {
+    const dates = datesFollowingDays(data.dates, follow, !Object.hasOwn(item, 'dates'))
+    if (dates.length) data.dates = dates
+    else delete data.dates
+  }
+  if (data.placesPerDay) {
+    const placesPerDay = placesFollowingDays(data.placesPerDay, follow, !Object.hasOwn(item, 'placesPerDay'))
+    if (Object.keys(placesPerDay).length) data.placesPerDay = placesPerDay
+    else delete data.placesPerDay
+  }
+}
+
+/**
+ * Any event type may run a team competition (KOE-1714). The shape is checked here, on the merged event:
+ * the series the teams are in and the settings themselves (KOE-1720), each dog in one team and a letter
+ * for each. Which dogs may join a team is read from the registrations after it (`checkTeamCandidates`).
+ */
+const checkTeams = (data: JsonConfirmedEvent, item: Patch<JsonConfirmedEvent>) => {
+  if (!restsOnTeamGround(item)) return
+
+  const competitionErrors = teamCompetitionErrors(data.teamCompetition)
+  if (competitionErrors.length) {
+    throw httpError(400, {
+      error: 'invalidTeamCompetition',
+      errors: competitionErrors,
+      message: 'Bad request: the team series do not fit together',
+    })
+  }
+  const errors = teamErrors(data)
+  if (errors.length) {
+    throw httpError(400, { error: 'invalidTeams', errors, message: 'Bad request: the teams do not fit together' })
+  }
+}
+
+/**
+ * An exercise's own maximum and half points (KOE-1736), only for an unofficial trial that follows NOWT
+ * (`exerciseScoringErrors`), checked on the merged event when the save changes them: a save repeating the
+ * stored setting, as a whole event does, changes nothing. The trial's format is the secretary's to change,
+ * so a setting the merged event no longer qualifies for is then dropped, not refused, on every save: a row
+ * an earlier save left with one is cleaned too.
+ */
+const settleExerciseScoring = (
+  data: JsonConfirmedEvent,
+  item: Patch<JsonConfirmedEvent>,
+  existing: JsonConfirmedEvent | undefined
+) => {
+  const changes = !!item.exerciseScoring && objectsDiffer(existing?.exerciseScoring ?? {}, item.exerciseScoring)
+  const errors = changes ? exerciseScoringErrors(data) : []
+  if (errors.length) {
+    throw httpError(400, {
+      error: 'invalidExerciseScoring',
+      errors,
+      message: 'Bad request: only an unofficial trial following NOWT scores its own way',
+    })
+  }
+  if (data.exerciseScoring && !effectiveExerciseScoring(data)) delete data.exerciseScoring
+}
+
+/**
+ * A change of the exercise scoring (KOE-1736) once the trial has run by it: a post has run a turn or a
+ * dog has a result, so the scores stand on it and it stays (`isOfficialFormatLocked`). The setting the
+ * trial scores by is compared, so dropping one it no longer qualified for is no change.
+ */
+const checkExerciseScoringLock = async (existing: JsonConfirmedEvent | undefined, data: JsonConfirmedEvent) => {
+  const before = existing && effectiveExerciseScoring(existing)
+  if (!existing || !objectsDiffer(before ?? {}, effectiveExerciseScoring(data) ?? {})) return
+  const registrations = existing.turns?.length ? [] : await readEventRegistrations(existing.id)
+  if (isOfficialFormatLocked(existing, registrations)) {
+    throw httpError(409, {
+      error: 'exerciseScoringLocked',
+      message: 'Results or turns are saved; the scoring of the exercises is locked',
+    })
+  }
+}
+
+/** The fields of a save an event's own classes rest on (KOE-674): the list, the class days and the type. */
+const OWN_CLASS_GROUND = ['ownClasses', 'classes', 'eventType', 'officialFormat'] as const
+
+const invalidOwnClasses = (errors: ReturnType<typeof ownClassErrors>) =>
+  httpError(400, { error: 'invalidOwnClasses', errors, message: 'Bad request: the own classes do not fit the event' })
+
+/**
+ * An event's classes (KOE-674), read on the merged event when the save carries what they rest on: the
+ * own classes' codes and names, a class day for each own class, and every class day of a class of the
+ * event (`ownClassErrors`). Whether an
+ * entry holds a code the save takes away is read from the registrations (`checkOwnClassEntries`).
+ */
+const checkOwnClasses = (data: JsonConfirmedEvent, item: Patch<JsonConfirmedEvent>) => {
+  if (!OWN_CLASS_GROUND.some((field) => Object.hasOwn(item, field))) return
+  const errors = ownClassErrors(data)
+  if (errors.length) throw invalidOwnClasses(errors)
+}
+
+/**
+ * An entry's class stays one of the event's classes (KOE-674): a save that takes away a class the event
+ * had, by changing an own code, removing an own class or the own classes altogether, is refused while
+ * a registration holds it. Every registration counts, a cancelled or an unpaid one too, since its row
+ * keeps its class; the event's count of entries holds neither. The registrations are read only for a
+ * save that takes a class away.
+ */
+const checkOwnClassEntries = async (existing: JsonConfirmedEvent | undefined, data: JsonConfirmedEvent) => {
+  if (!existing) return
+  const before = [...existing.classes.map((eventClass) => eventClass.class), ...ownClassCodes(existing)]
+  if (before.every((key) => !key || isEventClass(data, key))) return
+
+  const registered = (await readEventRegistrations(existing.id)).map((reg) => reg.class)
+  const errors = ownClassErrors(data, registered).filter(({ kind }) => kind === 'registered')
+  if (errors.length) throw invalidOwnClasses(errors)
+}
+
+/**
+ * A dog joining a team is one that may (KOE-1725): once its class is picked, one of the dogs picked into
+ * it (`isTeamCandidate`, the rule the teams page offers its dogs by). A dog in a team before stays. The
+ * registrations are read only when a save brings a dog into a team.
+ */
+const checkTeamCandidates = async (
+  existing: JsonConfirmedEvent | undefined,
+  data: JsonConfirmedEvent,
+  item: Patch<JsonConfirmedEvent>
+) => {
+  if (!item.teams) return
+  const before = new Set(existing?.teams?.flatMap((team) => team.registrationIds))
+  if (data.teams?.every((team) => team.registrationIds.every((id) => before.has(id)))) return
+
+  const errors = teamErrors(data, await readEventRegistrations(data.id), existing?.teams)
+  if (errors.length) {
+    throw httpError(400, { error: 'invalidTeams', errors, message: 'Bad request: the teams do not fit together' })
+  }
+}
+
+/**
  * Checks on the event as it would be saved; a failed one is thrown before anything is written. Every
  * saved event names its organizer: the club whose members may change it, and the key of its stats and
  * its change messages (KOE-1607).
@@ -204,9 +437,20 @@ const checkMergedEvent = (data: JsonConfirmedEvent, item: Patch<JsonConfirmedEve
   if (invalidDateField) {
     throw httpError(400, { message: `Bad request: ${invalidDateField} must be a valid date` })
   }
+  // An official type runs by its own format; the type an unofficial trial follows is no field of its.
+  if (data.officialFormat !== undefined && OFFICIAL_EVENT_TYPES.includes(data.eventType)) {
+    throw httpError(400, {
+      error: 'officialFormatOnOfficialType',
+      message: 'Bad request: an official event type follows no other type',
+    })
+  }
   // Read on the merged event, so a patch of either half still has to fit the other (KOE-1665). A rotation
-  // matters only where the results are scored at posts; no reader of another type reads one.
-  if (scoresAtPosts(data.eventType) && (item.rotations !== undefined || item.stations !== undefined)) {
+  // matters only where the results are scored at posts; no reader of another type reads one. Following
+  // NOWT makes the stored posts and groups a rotation, so they are read then too (KOE-1718).
+  if (
+    scoresAtPosts(formatTypeOf(data)) &&
+    (item.rotations !== undefined || item.stations !== undefined || Object.hasOwn(item, 'officialFormat'))
+  ) {
     const rotationErrors = rotationShapeErrors(data)
     if (rotationErrors.length) {
       throw httpError(400, {
@@ -216,6 +460,8 @@ const checkMergedEvent = (data: JsonConfirmedEvent, item: Patch<JsonConfirmedEve
       })
     }
   }
+  checkTeams(data, item)
+  checkOwnClasses(data, item)
 }
 
 const updateEventDerivedFields = async (data: JsonConfirmedEvent) => {
@@ -360,6 +606,49 @@ const checkPaymentLock = async (existing: JsonConfirmedEvent | undefined, data: 
 }
 
 /**
+ * A change of the official type an unofficial trial follows (KOE-1718), checked before anything is
+ * written. Once a post has run a turn or a dog has a result, the trial has run by its format, and the
+ * type stays (`isOfficialFormatLocked`, the rule the event form disables the choice by). The entries
+ * keep the class they were made in, so a change that gives the trial classes or takes them away is
+ * refused once it has entries (`isClassShapeChange`). Answers whether the reserve lists' numbering
+ * changes, which is renumbered once the event is saved.
+ */
+const checkOfficialFormatChange = async (
+  existing: JsonConfirmedEvent | undefined,
+  data: JsonConfirmedEvent
+): Promise<{ renumber: boolean }> => {
+  if (!existing || existing.officialFormat === data.officialFormat) return { renumber: false }
+
+  // The turns are on the event: a trial that has run one needs no registration read to be locked.
+  const registrations = existing.turns?.length ? [] : await readEventRegistrations(existing.id)
+  if (isOfficialFormatLocked(existing, registrations)) {
+    throw httpError(409, {
+      error: 'officialFormatLocked',
+      message: 'Results or turns are saved; the official type the event follows is locked',
+    })
+  }
+  if (hasEntries(existing) && isClassShapeChange(existing, data)) {
+    throw httpError(409, {
+      error: 'officialFormatClassShape',
+      message: 'The event has entries; the type it follows must keep its classes as they are',
+    })
+  }
+
+  return {
+    renumber: hasSharedReserveList(formatTypeOf(existing)) !== hasSharedReserveList(formatTypeOf(data)),
+  }
+}
+
+/**
+ * A WT trial numbers its reserves across the classes (KOE-912): a change of the followed type to or from
+ * NOWT numbers them anew. Written after the event, so the numbering reads the saved type.
+ */
+const renumberReserves = async (data: JsonConfirmedEvent, user: JsonUser) => {
+  const groupPatches = await repairReadyRegistrationGroups(data.id, data, user)
+  if (groupPatches.length) await publishRegistrationPatches(data.id, groupPatches, data.organizer.id)
+}
+
+/**
  * An event names an organizer this environment's table holds. Organizer ids are minted per
  * environment, so an id from another one (a copied row) makes the club show twice in the admin list
  * and leaves the event without the club's members and merchant (KOE-1580). Read only when the id is
@@ -421,16 +710,32 @@ const putEventLambda = lambda('putEvent', async (event) => {
     item.entryOrigEndDate = existing.entryEndDate
   }
 
-  const data = existing && patchRequest ? patchMerge(existing, item) : ({ ...existing, ...item } as JsonConfirmedEvent)
+  const merged =
+    existing && patchRequest ? patchMerge(existing, item) : ({ ...existing, ...item } as JsonConfirmedEvent)
+  // A whole-event save clears the followed type with a null as a patch does: absent, never stored null.
+  if (merged.officialFormat === null) delete merged.officialFormat
+  // A classless trial keys its links and attachment by its format, which a change of the followed
+  // type moves (KOE-1718).
+  const data = existing ? moveClasslessKey(merged, formatTypeOf(existing), formatTypeOf(merged)) : merged
   // The index key for the club's own list; a copy, because an index cannot key on a map's field (KOE-1341).
   data.organizerId = data.organizer?.id
+  pruneGroupsOfClassesGone(data, item)
+  // After the days of `existing` are keys (rekeyEventDays above): the posts are compared and moved as days.
+  settlePostsToDays(data, item, existing)
+  settleDayData(data, item, existing)
   checkMergedEvent(data, item, !!existing)
+  settleTeamCompetition(data, item, existing)
+  settleExerciseScoring(data, item, existing)
 
   // The registration-group lock is server-owned. Never accept it from an
   // admin payload, including when the stored event currently has no lock.
   restoreServerOwnedLocks(data, existing)
   await checkOrganizerExists(existing, data)
+  await checkTeamCandidates(existing, data, item)
+  await checkOwnClassEntries(existing, data)
   await checkPaymentLock(existing, data)
+  const { renumber } = await checkOfficialFormatChange(existing, data)
+  await checkExerciseScoringLock(existing, data)
   freezeAbsentStartNumbersState(data, existing, item)
   await checkPublishing(existing, item, data)
   await updateEventDerivedFields(data)
@@ -453,10 +758,18 @@ const putEventLambda = lambda('putEvent', async (event) => {
 
   // Update registrations in case the secretary version was out of date.
   const result = await persistEventWithRegistrations(stored, data)
-  if (resultPatches.length) {
-    await publishRegistrationPatches(data.id, resultPatches, data.organizer.id)
+  if (resultPatches.length) await publishRegistrationPatches(data.id, resultPatches, data.organizer.id)
+  // The public rows carry each dog's team, its series and its standing (KOE-1715, KOE-1717, KOE-1720), so
+  // a teams change, a run-off won among them or a change of the days they count, reaches open pages as
+  // new results do.
+  if (
+    resultPatches.length ||
+    teamsDiffer(existing?.teams, data.teams) ||
+    teamCompetitionDiffers(existing?.teamCompetition, data.teamCompetition)
+  ) {
     await publishPublicStartList(data.id)
   }
+  if (renumber) await renumberReserves(data, user)
 
   await auditEventChanges(existing, item, result, user.name)
 

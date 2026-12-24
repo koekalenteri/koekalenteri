@@ -10,6 +10,7 @@ import type {
   RegistrationDate,
   RegistrationTime,
 } from '../types'
+import type { TrialDays } from './event'
 import { TZDate } from '@date-fns/tz'
 import { addDays } from 'date-fns'
 import i18n from 'i18next'
@@ -19,22 +20,29 @@ import { freezeClockAt } from '../test-utils/freezeClock'
 import { describeInTimeZone, withTimeZone } from '../test-utils/timeZone'
 import { addDays as addDaysToKey, dayStart, TIME_ZONE } from './day'
 import {
+  adminRegistrationDates,
   applyNewGroupsToDogEventClass,
   applyNewGroupsToDogEventDates,
   applySingleDayNowtGroups,
   awardsCertificates,
   canPublishResults,
   canPublishStartList,
+  classLabel,
   compareRegistrationClasses,
   copyDogEvent,
+  datesFollowingDays,
   defaultEntryEndDate,
   defaultEntryStartDate,
+  defaultRegistrationGroups,
   eventDayKey,
   eventRegistrationDateKey,
   eventTypeLabel,
   FINISHED_DAYS_AFTER_TRIAL,
   finnishDaySpan,
   foldDayScope,
+  followTrialDays,
+  formatClasses,
+  formatTypeOf,
   getEventClassesByDays,
   getEventDays,
   getEventProgress,
@@ -60,6 +68,7 @@ import {
   hasSharedReserveList,
   haveInvitationsLapsed,
   INVITATION_ATTACHMENT_FIELDS,
+  isClassShapeChange,
   isDetaultEntryEndDate,
   isDetaultEntryStartDate,
   isEntryClosing,
@@ -91,11 +100,15 @@ import {
   KENNELLIITTO_LINK_FIELDS,
   localizedEventDescription,
   localizedEventName,
+  moveClasslessKey,
   newEventDates,
   newEventStartDay,
+  placesFollowingDays,
   placesForClass,
   registrationDatesOutsideClass,
   sanitizeDogEvent,
+  shiftStations,
+  shiftTeamDays,
   startNumbersSlotKey,
   storedDayKey,
   storedMonthKey,
@@ -522,6 +535,13 @@ describe('lib/event', () => {
       expect(
         isStartNumbersPublishedForClass({ ...classless, startNumbersPublished: ['2026-09-04', '2026-09-05'] })
       ).toBe(true)
+    })
+
+    it('reads a per-class map as nothing published for no class at all', () => {
+      const event = { startNumbersPublished: { ALO: true } }
+
+      expect(isStartNumbersPublishedForDay(event, undefined, '2026-09-26')).toBe(false)
+      expect(isStartNumbersPublishedForDay(event, 'ALO', '2026-09-26')).toBe(true)
     })
 
     it('publishes a day by halves, the morning before the afternoon (KOE-1430)', () => {
@@ -969,6 +989,18 @@ describe('lib/event', () => {
       expect(getUniqueEventClasses({ classes })).toEqual(expected)
     })
 
+    // KOE-674: the form lists an event's own classes in the secretary's order, as every other view does.
+    it("lists an event's own classes in their order, not by name", () => {
+      const ownClasses = [
+        { code: 'YKS', name: { fi: 'Yksilö' } },
+        { code: 'VET', name: { fi: 'Veteraanit' } },
+      ]
+      expect(getUniqueEventClasses({ classes: [{ class: 'VET' }, { class: 'YKS' }], ownClasses })).toEqual([
+        'YKS',
+        'VET',
+      ])
+    })
+
     it('should return empty array when there are no classes', () => {
       // Legacy data can lack classes even though the type requires them
       expect(getUniqueEventClasses({} as Pick<DogEvent, 'classes'>)).toEqual([])
@@ -1165,6 +1197,86 @@ describe('lib/event', () => {
     })
   })
 
+  describe('shiftTeamDays (KOE-1726)', () => {
+    it('moves each counted day, and leaves settings without days as they are', () => {
+      expect(shiftTeamDays({ days: ['2026-08-01', '2026-08-02'], litters: true }, 371)).toEqual({
+        days: ['2027-08-07', '2027-08-08'],
+        litters: true,
+      })
+      const plain = { litters: true }
+      expect(shiftTeamDays(plain, 371)).toBe(plain)
+    })
+  })
+
+  describe('shiftStations (KOE-1741)', () => {
+    it('moves each post by the days, and leaves a post without a day key where it is', () => {
+      const legacy = { date: 'not a day', id: 'post-2', number: 1 }
+
+      expect(shiftStations([{ date: '2026-08-31', id: 'post-1', number: 1 }, legacy], 2)).toEqual([
+        { date: '2026-09-02', id: 'post-1', number: 1 },
+        legacy,
+      ])
+    })
+  })
+
+  // KOE-1752: the one rule by which what an event keeps by day follows its days.
+  describe('followTrialDays', () => {
+    const stored: TrialDays = { endDate: '2026-08-02', startDate: '2026-08-01' }
+    const week: TrialDays = { endDate: '2026-08-09', startDate: '2026-08-08' }
+
+    it('moves a stored day as many days as the start moved, and keeps a day the save gave itself', () => {
+      const follow = followTrialDays(stored, week)
+
+      expect(follow('2026-08-02', true)).toBe('2026-08-09')
+      expect(follow('2026-08-08', false)).toBe('2026-08-08')
+    })
+
+    it('takes away a day off the new days, and a stored day the stored days had already left behind', () => {
+      const follow = followTrialDays(stored, { ...week, endDate: '2026-08-10' })
+
+      expect(follow('2026-08-03', true)).toBeUndefined()
+      expect(follow('2026-08-11', false)).toBeUndefined()
+      expect(followTrialDays(stored, { ...stored, endDate: '2026-08-01' })('2026-08-02', true)).toBeUndefined()
+    })
+
+    it('moves nothing without stored days, and still leaves out a day off the trial', () => {
+      expect(followTrialDays(undefined, week)('2026-08-08', true)).toBe('2026-08-08')
+      expect(followTrialDays(undefined, week)('2026-08-01', true)).toBeUndefined()
+    })
+
+    it('judges the days by the test given', () => {
+      const follow = followTrialDays(stored, week, (_event, day) => day !== '2026-08-08')
+
+      expect(follow('2026-08-01', true)).toBeUndefined()
+      expect(follow('2026-08-02', true)).toBe('2026-08-09')
+    })
+  })
+
+  describe('datesFollowingDays and placesFollowingDays (KOE-1752)', () => {
+    const follow = followTrialDays(
+      { endDate: '2026-08-02', startDate: '2026-08-01' },
+      { endDate: '2026-08-08', startDate: '2026-08-08' }
+    )
+
+    it('moves the stored day groups, and leaves out those of a day the trial does not have', () => {
+      expect(
+        datesFollowingDays(
+          [
+            { date: '2026-08-01', time: 'kp' },
+            { date: '2026-08-02', time: 'ap' },
+          ],
+          follow,
+          true
+        )
+      ).toEqual([{ date: '2026-08-08', time: 'kp' }])
+    })
+
+    it('keeps the places a save gives on the new days, and leaves out the rest', () => {
+      expect(placesFollowingDays({ '2026-08-01': 3, '2026-08-08': 5 }, follow, false)).toEqual({ '2026-08-08': 5 })
+      expect(placesFollowingDays({ '2026-08-01': 3, '2026-08-02': 4 }, follow, true)).toEqual({ '2026-08-08': 3 })
+    })
+  })
+
   describe('copyDogEvent', () => {
     // Copied on 15.6.2026: ninety days on is Sunday 13.9., so the copy starts on Saturday 19.9.2026.
     const now = NOON_2026_06_15
@@ -1189,6 +1301,20 @@ describe('lib/event', () => {
       })
       expect(copy.startNumbersPublished).toBe(false)
       expect(copy.resultsPublished).toBeUndefined()
+    })
+    // The copy has no entries of its own, so the source's teams would name dogs it does not hold.
+    it('should not carry the teams of a team competition (KOE-1714)', () => {
+      const copy = copyNow({
+        ...eventWithParticipantsInvited,
+        teams: [{ name: 'Team Finland 1', registrationIds: ['run-1'] }],
+      })
+      expect(copy.teams).toBeUndefined()
+    })
+    // The counted days are days of the trial, so they move with it as the classes do.
+    it('moves the days a team competition counts with the trial (KOE-1726)', () => {
+      const source = eventWithParticipantsInvited
+      const copy = copyNow({ ...source, teamCompetition: { askAtEntry: true, days: [source.endDate] } })
+      expect(copy.teamCompetition).toEqual({ askAtEntry: true, days: [copy.endDate] })
     })
     it('should not carry the link to a Kennelliitto trial (KOE-1534)', () => {
       const copy = copyNow({
@@ -1800,6 +1926,14 @@ describe('sanitizeDogEvent', () => {
     }
 
     expect(sanitizeDogEvent(asDogEvent(event))).toEqual(event)
+  })
+
+  // The teams name their dogs by registration id; the public start list will say who runs in which team
+  // from its own rows (KOE-1715), so the event carries none of it out.
+  it('keeps the teams of a team competition off the public event (KOE-1714)', () => {
+    const event = { id: 'event-1', teams: [{ name: 'Team Finland 1', registrationIds: ['run-1'] }] }
+
+    expect(sanitizeDogEvent(asDogEvent(event))).toEqual({ id: 'event-1' })
   })
 
   it('should handle event with only private fields', () => {
@@ -3075,6 +3209,21 @@ describe('the order of a trial class list (KOE-1596)', () => {
     expect(getUniqueEventClasses({ classes })).toEqual(expected)
   })
 
+  // KOE-674: the own classes are listed as the secretary ordered them.
+  it("uniqueClasses lists the own classes in the event's order", () => {
+    const classes = [
+      { class: 'DERBY', date: '2026-09-12' as const },
+      { class: 'VET10', date: '2026-09-12' as const },
+      { class: 'DERBY', date: '2026-09-13' as const },
+    ]
+    const ownClasses = [
+      { code: 'VET10', name: { fi: 'Veteraanit' } },
+      { code: 'DERBY', name: { fi: 'Derby' } },
+    ]
+
+    expect(uniqueClasses({ classes, ownClasses })).toEqual(['VET10', 'DERBY'])
+  })
+
   it('leaves the stored classes in the order they were picked', () => {
     const classes = [...pickedVoiFirst]
     uniqueClasses({ classes })
@@ -3094,5 +3243,162 @@ describe('the order of a trial class list (KOE-1596)', () => {
       new Date('2026-09-20')
     )
     expect(progress.eventClasses).toEqual(['ALO', 'VOI'])
+  })
+})
+
+describe('formatTypeOf (KOE-1718)', () => {
+  it.each([
+    ['an official event, by its own type', { eventType: 'NOME-B' }, 'NOME-B'],
+    [
+      'an official event by its own type, whatever a stored field says',
+      { eventType: 'NOME-B', officialFormat: 'NOWT' as const },
+      'NOME-B',
+    ],
+    ['an unofficial event that follows no official type, by its own type', { eventType: 'Harjoitus' }, 'Harjoitus'],
+    [
+      'an unofficial event, by the official type it follows',
+      { eventType: 'WT-harjoitus', officialFormat: 'NOWT' as const },
+      'NOWT',
+    ],
+  ])('reads %s', (_name, event, expected) => {
+    expect(formatTypeOf(event)).toEqual(expected)
+  })
+
+  it('has no format for an event form with no type yet', () => {
+    expect(formatTypeOf({})).toBeUndefined()
+    expect(formatTypeOf({ officialFormat: 'NOU' })).toBeUndefined()
+  })
+})
+
+describe('formatClasses (KOE-1718)', () => {
+  it.each([
+    [{ eventType: 'NOME-B' }, ['ALO', 'AVO', 'VOI']],
+    [{ eventType: 'NOU' }, []],
+    [{ eventType: 'Harjoitus' }, ['ALO', 'AVO', 'VOI']],
+    [{ eventType: 'Harjoitus', officialFormat: 'NOME-A' as const }, []],
+    [{ eventType: 'Harjoitus', officialFormat: 'NOWT' as const }, ['ALO', 'AVO', 'VOI']],
+  ])('offers %o the classes %o', (event, expected) => {
+    expect(formatClasses(event)).toEqual(expected)
+  })
+})
+
+describe('isClassShapeChange (KOE-1718)', () => {
+  const classless = { classes: [], eventType: 'Harjoitus' }
+  const classful = { classes: [{ class: 'ALO' }], eventType: 'Harjoitus' }
+  const ownful = { classes: [{ class: 'YKS' }], eventType: 'Pirkka', ownClasses: [{ code: 'YKS' }] }
+
+  it.each([
+    ['classless to a format with classes', classless, { ...classless, officialFormat: 'NOWT' as const }, true],
+    ['classless to a format without', classless, { ...classless, officialFormat: 'NOU' as const }, false],
+    ['with classes to a format without', classful, { ...classful, officialFormat: 'NOME-A' as const }, true],
+    ['with classes to a format with', classful, { ...classful, officialFormat: 'NOME-B' as const }, false],
+    ['a format with classes back to none', { ...classless, officialFormat: 'NOWT' as const }, classless, true],
+    ['a format without classes back to none', { ...classless, officialFormat: 'NOU' as const }, classless, false],
+    // KOE-1723: a trial with classes of its own runs them, whatever format it follows.
+    ['own classes to a format without', ownful, { ...ownful, officialFormat: 'NOU' as const }, false],
+    [
+      'own classes to a format with',
+      { ...ownful, officialFormat: 'NOU' as const },
+      { ...ownful, officialFormat: 'NOWT' as const },
+      false,
+    ],
+  ])('tells %s', (_name, before, after, expected) => {
+    expect(isClassShapeChange(before, after)).toBe(expected)
+  })
+})
+
+describe('moveClasslessKey (KOE-1718)', () => {
+  const uploadedAt = '2026-05-01T10:00:00.000Z'
+  const event = {
+    classes: [],
+    invitationAttachmentHistory: {
+      common: { uploadedAt },
+      own: { className: 'NOU-harjoitus', uploadedAt },
+    },
+    invitationAttachments: { 'NOU-harjoitus': 'own' },
+    startNumberLinkVersions: { 'NOU-harjoitus': 2 },
+  }
+
+  it('moves the link version, the attachment and its history to the new key', () => {
+    expect(moveClasslessKey(event, 'NOU-harjoitus', 'NOU')).toEqual({
+      classes: [],
+      invitationAttachmentHistory: {
+        common: { uploadedAt },
+        own: { className: 'NOU', uploadedAt },
+      },
+      invitationAttachments: { NOU: 'own' },
+      startNumberLinkVersions: { NOU: 2 },
+    })
+  })
+
+  it('leaves a trial with classes, the same key, and a trial with nothing under the key as they are', () => {
+    const classful = { ...event, classes: [{ class: 'ALO' as const, date: '2026-06-01' as const }] }
+
+    expect(moveClasslessKey(classful, 'NOU-harjoitus', 'NOU')).toBe(classful)
+    expect(moveClasslessKey(event, 'NOU', 'NOU')).toBe(event)
+    expect(moveClasslessKey({ classes: [] }, 'NOU-harjoitus', 'NOU')).toEqual({ classes: [] })
+  })
+})
+
+// KOE-674: a participant reads an own class by its name; an official class is its code.
+describe('classLabel', () => {
+  const ownClasses = [
+    { code: 'DERBY', name: { en: 'Derby', fi: 'Derby' } },
+    { code: 'VET10', name: { fi: 'Veteraanit' } },
+  ]
+
+  it("names an own class in the reader's language, in Finnish without one, and an official class by its code", () => {
+    expect(classLabel({ ownClasses }, 'DERBY', 'en')).toBe('Derby')
+    expect(classLabel({ ownClasses }, 'VET10', 'en')).toBe('Veteraanit')
+    expect(classLabel({ ownClasses }, 'ALO', 'fi')).toBe('ALO')
+    expect(classLabel({}, 'AVO', 'en')).toBe('AVO')
+    expect(classLabel(undefined, 'AVO', 'en')).toBe('AVO')
+    expect(classLabel({ ownClasses: [{ code: 'YKS', name: { en: ' ' } }] }, 'YKS', 'en')).toBe('YKS')
+  })
+})
+
+// The groups a trial's entries are placed in, read alike by the class view and the teams page (KOE-1722).
+describe('adminRegistrationDates', () => {
+  const day1 = '2026-08-01' as const
+  const day2 = '2026-08-02' as const
+
+  it('takes the type halves by default, and the whole day only where the type has no halves', () => {
+    expect(defaultRegistrationGroups(['ap', 'ip', 'kp'])).toEqual(['ap', 'ip'])
+    expect(defaultRegistrationGroups(['kp'])).toEqual(['kp'])
+  })
+
+  it("lists a class's days with their groups, and each day once for the whole trial", () => {
+    const event = {
+      classes: [
+        { class: 'ALO', date: day1 },
+        { class: 'AVO', date: day1, groups: ['kp' as const] },
+        { class: 'AVO', date: day2 },
+      ],
+      endDate: day2,
+      startDate: day1,
+    }
+
+    expect(adminRegistrationDates(event, ['ap', 'ip'], 'AVO')).toEqual([
+      { date: day1, time: 'kp' },
+      { date: day2, time: 'ap' },
+      { date: day2, time: 'ip' },
+    ])
+    expect(adminRegistrationDates(event, ['ap'])).toEqual([
+      { date: day1, time: 'ap' },
+      { date: day1, time: 'kp' },
+      { date: day2, time: 'ap' },
+    ])
+  })
+
+  it('reads a trial without classes from its own dates, else from its days', () => {
+    const noClasses = { classes: [], endDate: day2, startDate: day1 }
+
+    expect(adminRegistrationDates({ ...noClasses, dates: [{ date: day1, time: 'kp' }] }, ['ap'])).toEqual([
+      { date: day1, time: 'kp' },
+    ])
+    expect(adminRegistrationDates(noClasses, ['ap'])).toEqual([
+      { date: day1, time: 'ap' },
+      { date: day2, time: 'ap' },
+    ])
   })
 })

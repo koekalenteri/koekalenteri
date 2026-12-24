@@ -48,7 +48,8 @@ export const registrationBodySchema = objectOf({
   breeder: maybe(objectOf({ name: maybe(str) })),
   cancelled: maybe(bool),
   cancelReason: maybe(str),
-  class: maybe(oneOf(['ALO', 'AVO', 'VOI'])),
+  /** A class key; whether the event runs it is `assertEntryClass`'s to say (KOE-674). */
+  class: maybe(str),
   confirmed: maybe(bool),
   creationIdempotencyKey: maybe(str),
   dates: maybe(arrayOf(registrationDate)),
@@ -72,4 +73,9 @@ export const registrationBodySchema = objectOf({
   qualifyingResults: maybe(arrayOf(unknown())),
   reserve: maybe(oneOf(['ANY', 'DAY', 'WEEK', 'NO', ''])),
   results: maybe(arrayOf(testResult)),
+  /**
+   * The team named at entry (KOE-1721); where it may be written is `entryTeamError`'s. The object keeps
+   * keys it does not name, such as the first-team mark of 2.2.0 (KOE-1759); `storedTeamEntry` drops them.
+   */
+  teamEntry: maybe(objectOf({ name: str })),
 })

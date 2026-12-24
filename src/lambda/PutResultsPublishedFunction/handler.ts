@@ -1,8 +1,9 @@
 import type { ClassOrNone, JsonConfirmedEvent } from '../../types'
 import { resultsPublishedAudit } from '../../lib/audit'
 import { isDayKey } from '../../lib/day'
-import { getClassDays, uniqueClasses } from '../../lib/event'
-import { groupParticipantsByClass, isRegistrationClass } from '../../lib/registration'
+import { formatTypeOf, getClassDays, uniqueClasses } from '../../lib/event'
+import { isRunClass } from '../../lib/eventClass'
+import { groupParticipantsByClass } from '../../lib/registration'
 import { audit, eventAuditKey } from '../lib/audit'
 import { authorizeWithMemberOf } from '../lib/auth'
 import { getEvent, setResultsPublishedState } from '../lib/event'
@@ -33,14 +34,15 @@ const requestedClass = (
     if (eventClass !== undefined) throw httpError(422, 'invalid class')
     return undefined
   }
-  if (!isRegistrationClass(eventClass) || !classes.includes(eventClass)) throw httpError(422, 'invalid class')
+  // A class the event runs, an own class among them (KOE-674).
+  if (!isRunClass(confirmedEvent, eventClass)) throw httpError(422, 'invalid class')
   return eventClass
 }
 
 /** The participants of the class, or of a classless event, whose results a publish would put out. */
 const readParticipants = async (confirmedEvent: JsonConfirmedEvent, eventClass: ClassOrNone) => {
   const registrations = await readEventRegistrations(confirmedEvent.id, true)
-  return groupParticipantsByClass(registrations)[eventClass ?? confirmedEvent.eventType] ?? []
+  return groupParticipantsByClass(registrations, confirmedEvent)[eventClass ?? formatTypeOf(confirmedEvent)] ?? []
 }
 
 /**

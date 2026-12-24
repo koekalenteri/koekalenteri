@@ -12,11 +12,16 @@ commits on the same branch.
 ## Before the first edit
 
 - Read `AGENTS.md` and `LLM_CONTEXT.md`.
-- The `WorktreeCreate` hook installs `node_modules` in your worktree. If it is missing (`ls node_modules`),
-  run `npm ci --prefer-offline` before the first test.
+- The `WorktreeCreate` hook links `node_modules` in your worktree to the shared, read-only install
+  for its `package-lock.json`. If it is missing (`ls node_modules`), or a rebase onto `origin/main`
+  changed the lock, run `npm run link-node-modules`. Before changing dependencies, run
+  `npm run link-node-modules -- --own`: it gives the worktree an install of its own, and
+  `npm install` in the shared one fails on its write protection.
 - Read the issue from the folder the orchestrator gives you: `issue.json` with its comments, and
   every attachment beside it (look at the images with Read). Only without a folder, read it
-  through the REST API (`.env` holds the credentials).
+  through the REST API (`.env` holds the credentials). A `design-<area>-p<k>.md` in the folder is
+  the design of your piece and its row in the table of pieces; read it there, not the release's
+  plan document with the Docs tools.
 - Confirm the cause yourself, even when it is handed to you. If it is wrong, say so before
   writing a fix.
 - Unless the orchestrator says to skip it, report your plan and wait for its answer before the
@@ -34,6 +39,26 @@ commits on the same branch.
   When the work later shows a reader the plan missed, or a different approach, say so before
   changing course.
 
+## Commands in the worktree
+
+The worktree sandbox reads every Bash command that names git before it runs, and refuses one
+whose target it cannot tell from the text. Each refusal costs a turn.
+
+- The shell starts in your worktree. Run git and npm there as they are: never `git -C <path>`,
+  even with your own worktree's full path, and never `cd <dir> && git`.
+- A command that names git anywhere has only literal text: no `$(...)`, no `${...}`, no variable
+  you set (`F=...; ... $F`), and no heredoc. `git log --oneline -3 | tail -1` runs;
+  `npm run docs-coverage -- $(git diff --name-only origin/main...)` is refused. Run a step that
+  needs another's output as a call of its own and write the value in; independent calls go in one
+  message in parallel. Scripts that need the branch's files take a ref
+  (`npm run docs-coverage -- --since origin/main`).
+- Edit files with Edit and Write, not with `python3 - <<'EOF'`, `sed -i` or
+  `cat >> <file> <<'EOF'`.
+- Commit messages pass commitlint's conventional config (`commitlint.config.cjs`, run by the
+  `commit-msg` hook): a type from its list, a subject that starts in lower case, and the header
+  and every body and footer line at most 100 characters. Write the message to a file in your
+  scratchpad with Write and commit with `git commit -F <that file's full path>`.
+
 ## Doing it
 
 - Write the test that fails without the change first, and keep the evidence (the failing output)
@@ -47,11 +72,17 @@ commits on the same branch.
 - Before a workaround for a dependency, check whether a newer release already fixes it.
 - Run tests one at a time in the foreground through the npm scripts
   (`npm run test-frontend -- --run <paths>`, `npm run test-backend -- --run <paths>`); never in
-  the background, never `pkill vitest`.
+  the background, never `pkill vitest`. Run them yourself only for the test you are writing, to see
+  it fail and then pass.
+- Let the commit run the checks. The pre-commit hook (`scripts/precommit.js`) runs lint (both
+  typechecks and Biome), knip, ratchet, the docs and screenshot checks and the tests of the changed
+  files, all at once; running those yourself first does the same work twice. Commit, read what the
+  hook reports, fix it and commit again. `--no-verify` is only for the failing-test commit before
+  the plan, which cannot pass by design. The hook does not run the screenshot tests or e2e.
 - Changed UI gets a screenshot test and both baselines (`AGENTS.md`, Visual Test Convention).
   Look at every PNG you regenerate.
 - Before pushing, list each new branch you added and the test that takes it.
-- Before pushing, run `npm run docs-coverage -- $(git diff --name-only origin/main...)` and bring
+- Before pushing, run `npm run docs-coverage -- --since origin/main` and bring
   every page it names up to date with what the code now does, Finnish and English, by
   `docs/AGENTS.md`. Update the developer docs that state a convention, command, table or
   interface you added, renamed or removed. A reviewer checks both.
@@ -76,11 +107,14 @@ commits on the same branch.
 ## Feedback
 
 Each message from the orchestrator is one package from the reviewers and the CI watcher. Fix what
-belongs to this PR as new commits (no force-push), and check before pushing that the PR is still
-open (`gh pr view <pr> --json state`). After pushing, check
-`gh pr view <pr> --json mergeable,mergeStateStatus`: a `CONFLICTING` branch gets no CI run, so
-merge `origin/main` (a merge commit, no force-push), resolve by meaning, not only text, rerun the
-touched tests and push again. Never wait on CI yourself; the CI watcher does. When a round changes the approach or
+belongs to this PR as new commits, and check before pushing that the PR is still
+open (`gh pr view <pr> --json state`). After the push, do not check whether the branch is
+mergeable: GitHub answers `UNKNOWN` for a while after a push, and the orchestrator checks before
+every review round. When the orchestrator reports a conflict with `main`, run
+`git rebase origin/main`, resolve by meaning, not only text, rerun the touched tests and
+`git push --force-with-lease`. Never merge main into the branch: the merge commit stages every
+file main changed, and the pre-commit hook then tests all of them. `.claude/hooks/refuse-git-merge.sh`
+refuses `git merge` and a `git pull` without `--rebase`. Never wait on CI yourself; the CI watcher does. When a round changes the approach or
 what the tester should try, add a Jira comment saying what changed, with the PR link. If you
 disagree with a finding, say why with evidence;
 do not quietly skip it. Report what you changed per finding.

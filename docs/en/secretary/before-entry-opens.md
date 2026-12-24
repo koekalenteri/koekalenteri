@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/EventCreatePage.tsx
   - src/pages/admin/EventEditPage.tsx
   - src/pages/admin/OrganizerListPage.tsx
-sourceHash: dcce46
+sourceHash: 4bcdb5
 ---
 
 Once a trial has been created in the calendar, the secretary's job before entry opens is to make
@@ -44,11 +44,49 @@ The form says itself what is missing: an incomplete section gets a red note, suc
 "Published": classes ALO, AVO, VOI have no judge*, and **{t:save}** enables only once everything
 required is in place. Go through the sections and check in particular:
 
-- **the dates** — the trial's first and last day, and when entry opens and closes,
-- **classes, groups and the number of places** — places can be given in total, per day or per class,
+- **the dates** — the trial's first and last day, and when entry opens and closes; the days' groups,
+  the places per day, the posts with their groups and the team competition's counted days move with
+  the days, and those of a day that drops out of the trial are removed,
+- **classes, groups and the number of places**: places can be given in total, per day or per class.
+  On a trial of several days the classes are chosen per day, and entries can be made only for the
+  days that have a class; the form says under the classes which day has none. Once the classes of a
+  NOME-B, or of a trial that follows NOME-B, have saved places, places are given per class, and the
+  form says so beside the places. A day without a class takes no places until its classes are
+  chosen,
+- **{t:event.officialFormat}**: an unofficial trial can follow an official one (NOU, NOME-B, NOME-A
+  or NOWT). Its classes, entry times, places, reserve list, posts and result entry then work as in
+  that trial, and a result is written under its name, for example NOU1. Such a trial asks for no
+  judges: neither the official trial's number of judges nor a judge for each class. A trial
+  following NOWT or NOME-B needs its classes, chosen or its own, before its state can be set to
+  Published. A trial's own classes use the posts as the followed trial's classes do. Who may enter,
+  the Kennel Club and the statistics stay the unofficial trial's own. The choice can be changed
+  until the first result or post turn is saved. Once the trial has entries, the choice cannot give
+  the trial classes or take them away. If it is changed after entries, the post and start number
+  links must be sent again, and the entry times the entrants chose stay as they are. When the trial
+  stops following NOWT or changes type, its own scoring of the exercises goes.
+- **{t:event.ownClasses.title}**: an unofficial trial can have classes of its own, for example YKS
+  and VET. **{t:event.ownClasses.add}** adds a class, which gets a code and a name in Finnish and,
+  if wanted, in English. The code is written in capitals, starts with a letter, has at most 10
+  letters or digits, and cannot be the name of an event type. The code shows in links and in the
+  administration, the name to entrants, on the start list and in emails. The classes show everywhere
+  in the order the arrows put them in. Own classes replace the official classes: a trial cannot have
+  both. Adding the first own class removes the official classes already chosen under
+  **{t:event.classes}**. On a one-day trial a class gets the trial's
+  day as soon as it has a code; on a longer trial its days are chosen under **{t:event.classes}**.
+  A class's row says what to correct before saving. Once a class has entries, its code cannot be
+  changed and the class cannot be removed. A class removed takes its groups in the running order
+  on the posts page with it. Once the trial's classes have entries, the trial cannot
+  take up own classes or drop them by changing its type. Cancelled and unpaid entries count too; if
+  the save is refused because of them, Koekalenteri names the classes,
 - **the judges and the classes each of them judges**,
 - **{t:event.kcIdSectionTitle}**: the trial is linked to the Kennel Club event so that the results can be saved,
 - **contact details** — which of the chief officer's and the secretary's details entrants may see.
+
+!shot[BasicInfoSection/basic-info-section-own-classes] Two own classes: VET still lacks its Finnish name and its day
+
+If you leave the form with unsaved changes, it asks first: **{t:unsavedChanges.stay}** keeps you on
+the form, and **{t:unsavedChanges.leave}** discards the changes. Closing or reloading the tab gets the
+browser's own question. **{t:cancel}** discards the changes at once without asking.
 
 ## 2. Check the trial's state
 

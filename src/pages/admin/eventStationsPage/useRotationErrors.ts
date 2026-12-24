@@ -3,6 +3,7 @@ import type { DogEvent, Registration } from '@/types'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { formatTypeOf } from '@/lib/event'
 import { scoresAtPosts } from '@/lib/liveFormat'
 import { isScorableRegistration } from '@/lib/registration'
 import { formatRotationGroup, rotationCoverageErrors, rotationShapeErrors } from '@/lib/rotation'
@@ -21,12 +22,15 @@ const rotationErrorMessages = (
 
   // The editor offers only the day's posts and keeps every group at one exercise at least, so of the
   // shape errors it can produce only these; the server refuses the others. A group without exercises is
-  // one stored in dev before the running order, which the secretary removes.
+  // one stored in dev before the running order, which the secretary removes. A group of a class the event
+  // no longer runs (KOE-674) goes with the class when the event form saves it (PutEvent); one left on the
+  // day of its posts is left out by this page's next edit (`savedRotations`), and until then it is named.
   const shape = rotationShapeErrors(event).flatMap((error) => {
     const group = groupName(error.group)
     if (error.kind === 'overlap') return [t('event.rotation.error.overlap', { group, other: groupName(error.other) })]
     if (error.kind === 'range') return [t('event.rotation.error.range', { group })]
     if (error.kind === 'noExercises') return [t('event.rotation.error.noExercises', { group })]
+    if (error.kind === 'unknownClass') return [t('event.rotation.error.unknownClass', { group })]
     return []
   })
 
@@ -54,7 +58,7 @@ export function useRotationErrors(eventId: string, event: RotationLayout | undef
   const registrations = useAtomValue(adminEventRegistrationsAtom(eventId))
 
   return useMemo(
-    () => (event && scoresAtPosts(event.eventType) ? rotationErrorMessages(event, registrations, t) : []),
+    () => (event && scoresAtPosts(formatTypeOf(event)) ? rotationErrorMessages(event, registrations, t) : []),
     [event, registrations, t]
   )
 }

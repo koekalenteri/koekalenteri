@@ -31,6 +31,10 @@ vi.mock('react-i18next', async () => {
         switch (key) {
           case 'results.placement':
           case 'results.totals':
+          case 'startList.byOrder':
+          case 'startList.byTeam':
+          case 'startList.noTeam':
+          case 'startList.team':
             return fi(key, options)
           default:
             return base.t(key, options)
@@ -92,9 +96,18 @@ vi.mock('./CancelledRegistration', () => ({
 }))
 
 vi.mock('./RegistrationDetails', () => ({
-  RegistrationDetails: ({ registration, index }: { registration: PublicRegistration; index: number }) => (
+  RegistrationDetails: ({
+    registration,
+    index,
+    teamPrefix,
+  }: {
+    registration: PublicRegistration
+    index: number
+    teamPrefix?: string
+  }) => (
     <tr data-testid="registration-details">
       <td>
+        {teamPrefix ? `${teamPrefix} ` : ''}
         {registration.dog.name} (index: {index})
       </td>
     </tr>
@@ -239,6 +252,38 @@ describe('ParticipantList', () => {
       'AVO Dog 2 (index: 1)',
       'VOI Dog 1 (index: 0)',
       'VOI Dog 2 (index: 1)',
+    ])
+  })
+
+  // KOE-674: the own classes are listed as the secretary ordered them, not alphabetically.
+  it("lists a day's own classes in the event's order", () => {
+    const date = '2023-01-01'
+    const ownClassEvent: PublicConfirmedEvent = {
+      ...mockEvent,
+      classes: [
+        { class: 'VET10', date, state: 'invited' },
+        { class: 'DERBY', date, state: 'invited' },
+      ],
+      ownClasses: [
+        { code: 'VET10', name: { fi: 'Veteraanit' } },
+        { code: 'DERBY', name: { fi: 'Derby' } },
+      ],
+    }
+
+    render(
+      <ParticipantList
+        participants={[
+          createMockRegistration('DERBY', 'Derby Dog', 1, date),
+          createMockRegistration('VET10', 'Veteran Dog', 2, date),
+        ]}
+        event={ownClassEvent}
+      />
+    )
+
+    expect(screen.getAllByTestId('class-header').map((header) => header.textContent)).toEqual(['VET10', 'DERBY'])
+    expect(screen.getAllByTestId('registration-details').map((row) => row.textContent)).toEqual([
+      'Veteran Dog (index: 0)',
+      'Derby Dog (index: 0)',
     ])
   })
 
@@ -533,6 +578,30 @@ describe('ParticipantList', () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('2. startList.absent'))
   })
 
+  // KOE-674: the copied list names an own class as the page does, by its name.
+  it('copies an own class under its name', async () => {
+    const user = userEvent.setup()
+    mockClipboard()
+    const ownClassEvent: PublicConfirmedEvent = {
+      ...mockEvent,
+      classes: [{ class: 'DERBY', date: '2023-01-01', judge: { id: 1, name: 'Judge One' }, state: 'invited' }],
+      eventType: 'WT-harjoitus',
+      ownClasses: [{ code: 'DERBY', name: { fi: 'Derby-luokka' } }],
+    }
+
+    render(
+      <ParticipantList
+        participants={[createMockRegistration('DERBY', 'Dog 1', 1, '2023-01-01', 'ap')]}
+        event={ownClassEvent}
+        showExportActions
+      />
+    )
+    await user.click(screen.getByRole('button', { name: /copy|kopioi/i }))
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Derby-luokka Judge One'))
+    expect(writeText).toHaveBeenCalledWith(expect.not.stringContaining('DERBY'))
+  })
+
   // The same class on two days, judged by different people: each day's heading names its own judge,
   // the class's day key matched to the dog's (KOE-1547).
   it("copies each day's judge under the same class on two days", async () => {
@@ -661,7 +730,7 @@ describe('ParticipantList', () => {
 
   it('formats the public start list for an Excel spreadsheet', () => {
     const participant = createMockRegistration('AVO', 'Dog; One', 1, '2023-01-01', 'ap')
-    const rows = startListSpreadsheetRows([participant], mockEvent, t)
+    const rows = startListSpreadsheetRows([participant], mockEvent, t, 'en')
 
     expect(rows).toEqual([
       [
@@ -724,5 +793,241 @@ describe('ParticipantList', () => {
 
     expect(screen.queryByRole('button', { name: /copy|kopioi/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'downloadStartList' })).not.toBeInTheDocument()
+  })
+
+  // KOE-1715: the public sees a team competition by team. The rows carry their teams; the event does not.
+  describe('by team', () => {
+    const inTeam = (reg: PublicRegistration, code: string, name?: string): PublicRegistration => ({
+      ...reg,
+      team: { code, ...(name ? { name } : {}), number: Number.parseInt(code, 10) },
+    })
+    const rows = (texts = screen.getAllByTestId('registration-details')) => texts.map((row) => row.textContent)
+    const teamParticipants = () => [
+      inTeam(createMockRegistration('AVO', 'Bella', 1, '2023-01-01'), '1B', 'Team Finland 1'),
+      createMockRegistration('AVO', 'Dora', 2, '2023-01-01'),
+      inTeam(createMockRegistration('AVO', 'Aapo', 3, '2023-01-01'), '1A', 'Team Finland 1'),
+      inTeam(createMockRegistration('AVO', 'Cesar', 4, '2023-01-01'), '2A'),
+      createMockRegistration('AVO', 'Eetu', 5, '2023-01-01', undefined, true),
+      inTeam(createMockRegistration('AVO', 'Fanni', 6, '2023-01-02'), '2B'),
+    ]
+
+    it('offers no choice on a list without teams', () => {
+      render(
+        <ParticipantList participants={[createMockRegistration('AVO', 'Dog 1', 1, '2023-01-01')]} event={mockEvent} />
+      )
+
+      expect(screen.queryByRole('button', { name: 'Joukkueittain' })).not.toBeInTheDocument()
+      expect(screen.getAllByTestId('class-header')).not.toHaveLength(0)
+    })
+
+    it('opens by team: each day its teams in number order, the dogs by letter, then the dogs in no team', () => {
+      render(<ParticipantList participants={teamParticipants()} event={mockEvent} />)
+
+      expect(screen.getByRole('button', { name: 'Joukkueittain' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getAllByTestId('date-header').map((header) => header.textContent)).toEqual([
+        '2023-01-01',
+        '2023-01-02',
+      ])
+      expect(screen.getByText('Joukkue 1')).toBeInTheDocument()
+      expect(screen.getByText('Team Finland 1')).toBeInTheDocument()
+      // Team 2 is shown under both days, with that day's dog; the cancelled dog is not shown.
+      expect(screen.getAllByText('Joukkue 2')).toHaveLength(2)
+      expect(screen.getAllByText('Ei joukkuetta')).toHaveLength(1)
+      expect(rows()).toEqual([
+        '1A Aapo (index: 0)',
+        '1B Bella (index: 1)',
+        '2A Cesar (index: 0)',
+        'Dora (index: 0)',
+        '2B Fanni (index: 0)',
+      ])
+      expect(screen.queryByTestId('class-header')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('cancelled-registration')).not.toBeInTheDocument()
+    })
+
+    // KOE-1720: the series is named from the public event, the row carrying only its id.
+    describe('in series', () => {
+      const inSeries = (reg: PublicRegistration, code: string, seriesId?: string): PublicRegistration => ({
+        ...reg,
+        team: { code, number: Number.parseInt(code, 10), ...(seriesId ? { seriesId } : {}) },
+      })
+      const seriesEvent: PublicConfirmedEvent = {
+        ...mockEvent,
+        teamCompetition: {
+          series: [
+            { id: 'open', name: { en: 'Open', fi: 'Avoin' } },
+            { id: 'breed', name: { fi: 'Rotu' } },
+          ],
+        },
+      }
+      const seriesParticipants = () => [
+        inSeries(createMockRegistration('AVO', 'Aapo', 1, '2023-01-01'), '1A', 'breed'),
+        inSeries(createMockRegistration('AVO', 'Bella', 2, '2023-01-01'), '2A', 'open'),
+        inSeries(createMockRegistration('AVO', 'Cesar', 3, '2023-01-01'), '3A'),
+      ]
+
+      it('heads each series with its name, the teams in no series first', () => {
+        render(<ParticipantList participants={seriesParticipants()} event={seriesEvent} />)
+
+        expect(screen.getAllByTestId('team-series-header').map((header) => header.textContent)).toEqual([
+          'Avoin',
+          'Rotu',
+        ])
+        expect(rows()).toEqual(['3A Cesar (index: 0)', '2A Bella (index: 0)', '1A Aapo (index: 0)'])
+      })
+
+      it('copies the series headings', async () => {
+        const user = userEvent.setup()
+        mockClipboard()
+        render(<ParticipantList participants={seriesParticipants()} event={seriesEvent} showExportActions />)
+
+        await user.click(screen.getByRole('button', { name: /copyStartList/ }))
+
+        expect(writeText).toHaveBeenCalledWith(
+          expect.stringMatching(/Joukkue 3\n3A [\s\S]*?\n\nAvoin\n\nJoukkue 2\n2A [\s\S]*?\n\nRotu\n\nJoukkue 1\n1A /)
+        )
+      })
+    })
+
+    // KOE-1726: where the competition counts only some days, the copied standing says which.
+    it('copies the days a standing comes from where the competition counts only some', async () => {
+      const user = userEvent.setup()
+      mockClipboard()
+      const twoDays: PublicConfirmedEvent = {
+        ...mockEvent,
+        classes: [
+          { class: 'AVO', date: '2023-01-01', state: 'invited' },
+          { class: 'AVO', date: '2023-01-02', state: 'invited' },
+        ],
+        teamCompetition: { days: ['2023-01-01'] },
+      }
+      const ranked = {
+        ...createMockRegistration('AVO', 'Aapo', 1, '2023-01-01'),
+        team: { code: '1A', number: 1, placement: 1, points: 90 },
+      }
+      render(<ParticipantList participants={[ranked]} event={twoDays} showExportActions />)
+
+      await user.click(screen.getByRole('button', { name: /copyStartList/ }))
+
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining('Joukkue 1\nstartList.teamStanding placement, points, startList.teamCountedDays days\n')
+      )
+    })
+
+    it('names the class in front of the code where the day teams mix classes', () => {
+      render(
+        <ParticipantList
+          participants={[
+            inTeam(createMockRegistration('AVO', 'Aapo', 1, '2023-01-01'), '1A'),
+            inTeam(createMockRegistration('VOI', 'Bella', 2, '2023-01-01'), '1B'),
+            createMockRegistration('VOI', 'Dora', 3, '2023-01-01'),
+          ]}
+          event={mockEvent}
+        />
+      )
+
+      expect(rows()).toEqual(['AVO 1A Aapo (index: 0)', 'VOI 1B Bella (index: 1)', 'VOI Dora (index: 0)'])
+    })
+
+    it('shows the running order as today when that view is chosen', async () => {
+      const user = userEvent.setup()
+      render(<ParticipantList participants={teamParticipants()} event={mockEvent} />)
+
+      await user.click(screen.getByRole('button', { name: 'Suoritusjärjestyksessä' }))
+
+      expect(screen.queryByText('Joukkue 1')).not.toBeInTheDocument()
+      expect(screen.getAllByTestId('class-header')).not.toHaveLength(0)
+      expect(screen.getByTestId('cancelled-registration')).toBeInTheDocument()
+      expect(rows()).toEqual([
+        'Bella (index: 0)',
+        'Dora (index: 1)',
+        'Aapo (index: 2)',
+        'Cesar (index: 3)',
+        'Fanni (index: 0)',
+      ])
+    })
+
+    // KOE-1006: before the venue draw the order is not final, and the team view has no class heading
+    // to say so; the day carries the note instead.
+    describe('before the numbers are published', () => {
+      const undrawn: PublicConfirmedEvent = {
+        ...mockEvent,
+        startListPublished: true,
+        startNumbersPublished: false,
+        state: 'invited',
+      }
+
+      it('notes it under the day', () => {
+        render(<ParticipantList participants={teamParticipants()} event={undrawn} />)
+
+        expect(screen.getAllByText('AVO (startNumbersNotPublished)')).toHaveLength(2)
+      })
+
+      it('notes it under the date of a classless event', () => {
+        const classless = teamParticipants().map((reg) => ({ ...reg, class: undefined }))
+
+        render(<ParticipantList participants={classless} event={{ ...undrawn, classes: [] }} />)
+
+        expect(screen.getAllByText('(startNumbersNotPublished)')).toHaveLength(2)
+      })
+
+      it('copies the note', async () => {
+        const user = userEvent.setup()
+        mockClipboard()
+        render(<ParticipantList participants={teamParticipants()} event={undrawn} showExportActions />)
+
+        await user.click(screen.getByRole('button', { name: /copyStartList/ }))
+
+        expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^[^\n]+\nAVO \(startNumbersNotPublished\)\n/))
+      })
+    })
+
+    it('copies the class in front of the code where the day mixes classes', async () => {
+      const user = userEvent.setup()
+      mockClipboard()
+      render(
+        <ParticipantList
+          participants={[
+            inTeam(createMockRegistration('AVO', 'Aapo', 1, '2023-01-01'), '1A'),
+            createMockRegistration('VOI', 'Dora', 2, '2023-01-01'),
+          ]}
+          event={mockEvent}
+          showExportActions
+        />
+      )
+
+      await user.click(screen.getByRole('button', { name: /copyStartList/ }))
+
+      expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\nAVO 1A 1\. [^\n]*Aapo/))
+      expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\nVOI 2\. [^\n]*Dora/))
+    })
+
+    it('keeps the view when the chosen one is clicked again', async () => {
+      const user = userEvent.setup()
+      render(<ParticipantList participants={teamParticipants()} event={mockEvent} />)
+
+      await user.click(screen.getByRole('button', { name: 'Joukkueittain' }))
+
+      expect(screen.getByRole('button', { name: 'Joukkueittain' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText('Joukkue 1')).toBeInTheDocument()
+    })
+
+    it('copies the view on screen', async () => {
+      const user = userEvent.setup()
+      mockClipboard()
+      render(<ParticipantList participants={teamParticipants()} event={mockEvent} showExportActions />)
+
+      await user.click(screen.getByRole('button', { name: /copyStartList/ }))
+      await user.click(screen.getByRole('button', { name: 'Suoritusjärjestyksessä' }))
+      await user.click(screen.getByRole('button', { name: /startListCopied/ }))
+
+      expect(writeText).toHaveBeenNthCalledWith(
+        1,
+        expect.stringMatching(/Joukkue 1\nTeam Finland 1\n1A 3\. [^\n]*Aapo[\s\S]*Joukkue 2\n2A 4\. [^\n]*Cesar/)
+      )
+      expect(writeText).toHaveBeenNthCalledWith(1, expect.stringMatching(/Ei joukkuetta\n2\. [^\n]*Dora/))
+      expect(writeText).toHaveBeenNthCalledWith(1, expect.not.stringContaining('startList.absent'))
+      expect(writeText).toHaveBeenNthCalledWith(2, expect.not.stringContaining('Joukkue'))
+      expect(writeText).toHaveBeenNthCalledWith(2, expect.stringContaining('5. startList.absent'))
+    })
   })
 })

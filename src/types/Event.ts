@@ -1,4 +1,5 @@
 import type {
+  ClassKey,
   DayKey,
   DbRecord,
   JsonDbRecord,
@@ -8,9 +9,9 @@ import type {
   JsonUser,
   Language,
   NotOptional,
+  OwnClassCode,
   PublicJudge,
   PublicOrganizer,
-  RegistrationClass,
   RegistrationGroup,
   RegistrationTime,
   Replace,
@@ -23,7 +24,10 @@ import type { DogEventCost, MinimalEventForCost } from './Cost'
 export type PaymentTime = 'registration' | 'confirmation'
 /** What a B-trial's dogs retrieve (KOE-439): shot game, or dummies standing in for it. */
 export type RetrieveType = 'game' | 'dummies'
-export type StartListPublishedState = boolean | Partial<Record<RegistrationClass, boolean>>
+/** The official types an unofficial trial may follow (KOE-1718): their format runs the trial. */
+export const OFFICIAL_FORMATS = ['NOU', 'NOME-B', 'NOME-A', 'NOWT'] as const
+type OfficialFormat = (typeof OFFICIAL_FORMATS)[number]
+type StartListPublishedState = boolean | Partial<Record<ClassKey, boolean>>
 
 /**
  * Which days' start numbers are out: every day (`true`), none (`false`), or the listed days as
@@ -38,7 +42,7 @@ export type StartListPublishedState = boolean | Partial<Record<RegistrationClass
  * Day keys on both sides of the wire (KOE-1546); a half-day entry carries its time after the key.
  */
 export type StartNumbersDayScope = boolean | string[]
-export type StartNumbersPublishedState = StartNumbersDayScope | Partial<Record<RegistrationClass, StartNumbersDayScope>>
+type StartNumbersPublishedState = StartNumbersDayScope | Partial<Record<ClassKey, StartNumbersDayScope>>
 
 /**
  * Which days' results are out: every day (`true`), none (`false`), or the listed days as yyyy-MM-dd
@@ -51,14 +55,14 @@ export type StartNumbersPublishedState = StartNumbersDayScope | Partial<Record<R
 export type ResultsDayScope = boolean | string[]
 
 /** A class, or none for a classless event (NOU, NOME-A), whose one flag covers the whole event. */
-export type ClassOrNone = RegistrationClass | undefined
+export type ClassOrNone = ClassKey | undefined
 
 /**
  * Per class like `StartListPublishedState`, or one scope for a classless event, but not the same
  * default. An absent start list flag means published, for records that predate it; an absent results
  * flag means not published, because a result nobody released must never appear.
  */
-export type ResultsPublishedState = ResultsDayScope | Partial<Record<RegistrationClass, ResultsDayScope>>
+export type ResultsPublishedState = ResultsDayScope | Partial<Record<ClassKey, ResultsDayScope>>
 
 export interface JsonInvitationAttachmentVersion {
   className?: string
@@ -83,6 +87,12 @@ export interface JsonDogEvent extends JsonDbRecord {
   registrationPaymentsLock?: { expiresAt: number; token: string }
   paymentTime?: PaymentTime
   classes: Array<EventClass>
+  /**
+   * An unofficial event's own classes (KOE-674), such as DERBY: their codes, their names and their
+   * order. The days they run are still `classes`; each own class has one, and there are no others
+   * (`ownClassErrors`). Absent, the event runs the official classes of its type.
+   */
+  ownClasses?: OwnClass[]
   /**
    * Where a copy in test or dev came from (KOE-1471): the environment, the event there, when and by
    * whom. Its people are stand-ins; absent on every event that is not such a copy.
@@ -137,6 +147,14 @@ export interface JsonDogEvent extends JsonDbRecord {
   names?: Partial<Record<Language, string>>
   /** The user picked for the role, as the users list holds it: with the row's own stamps. */
   official: Partial<JsonUser>
+  /**
+   * The official type an unofficial trial follows (KOE-1718), chosen by its secretary: the classes,
+   * the judges, the entry times, the posts, the live view and the results then run by that type's
+   * format (`formatTypeOf`). Eligibility, Kennelliitto and the statistics stay the trial's own. Absent
+   * where the trial follows none, and ignored on an official type. Locked once a result or a turn is
+   * saved (`isOfficialFormatLocked`).
+   */
+  officialFormat?: OfficialFormat
   organizer: PublicOrganizer
   places: number
   /**
@@ -171,8 +189,9 @@ export interface JsonDogEvent extends JsonDbRecord {
    */
   startNumbersPublished?: StartNumbersPublishedState
   /**
-   * Versions the class secretaries' start number links (KOE-1267), keyed by the class the link opens
-   * — or by the event type where the trial has no classes, which is the key its dogs carry too.
+   * Versions the class secretaries' start number links (KOE-1267), keyed by the class the link opens,
+   * or where the trial has no classes by its format (`getRegistrationClass`, KOE-1718), the key its dogs
+   * are read under too.
    * Bumping a class's number revokes every link issued for it; absent reads as version 1, the way a
    * post's `tokenVersion` does.
    */
@@ -187,6 +206,25 @@ export interface JsonDogEvent extends JsonDbRecord {
    * handlers their group's running order.
    */
   rotations?: EventRotationGroup[]
+  /**
+   * The teams of a team competition (KOE-1714), one set for the whole event, whatever its type. No
+   * teams, or none stored, means the event has no team competition. Kept off the public event: the
+   * teams name their dogs by registration id.
+   */
+  teams?: EventTeam[]
+  /**
+   * How the event's team competition runs (KOE-1720). Public, unlike the teams: the start list names a
+   * team's series by id, and the page takes the series' name from here in the viewer's language. Absent,
+   * the competition runs as before: one series, every day counted, nothing asked at entry.
+   */
+  teamCompetition?: TeamCompetition
+  /**
+   * How an exercise is scored (KOE-1736): its maximum and whether points come in halves. Only an
+   * unofficial trial that follows NOWT may set it (`exerciseScoringErrors`); every other trial scores 20
+   * an exercise in whole points (`exerciseMaxPoints`, `pointStep`). Locked once a result or a turn is
+   * saved.
+   */
+  exerciseScoring?: ExerciseScoring
   /**
    * The live timeline of the trial day (KOE-1259): every span a post has run, turns and breaks alike,
    * appended as the day goes. Server-owned — written only through the turn endpoint, never by an
@@ -258,7 +296,7 @@ export type StationTurnPause = 'coffee' | 'lunch' | 'weather' | 'other'
 export type LiveMark = 'onRetrieve' | 'gotRetrieve' | 'noRetrieve' | 'eyeWipe' | 'firstDogDown'
 
 /** The public face of a dog in a turn: what the published start list already tells. */
-export interface JsonStationTurnDog {
+interface JsonStationTurnDog {
   name: string
   number?: number
   /** How this dog's turn is going, where the format has a mark vocabulary. */
@@ -364,7 +402,7 @@ export interface StationVisitLayout {
  */
 export interface JsonStationEntryDog {
   id: string
-  class?: RegistrationClass | null
+  class?: ClassKey | null
   eventType: string
   group?: JsonRegistrationGroup
   dog: { name?: string }
@@ -389,11 +427,31 @@ export type StationEntryDog = Omit<JsonStationEntryDog, 'group' | 'eventResult'>
  */
 export type JsonLinkedEvent = Pick<
   JsonPublicDogEvent,
-  'id' | 'eventType' | 'name' | 'names' | 'location' | 'startDate' | 'endDate' | 'classes'
+  | 'id'
+  | 'eventType'
+  | 'name'
+  | 'names'
+  | 'location'
+  | 'startDate'
+  | 'endDate'
+  | 'classes'
+  | 'officialFormat'
+  | 'ownClasses'
+  | 'exerciseScoring'
 >
 export type LinkedEvent = Pick<
   PublicDogEvent,
-  'id' | 'eventType' | 'name' | 'names' | 'location' | 'startDate' | 'endDate' | 'classes'
+  | 'id'
+  | 'eventType'
+  | 'name'
+  | 'names'
+  | 'location'
+  | 'startDate'
+  | 'endDate'
+  | 'classes'
+  | 'officialFormat'
+  | 'ownClasses'
+  | 'exerciseScoring'
 >
 
 /** The results are handed to the chief judge: the post's link can read them but no longer write them. */
@@ -424,7 +482,7 @@ export type StationEntry = {
  */
 export interface JsonClassStartNumberDog {
   id: string
-  class?: RegistrationClass | null
+  class?: ClassKey | null
   eventType: string
   dog: { name?: string; regNo?: string }
   handler?: { name?: string }
@@ -496,7 +554,7 @@ export interface EventExercise {
  * which are all on one day.
  */
 export interface EventRotationGroup {
-  class: RegistrationClass
+  class: ClassKey
   /** Both or neither. Without a range the group is the whole class. */
   firstNumber?: number
   lastNumber?: number
@@ -505,6 +563,82 @@ export interface EventRotationGroup {
    * stored before the exercises (dev only, as `posts`), which reads as a group without any.
    */
   exercises?: EventExercise[]
+}
+
+/**
+ * A team ("joukkue") of a team competition (KOE-1714). Its number is its place in the event's `teams`,
+ * from 1, and a member's letter is its place in `registrationIds`: the first is A, so the second dog
+ * of team 1 is 1B. Neither is stored, so removing 1B makes the old 1C into 1B. Every view reads them
+ * through `teamMembers` (src/lib/team.ts), which also skips an id that is not among the event's
+ * registrations.
+ *
+ * A dog is in one team at most, which the event save holds to (`teamErrors`), and joins one only as a
+ * candidate (`isTeamCandidate`, KOE-1725). A member who cancels stays where the secretary put it until
+ * the secretary removes it, and its letter with it.
+ */
+export interface EventTeam {
+  /** The team's own name beside its number, such as "Team Finland 1". */
+  name?: string
+  /** The team's dogs by registration id, in the order of their letters. */
+  registrationIds: string[]
+  /**
+   * The team won the run-off task that decides a tie for first (KOE-1717). Read only while the team is
+   * tied for first (`teamStandings`), so a corrected score leaves it inert.
+   */
+  runOffWon?: boolean
+  /**
+   * The first team of its club or kennel (KOE-1722, "ykkösjoukkue"): drawn for the places before the
+   * other teams (`teamDraw`) when more teams enter than the trial holds. The secretary sets it on the
+   * team's card; the entry asks for no mark (KOE-1759). No club is stored, so nothing limits a club to
+   * one first team; the secretary keeps the marks right.
+   */
+  primary?: true
+  /**
+   * The series the team competes in (KOE-1720), one of the event's `teamCompetition.series`. Teams are
+   * ranked within their series, and the teams in none among themselves.
+   */
+  seriesId?: string
+}
+
+/**
+ * How an exercise is scored (KOE-1736). An unofficial trial that follows NOWT may set an exercise's
+ * maximum and score in half points, as the Hankinome does (0-30 by halves); every other trial scores
+ * NOWT's way: 20 points an exercise, whole points.
+ */
+export interface ExerciseScoring {
+  /** The points an exercise is worth, a whole number from 1 to 100. */
+  maxPoints?: number
+  /** Points are given in halves. */
+  halfPoints?: boolean
+}
+
+/** A series of a team competition (KOE-1720), such as a breed's own beside the open one. */
+export interface TeamSeries {
+  id: string
+  /** The series' name by language; Finnish is required (`teamCompetitionErrors`). */
+  name: Partial<Record<Language, string>>
+}
+
+/**
+ * The settings of an event's team competition (KOE-1720). Every field is optional, and a missing one is
+ * the competition as it ran before the field.
+ */
+export interface TeamCompetition {
+  /** The series the teams are ranked in, each on its own. None is one series of every team. */
+  series?: TeamSeries[]
+  /**
+   * The days whose results a team counts (KOE-1726), such as a derby's qualifying day. None, or none the
+   * trial still has, counts every day (`isTeamCountedDay`); an event save leaves out a day the trial no
+   * longer has, and a copy moves them with the trial's days.
+   */
+  days?: DayKey[]
+  /** The entry form asks for the dog's team (KOE-1721). */
+  askAtEntry?: boolean
+  /**
+   * The teams are litter teams (KOE-1727): the teams page suggests a team for each litter, named after
+   * the breeder, and marks a dog of another litter in a team (`litterMismatches`), a warning only.
+   */
+  litters?: boolean
 }
 
 export type KcEventInfo = {
@@ -585,6 +719,7 @@ type NonPublicDogEventProperties =
   | 'registrationGroupsLock'
   | 'registrationPaymentsLock'
   | 'organizerId'
+  | 'teams'
   | 'turns'
 
 export type JsonPublicDogEvent = Omit<JsonDogEvent, NonPublicDogEventProperties> & {
@@ -602,8 +737,14 @@ export type SanitizedPublicDogEvent = PublicDogEvent & {
   [K in NonPublicDogEventProperties]?: never
 }
 
+/** An event's own class (KOE-674): the code its entries and links carry, and its name by language. */
+export interface OwnClass {
+  code: OwnClassCode
+  name: Partial<Record<Language, string>>
+}
+
 export type EventClass = {
-  class: RegistrationClass
+  class: ClassKey
   date: DayKey
   groups?: RegistrationTime[]
   judge?: PublicJudge | PublicJudge[]

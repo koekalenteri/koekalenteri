@@ -1235,6 +1235,39 @@ describe('putRegistrationLabmda', () => {
     expect(Array.isArray(mockPatchRegistration.mock.calls[0]?.[3].dates)).toBe(true)
   })
 
+  it('keeps a cancellation the operations try to remove', async () => {
+    const existingJson = {
+      ...storedRegistrationJson(registrationWithStaticDates),
+      cancelled: true,
+      cancelReason: 'sick',
+    }
+    mockGetLiveEvent.mockResolvedValueOnce(JSON.parse(JSON.stringify(eventWithStaticDates)))
+    mockGetRegistration.mockResolvedValueOnce(structuredClone(existingJson))
+
+    const res = await putRegistrationLabmda(
+      constructAPIGwEvent(
+        {
+          eventId: existingJson.eventId,
+          id: existingJson.id,
+          operations: [
+            { path: ['cancelled'], type: 'REMOVE' },
+            { path: ['cancelReason'], type: 'REMOVE' },
+            { path: ['notes'], type: 'CHANGE', value: 'patched notes' },
+          ],
+        },
+        { method: 'PATCH' }
+      )
+    )
+
+    expect(res.statusCode).toEqual(200)
+    expect(mockPatchRegistration).toHaveBeenCalledWith(
+      existingJson.eventId,
+      existingJson.id,
+      existingJson,
+      expect.objectContaining({ cancelled: true, cancelReason: 'sick', notes: 'patched notes' })
+    )
+  })
+
   it('rejects patch operations for non-public fields', async () => {
     const existingJson = storedRegistrationJson(registrationWithStaticDates)
     mockGetLiveEvent.mockResolvedValueOnce(JSON.parse(JSON.stringify(eventWithStaticDates)))
@@ -1922,7 +1955,7 @@ describe('putRegistrationLabmda', () => {
   it.each([
     [{ dates: { 0: { date: '2026-05-16' as const } } }, 'dates must be an array'],
     [{ dog: { regNo: 42 } }, 'dog.regNo must be a string'],
-    [{ class: 'KVA' }, 'class must be one of: ALO, AVO, VOI'],
+    [{ class: 1 }, 'class must be a string'],
     [{ language: 'sv' }, 'language must be one of: fi, en'],
     [{ agreeToTerms: 'yes' }, 'agreeToTerms must be a boolean'],
     [{ optionalCosts: { 0: 1 } }, 'optionalCosts must be an array'],
@@ -2150,6 +2183,225 @@ describe('putRegistrationLabmda', () => {
     })
   })
 
+  // KOE-674: an entry's class is a class the event runs, an own class among them.
+  describe('the class of an entry (KOE-674)', () => {
+    const { id: _1, paidAmount: _2, paidAt: _3, paymentStatus: _4, ...entry } = registrationWithStaticDatesAndClass
+    const derbyEvent = () => {
+      const event = JSON.parse(JSON.stringify(eventWithStaticDatesAndClass))
+      return {
+        ...event,
+        classes: [{ class: 'DERBY', date: event.classes[0].date }],
+        eventType: 'Labradorien derby',
+        ownClasses: [{ code: 'DERBY', name: { fi: 'Derby' } }],
+      }
+    }
+
+    beforeEach(() => {
+      vi.setSystemTime(eventWithStaticDatesAndClass.entryStartDate)
+    })
+
+    it('stores an entry in an own class of the event', async () => {
+      mockGetLiveEvent.mockResolvedValueOnce(derbyEvent())
+
+      const res = await putRegistrationLabmda(constructAPIGwEvent({ ...entry, class: 'DERBY', state: 'ready' }))
+
+      expect(res.statusCode).toBe(200)
+      expect(mockWriteRegistration).toHaveBeenCalledWith(expect.objectContaining({ class: 'DERBY' }))
+    })
+
+    it.each([
+      ['an official class beside the own ones', 'ALO'],
+      ['a code the event does not have', 'YKS'],
+    ])('refuses an entry in %s', async (_name, eventClass) => {
+      mockGetLiveEvent.mockResolvedValueOnce(derbyEvent())
+
+      const res = await putRegistrationLabmda(constructAPIGwEvent({ ...entry, class: eventClass, state: 'ready' }))
+
+      expect(res.statusCode).toBe(400)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'invalidClass' })
+      expect(mockWriteRegistration).not.toHaveBeenCalled()
+    })
+  })
+
+  // KOE-1721: the team a participant names at entry, written only where the event asks for one.
+  describe('the team named at entry (KOE-1721)', () => {
+    const { id: _1, paidAmount: _2, paidAt: _3, paymentStatus: _4, ...entry } = registrationWithStaticDatesAndClass
+    const asking = (askAtEntry: boolean) => {
+      const event = JSON.parse(JSON.stringify(eventWithStaticDatesAndClass))
+      mockGetLiveEvent.mockResolvedValueOnce({ ...event, teamCompetition: { askAtEntry } })
+    }
+
+    beforeEach(() => {
+      vi.setSystemTime(eventWithStaticDatesAndClass.entryStartDate)
+      // A request refused before the event is read leaves its event queued, and `clearAllMocks` keeps
+      // the queue: each test here reads the event it asked for, not the one before.
+      mockGetLiveEvent.mockReset()
+      mockGetRegistration.mockReset()
+    })
+
+    it('stores the team of a new entry, its name tidied, where the event asks for one', async () => {
+      asking(true)
+
+      const res = await putRegistrationLabmda(
+        constructAPIGwEvent({ ...entry, state: 'ready', teamEntry: { name: '  Savon   Nuuskut 1 ' } })
+      )
+
+      expect(res.statusCode).toBe(200)
+      expect(mockWriteRegistration).toHaveBeenCalledWith(
+        expect.objectContaining({ teamEntry: { name: 'Savon Nuuskut 1' } })
+      )
+    })
+
+    it.each([
+      ['an event that does not ask for one', false, { name: 'Savon Nuuskut 1' }, 'notAsked'],
+      ['no name', true, { name: ' ' }, 'noName'],
+    ])('refuses a team named on %s', async (_name, askAtEntry, teamEntry, error) => {
+      asking(askAtEntry)
+
+      const res = await putRegistrationLabmda(constructAPIGwEvent({ ...entry, state: 'ready', teamEntry }))
+
+      expect(res.statusCode).toBe(400)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'invalidTeamEntry', reason: error })
+      expect(mockWriteRegistration).not.toHaveBeenCalled()
+    })
+
+    // KOE-1759: a tab on the 2.2.0 bundle still sends the first-team mark; the save takes the name alone.
+    it('stores the name alone', async () => {
+      asking(true)
+
+      const res = await putRegistrationLabmda(
+        constructAPIGwEvent({ ...entry, state: 'ready', teamEntry: { extra: 'x', name: 'Ykkönen', primary: true } })
+      )
+
+      expect(res.statusCode).toBe(200)
+      expect(mockWriteRegistration).toHaveBeenCalledWith(expect.objectContaining({ teamEntry: { name: 'Ykkönen' } }))
+    })
+
+    it('refuses a name longer than a team name may be', async () => {
+      asking(true)
+
+      const res = await putRegistrationLabmda(
+        constructAPIGwEvent({ ...entry, state: 'ready', teamEntry: { name: 'N'.repeat(61) } })
+      )
+
+      expect(res.statusCode).toBe(400)
+      expect(JSON.parse(res.body)).toMatchObject({ error: 'invalidTeamEntry', reason: 'tooLong' })
+      expect(mockWriteRegistration).not.toHaveBeenCalled()
+    })
+
+    it('refuses a team that is not a named object', async () => {
+      const res = await putRegistrationLabmda(constructAPIGwEvent({ ...entry, state: 'ready', teamEntry: 'Nuuskut' }))
+
+      expect(res.statusCode).toBe(400)
+      expect(mockWriteRegistration).not.toHaveBeenCalled()
+    })
+
+    // The edit form sends a cleared name as a removal (KOE-1721). A row saved in 2.2.0 may hold the
+    // first-team mark, and a tab on that bundle may take it off the same way (KOE-1759).
+    describe('taken off a stored entry', () => {
+      const stored = {
+        ...storedRegistrationJson(registrationWithStaticDatesAndClass),
+        teamEntry: { name: 'Kultaiset', primary: true as const },
+      }
+      const removing = (path: string[]) => operating({ path, type: 'REMOVE' })
+      const nulling = (path: string[]) => operating({ path, type: 'CHANGE', value: null })
+      const operating = (operation: object) =>
+        constructAPIGwEvent({ eventId: stored.eventId, id: stored.id, operations: [operation] }, { method: 'PATCH' })
+      const withoutTeam = expect.not.objectContaining({ teamEntry: expect.anything() })
+
+      it.each([
+        ['the team', removing(['teamEntry']), withoutTeam],
+        [
+          'the first-team mark',
+          removing(['teamEntry', 'primary']),
+          expect.objectContaining({ teamEntry: { name: 'Kultaiset' } }),
+        ],
+      ])('stores the entry without %s', async (_name, request, saved) => {
+        asking(true)
+        mockGetRegistration.mockResolvedValueOnce(structuredClone(stored))
+
+        const res = await putRegistrationLabmda(request)
+
+        expect(res.statusCode).toBe(200)
+        expect(mockPatchRegistration).toHaveBeenCalledWith(stored.eventId, stored.id, stored, saved)
+      })
+
+      it('stores the entry without the first-team mark where the event no longer asks for a team', async () => {
+        asking(false)
+        mockGetRegistration.mockResolvedValueOnce(structuredClone(stored))
+
+        const res = await putRegistrationLabmda(removing(['teamEntry', 'primary']))
+
+        expect(res.statusCode).toBe(200)
+        expect(mockPatchRegistration).toHaveBeenCalledWith(
+          stored.eventId,
+          stored.id,
+          stored,
+          expect.objectContaining({ teamEntry: { name: 'Kultaiset' } })
+        )
+      })
+
+      // KOE-1759: no one writes the mark any more, so a save of anything else leaves it behind.
+      it('stores the entry without the first-team mark when something else changes', async () => {
+        asking(true)
+        mockGetRegistration.mockResolvedValueOnce(structuredClone(stored))
+
+        const res = await putRegistrationLabmda(operating({ path: ['notes'], type: 'CHANGE', value: 'uusi' }))
+
+        expect(res.statusCode).toBe(200)
+        expect(mockPatchRegistration).toHaveBeenCalledWith(
+          stored.eventId,
+          stored.id,
+          stored,
+          expect.objectContaining({ notes: 'uusi', teamEntry: { name: 'Kultaiset' } })
+        )
+      })
+
+      // What an entry keeps (`removedKeptRegistrationField`); the dates are held by the array check
+      // (`hasInvalidRegistrationArrayFields`) first. A null is refused before either (`writesNull`).
+      const kept = (field: string) => `Bad request: patch removes the registration field ${field}`
+      const writesNull = 'Bad request: patch operation writes a null'
+      it.each([
+        ...[
+          'agreeToTerms',
+          'breeder',
+          'class',
+          'dog',
+          'handler',
+          'language',
+          'notes',
+          'owner',
+          'ownerHandles',
+          'ownerPays',
+          'payer',
+          'reserve',
+        ].map((field) => [`a removal of the ${field}`, removing([field]), kept(field)] as const),
+        ...['class', 'teamEntry'].map(
+          (field) => [`the ${field} sent as a null`, nulling([field]), writesNull] as const
+        ),
+        [
+          'a null inside a value',
+          operating({ path: ['handler'], type: 'CHANGE', value: { ...stored.handler, location: null } }),
+          writesNull,
+        ] as const,
+        [
+          'a removal of the dates',
+          removing(['dates']),
+          'Bad request: registration array fields must be arrays',
+        ] as const,
+      ])('refuses %s, and saves nothing', async (_name, request, message) => {
+        asking(true)
+        mockGetRegistration.mockResolvedValueOnce(structuredClone(stored))
+
+        const res = await putRegistrationLabmda(request)
+
+        expect(res.statusCode).toBe(400)
+        expect(JSON.parse(res.body)).toMatchObject({ message })
+        expect(mockPatchRegistration).not.toHaveBeenCalled()
+      })
+    })
+  })
+
   // The chip the registrant types must be one Kennelliitto takes (KOE-1650); the one Kennelliitto
   // itself gave the dog, and the one a stored entry already holds, pass as they are.
   describe('microchip (KOE-1650)', () => {
@@ -2356,6 +2608,7 @@ describe('putRegistrationLabmda', () => {
       ['the class', 'entry', { class: 'AVO' }],
       ['the days', 'entry', { dates: [{ date: '2021-02-11', time: 'ip' }] }],
       ['the reserve wish', 'entry', { reserve: 'DAY' }],
+      ['the team named at entry (KOE-1721)', 'entry', { teamEntry: { name: 'Savon Nuuskut 1' } }],
       ['the dog', 'dog', { dog: { ...picked.dog, name: 'Another dog' } }],
       ['the breeder', 'people', { breeder: { name: 'Another breeder' } }],
       ['the owner', 'people', { owner: { ...picked.owner, name: 'Another owner' } }],

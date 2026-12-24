@@ -50,17 +50,34 @@ rasteittain. Rasti on yksi 20 pisteen suoritus, ja kokeessa on tavallisesti nelj
 Suorituspaikat määritellään omalla sivullaan, jonka paneelin painike
 **{t:eventManagement.stations}** avaa; painike näkyy vain niissä koemuodoissa, joissa pisteet
 kirjataan rasteilla. Rata rakennetaan yleensä vasta koepaikalla, joten sivu on erillään kokeen
-tiedoista.
+tiedoista. Epävirallinen koe, joka noudattelee NOWT-koetta, saa samat suorituspaikat ja rastit.
+
+NOWT:ta noudattelevalla epävirallisella kokeella rastin enimmäispisteet voivat olla muut, ja pisteet
+voidaan antaa puolen pisteen tarkkuudella, esimerkiksi Hankinomessa 0–30 puolikkain. Ne asetetaan
+suorituspaikkasivun kohdassa **{t:event.exerciseScoringTitle}**: *{t:event.exerciseMaxPoints}* ja
+*{t:event.exerciseHalfPoints}*. Pariton enimmäispistemäärä vaatii puolikkaat pisteet, koska kahteen
+osaan jaetun rastin osat ovat silloin puolen pisteen arvoisia. Pistekenttään puolikas kirjoitetaan
+pilkulla tai pisteellä, esimerkiksi 29,5. Kenttä pyöristää pisteet alaspäin kokeen pisteaskeleeseen:
+kokonaisin pistein pisteytettävässä kokeessa 29,5 kirjautuu 29:ksi. Kun kokeeseen on tallennettu tuloksia tai suorituspaikan vuoroja, pisteytystä ei voi
+enää muuttaa.
+
+!shot[EventStationsPage/event-stations-scoring] Hankinomen rastit 0–30 puolikkain
 
 Jokaiselle koepäivälle lisätään omat suorituspaikkansa painikkeella **{t:event.stationAdd}**, ja ne
 numeroidaan päivän sisällä yhdestä alkaen. Suorituspaikalle kirjataan *{t:event.stationParts}*,
 *{t:event.stationDogsAtOnce}* ja *{t:event.stationJudges}*, jotka valitaan kokeen tuomareista.
 Tehtävien määrä ja koiramäärä ovat paikan oletuksia sen rasteille. Kaksi tehtävää jakaa rastin kahteen
-10 pisteen osaan.
+yhtä suureen osaan, NOWT:ssa 10 pisteen osiin.
 *{t:event.stationDogsAtOnce}* kertoo, montako koiraa otetaan kerralla samaan vuoroon. Aiemmin
 kahteen osaan tallennettu paikka luetaan yhtenä rastina kahdessa osassa, joten sen tulokset
 säilyvät ennallaan. Tarpeeton suorituspaikka poistetaan painikkeella
 **{t:event.stationRemove}**, ja loput numeroituvat uudelleen.
+
+Suorituspaikat ja ryhmät seuraavat kokeen päiviä. Kun kokeen alkamispäivää siirretään, suorituspaikat
+ja niiden ryhmät siirtyvät yhtä monta päivää. Kun päivä jää kokeesta pois, sen suorituspaikat ja
+ryhmät poistuvat. Suorituspaikka, jolla on jo ajettu vuoroja, pysyy päivällään: kokeen päiviä ei voi
+muuttaa niin, että se siirtyisi tai poistuisi. Jos muutos poistaisi koirilta jo kirjattuja pisteitä,
+Koekalenteri kysyy ensin.
 
 **{t:event.rotation.title}.** Päivän suorituspaikkojen alla kerrotaan, missä järjestyksessä ja missä
 paikoissa kukin ryhmä tekee rastinsa. Ilman ryhmiä jokainen luokka tekee yhden rastin kullakin päivän
@@ -151,6 +168,7 @@ Paneelin painike **{t:eventManagement.enterResults}** aktivoituu, kun koe on alk
 sivun **{t:results.title}**. Otsikon alla näkyvät kokeen päivä, tyyppi, paikka ja nimi, kuten
 suorituspaikkojen ja starttinumeroiden sivuillakin. Monipäiväisessä kokeessa
 valitaan ensin päivä, ja luokat ovat omilla välilehdillään. Sivulla ovat vain osallistujiksi nostetut koirakot starttijärjestyksessä.
+Epävirallisen kokeen, joka noudattelee virallista koetta, tulokset syötetään kuten siinä kokeessa.
 
 **Rasteilla pisteytettävä koe (NOWT).** Jokaisella rastilla on oma sarakkeensa rastin numerolla,
 "Rasti 1", "Rasti 2" ja niin edelleen, riippumatta siitä, missä suorituspaikassa ryhmä rastin teki.
@@ -180,7 +198,7 @@ palkintosija 1–3, nolla tai viiva, NOU- ja NKM-kokeessa vain hyväksytty tai h
 
 **Keskeytys.** Kentästä *{t:results.interruption}* kirjataan, jos koirakon koe päättyi kesken.
 Taulukossa kenttä näkyy rivillä pelkkänä viivana, kunnes keskeytys valitaan.
-Työkokeessa (NOWT) vaihtoehdot ja niiden tulokset sääntöjen mukaan ovat:
+Working testissä (NOWT) vaihtoehdot ja niiden tulokset sääntöjen mukaan ovat:
 
 - *{t:results.retirement.handlerChoice}*: tulos on nolla. Jos tuomarin mielestä koiralla olisi vielä
   ollut mahdollisuus palkintosijoille, ruksataan *{t:results.couldStillHavePlaced}*, jolloin tulos on

@@ -5,7 +5,8 @@ import type { EventFlag, EventFlags, FieldRequirements, PartialEvent } from './t
 import { getCostValue } from '@/lib/cost'
 import { dayOf, TIME_ZONE } from '@/lib/day'
 import { isDevEnv } from '@/lib/env'
-import { hasRetrieveTypeChoice, OFFICIAL_EVENT_TYPES, uniqueClasses } from '@/lib/event'
+import { formatTypeOf, hasRetrieveTypeChoice, OFFICIAL_EVENT_TYPES, uniqueClasses } from '@/lib/event'
+import { enteredClassCodes, ownClassErrors } from '@/lib/eventClass'
 import { judgesMockTrialIndependently, MIN_INDEPENDENT_MOCK_TRIAL_JUDGES } from '@/lib/judge'
 import { keysOf } from '@/lib/typeGuards'
 import { unique } from '@/lib/utils'
@@ -17,6 +18,8 @@ import { requiresClassPlaces } from './places'
  */
 interface EventValidationContext {
   judges?: Judge[]
+  /** The classes the event's registrations are in, cancelled ones too, which the save keeps (KOE-674). */
+  enteredClasses?: readonly string[]
 }
 
 type EventValidationResult = WideValidationResult<PartialEvent, 'event'>
@@ -40,11 +43,18 @@ const STATE_INCLUSION: Record<EventState, EventState[]> = {
   tentative: ['tentative', 'draft'],
 }
 
+/** How the list of own classes to correct names one still without its code. */
+const NO_CODE = '?'
+
+/** The formats a confirmed trial must name its classes for. */
+const CLASSES_REQUIRED = new Set(['NOME-B', 'NOWT'])
+
 const REQUIRED_BY_STATE: Record<EventState, EventFlags> = {
   cancelled: {},
   completed: {},
   confirmed: {
-    classes: (event: PartialEvent) => event.eventType === 'NOME-B' || event.eventType === 'NOWT',
+    // The classes, the judges, the entry times and the places go by the trial's format (KOE-1718).
+    classes: (event: PartialEvent) => CLASSES_REQUIRED.has(formatTypeOf(event) ?? ''),
     // costMember: (event: PartialEvent) => !!event.costMember,
     contactInfo: true,
     cost: true,
@@ -77,8 +87,12 @@ const REQUIRED_BY_STATE: Record<EventState, EventFlags> = {
 
 const contactInfoShown = (contact?: Partial<PublicContactInfo>) => !!contact?.email || !!contact?.phone
 
+/** Whether the trial is an unofficial one that follows an official format (KOE-1718). */
+const followsOfficialFormat = (event: PartialEvent) => formatTypeOf(event) !== event.eventType
+
 const getMinJudgeCount = (event: PartialEvent) => {
-  if (event.eventType === 'NOWT' || event.eventType === 'NOME-A') {
+  const formatType = formatTypeOf(event)
+  if (formatType === 'NOWT' || formatType === 'NOME-A') {
     return 2
   }
   return 1
@@ -158,9 +172,12 @@ export const VALIDATORS: EventValidators = {
       return false
     }
     if (!event.classes?.length) {
-      return 'classes'
+      // An unofficial trial needs them for the format it follows, and the error names it (KOE-1742).
+      return followsOfficialFormat(event)
+        ? { key: 'classesFollowed', opts: { field: 'classes', format: formatTypeOf(event) } }
+        : 'classes'
     }
-    if (event.eventType === 'NOWT') {
+    if (formatTypeOf(event) === 'NOWT') {
       const list = uniqueClasses(event).filter(
         (eventClass) =>
           !event.classes.some((candidate) => candidate.class === eventClass && candidate.groups?.includes('kp'))
@@ -206,7 +223,9 @@ export const VALIDATORS: EventValidators = {
     return false
   },
   judges: (event, required, context) => {
-    if (!required) {
+    // An unofficial trial that follows an official format asks for no judges at all, neither a count
+    // nor one for each class (KOE-1723, the user's decision); the official format keeps its rule.
+    if (!required || followsOfficialFormat(event)) {
       return false
     }
 
@@ -220,16 +239,34 @@ export const VALIDATORS: EventValidators = {
       return mockTrialResult
     }
 
-    if (event.eventType === 'NOWT') {
+    if (formatTypeOf(event) === 'NOWT') {
       // KOE-317 classes are required, but judges don't have to be assigned to classes
       return false
     }
 
-    // Each class once, as ALO, AVO, VOI: event.classes has an entry per class and day, in picked order (KOE-1596).
+    // Each class once, in the event's order: event.classes has an entry per class and day, in picked order
+    // (KOE-1596), and an unofficial event lists its own classes in an order of its own (KOE-674).
     const list = uniqueClasses({
       classes: event.classes.filter((c) => (Array.isArray(c.judge) ? !c.judge.length : !c.judge?.id)),
+      ownClasses: event.ownClasses,
     })
     return list.length ? { key: 'classesJudge', opts: { field: 'judges', length: list.length, list } } : false
+  },
+
+  // The own classes by the rule the save holds them to (KOE-674), the classes with entries read from the
+  // class days: each class with something to correct is named once, in the secretary's order, and one
+  // still without its code by a placeholder, as it keeps the save from going through too.
+  ownClasses: (event, _required, context) => {
+    const errors = ownClassErrors(
+      {
+        classes: event.classes,
+        eventType: event.eventType ?? '',
+        ownClasses: (event.ownClasses ?? []).map(({ code, name }) => ({ code: code ?? '', name: { ...name } })),
+      },
+      [...enteredClassCodes(event.classes), ...(context?.enteredClasses ?? [])]
+    )
+    const list = unique(errors.map((error) => ('code' in error && error.code ? error.code : NO_CODE)))
+    return list.length ? { key: 'ownClasses', opts: { field: 'ownClasses', length: list.length, list } } : false
   },
 
   places: (event, required) => {
@@ -237,7 +274,9 @@ export const VALIDATORS: EventValidators = {
       return true
     }
     const list =
-      required && requiresClassPlaces(event) ? uniqueClasses({ classes: event.classes.filter((c) => !c.places) }) : []
+      required && requiresClassPlaces(event)
+        ? uniqueClasses({ classes: event.classes.filter((c) => !c.places), ownClasses: event.ownClasses })
+        : []
     return list.length ? { key: 'placesClass', opts: { field: 'places', length: list.length, list } } : false
   },
   // A stored null is as missing as an absent value, which the default validator would let through.
