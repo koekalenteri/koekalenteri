@@ -32,7 +32,7 @@ A format (NOU, NOME-A, NOWT, tolling, MEJÄ, VEPE, a club's own) is one definiti
 - how a dog's work is recorded and scored: a judge's result, equal exercises, a rubric of unequal
   parts, a sum over weeks,
 - how dogs are placed, and which results and marks exist,
-- whether there are posts, a live view, teams, a final.
+- whether there are posts, a live view, teams, a qualifier and a final.
 
 Entry, selection, start lists, results and statistics read the definition. Adding a format adds a
 definition and the parts no earlier format has, not a branch in every view.
@@ -67,8 +67,9 @@ the results are separate views, each answering that phase's questions.
 - Finding a suitable trial: by discipline, class, time and place, as a list or a calendar.
 - Entering: the dog's details and results come by themselves, and what is missing or not allowed is
   said on the form, before the entry is sent.
-- After entering: the place, the payment, the messages and the changes are on the entry's own page, and
-  a message goes out when something changes for the participant.
+- After entering: the place, the payment, the messages and the changes are on the entry's own page. A
+  participant is told when something changes for them; what the secretary's move causes, the secretary
+  sends (goal 2).
 - In the participant's language. Finnish and English cover the participant's whole path; Swedish is
   added the same way.
 
@@ -85,8 +86,8 @@ the results are separate views, each answering that phase's questions.
 These hold for every change and need no goal of their own to justify the work:
 
 - **One place per rule.** The browser and the backend apply the same rule from the same module.
-- **Personal data is kept only as long as it is needed**, and what is shown in public is a decision, not
-  a default.
+- **New personal data has a reason and an end.** A change that stores it says what it is for and how
+  long it is needed, and what is shown in public is a decision, not a default.
 - **Safe to release at any time.** Main can be released after every change; a finished feature is not
   held behind a permanent switch.
 - **Cheap to run and to maintain.** The application is run by volunteers for clubs: a new service, table
@@ -110,8 +111,9 @@ These hold for every change and need no goal of their own to justify the work:
 3. **The trial day view**, with receiving the dogs at the venue.
 4. **The first format from outside the retriever trials**, which shows whether the definition holds.
 
-Fixes, security and the participant's and payment improvements go on beside these; they wait for
-none of them. Only the next step is designed in detail. A later one stays a line here until its turn.
+These four are the large steps that others build on. All other work, for the secretary as well as the
+participant, goes on beside them in the order of whose work gets easier, and fixes and security wait
+for none of it. Only the next step is designed in detail. A later one stays a line here until its turn.
 
 ## Changing this page
 
