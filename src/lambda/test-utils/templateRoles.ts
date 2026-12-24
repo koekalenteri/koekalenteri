@@ -138,13 +138,46 @@ const functionPolicy = (policy: unknown, { evaluate, resources }: TemplateEvalua
 /** The event types SAM generates no role for. */
 const EVENTS_WITHOUT_ROLE = new Set(['Api', 'SNS'])
 
+/**
+ * The properties of a function, or of the Globals' functions, that are read here or bring neither a
+ * role nor a grant. Others do: `Tracing`, `DeadLetterQueue`, `DeploymentPreference`, `VpcConfig`, `Role`.
+ */
+const FUNCTION_PROPERTIES = new Set([
+  'CodeUri',
+  'Environment',
+  'Events',
+  'FunctionName',
+  'Handler',
+  'MemorySize',
+  'PermissionsBoundary',
+  'Policies',
+  'Runtime',
+  'Tags',
+  'Timeout',
+])
+
+/** The same for a ScheduleV2 event, whose `DeadLetterConfig` grants and `RoleArn` replaces the role. */
+const SCHEDULE_PROPERTIES = new Set([
+  'Description',
+  'FlexibleTimeWindow',
+  'Name',
+  'PermissionsBoundary',
+  'ScheduleExpression',
+  'State',
+])
+
+const refuseOtherProperties = (properties: Record<string, unknown>, known: ReadonlySet<string>, where: string) => {
+  const other = Object.keys(properties).find((name) => !known.has(name))
+  if (other) throw new Error(`${where}: ${other} is not a property this check knows`)
+}
+
 const functionRoles = (
   id: string,
   properties: Record<string, unknown>,
   boundary: unknown,
   evaluator: TemplateEvaluator
 ) => {
-  if ('Role' in properties) throw new Error(`${id}: a function with a role of its own`)
+  refuseOtherProperties(properties, FUNCTION_PROPERTIES, id)
   const roles = new Map<string, TemplateRole>()
   const statements = listField(properties, 'Policies').flatMap((policy) => functionPolicy(policy, evaluator, id))
   roles.set(`${id}Role`, {
@@ -155,9 +188,11 @@ const functionRoles = (
     const type = isRecord(event) ? stringField(event, 'Type') : undefined
     if (type && EVENTS_WITHOUT_ROLE.has(type)) continue
     if (!isRecord(event) || type !== 'ScheduleV2') throw new Error(`${id}: ${type} is not an event this check knows`)
+    const schedule = recordField(event, 'Properties')
+    refuseOtherProperties(schedule, SCHEDULE_PROPERTIES, `${id} ${name}`)
     // SAM hands this role no boundary of the function's or the Globals'.
     roles.set(`${id}${name}Role`, {
-      boundary: evaluator.evaluate(recordField(event, 'Properties').PermissionsBoundary),
+      boundary: evaluator.evaluate(schedule.PermissionsBoundary),
       statements: [
         {
           actions: ['lambda:InvokeFunction'],
@@ -188,14 +223,16 @@ const writtenRole = (
 export const templateRoles = (templateText: string, stage: string): Map<string, TemplateRole> => {
   const template = parseTemplate(templateText)
   const evaluator = templateEvaluator(template, `koekalenteri-${stage}`, { StageNameParam: stage })
-  const boundary = recordField(recordField(template, 'Globals'), 'Function').PermissionsBoundary
+  const globals = recordField(recordField(template, 'Globals'), 'Function')
+  refuseOtherProperties(globals, FUNCTION_PROPERTIES, 'Globals')
   const roles = new Map<string, TemplateRole>()
   for (const [id, resource] of Object.entries(evaluator.resources)) {
     if (!isRecord(resource)) throw new Error(`${id} is not a map`)
     const type = stringField(resource, 'Type') ?? ''
     const properties = recordField(resource, 'Properties')
     if (type === 'AWS::Serverless::Function') {
-      for (const [name, role] of functionRoles(id, properties, boundary, evaluator)) roles.set(name, role)
+      for (const [name, role] of functionRoles(id, properties, globals.PermissionsBoundary, evaluator))
+        roles.set(name, role)
     } else if (type === 'AWS::IAM::Role') {
       roles.set(id, writtenRole(id, properties, evaluator))
     } else if (
@@ -204,7 +241,35 @@ export const templateRoles = (templateText: string, stage: string): Map<string, 
     ) {
       throw new Error(`${id}: ${type} may bring a role this check does not see`)
     }
+    // It would grant to a role from outside the role's own block.
+    if (type === 'AWS::IAM::ManagedPolicy' && 'Roles' in properties) {
+      throw new Error(`${id}: a managed policy that names its roles`)
+    }
     if ('Connectors' in resource) throw new Error(`${id}: a connector grants what this check does not see`)
   }
   return roles
+}
+
+/**
+ * What a role written out in a plain CloudFormation template is granted there: its inline policies and
+ * every managed policy whose `Roles` name it.
+ */
+export const attachedStatements = (roleId: string, { evaluate, resources }: TemplateEvaluator): PolicyStatement[] => {
+  const role = recordField(recordField(resources, roleId), 'Properties')
+  if ('ManagedPolicyArns' in role) throw new Error(`${roleId}: a managed policy attached by its ARN`)
+  const roleName = evaluate({ Ref: roleId })
+  const inline = listField(role, 'Policies').flatMap((policy) =>
+    policyStatements(isRecord(policy) ? evaluate(policy.PolicyDocument) : undefined, roleId)
+  )
+  const managed = Object.entries(resources).flatMap(([id, resource]) => {
+    const type = isRecord(resource) ? stringField(resource, 'Type') : undefined
+    if (type === 'AWS::IAM::Policy' || type === 'AWS::IAM::RolePolicy') {
+      throw new Error(`${id}: ${type} is not a policy this check understands`)
+    }
+    if (!isRecord(resource) || type !== 'AWS::IAM::ManagedPolicy') return []
+    const properties = recordField(resource, 'Properties')
+    const roles = listField(properties, 'Roles').map(evaluate)
+    return roles.includes(roleName) ? policyStatements(evaluate(properties.PolicyDocument), id) : []
+  })
+  return [...inline, ...managed]
 }

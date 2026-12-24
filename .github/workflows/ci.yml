@@ -74,6 +74,7 @@ jobs:
               - 'src/lib/**'
               - 'src/types/**'
               - 'template/**'
+              - 'aws/**'
               - 'package-lock.json'
               - 'package.json'
               - 'tsconfig.json'

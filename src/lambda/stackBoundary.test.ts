@@ -1,28 +1,28 @@
 import type { PolicyStatement } from './test-utils/templateRoles'
-import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { buildTemplate } from './test-utils/builtTemplate'
 import { parseTemplate, recordField, templateEvaluator } from './test-utils/cloudFormation'
-import { policyStatements, templateRoles } from './test-utils/templateRoles'
+import { attachedStatements, policyStatements, templateRoles } from './test-utils/templateRoles'
 
 /**
  * The permissions boundary of the stacks' roles (KOE-1612): StackBoundary in
  * aws/github-deploy-role.yaml, which is deployed by hand, against the roles of the built template,
  * which CI deploys, and against what the deploy role itself may do.
  */
-execFileSync(process.execPath, ['scripts/build-template.mjs'], { stdio: 'ignore' })
-
-const stackTemplate = readFileSync('dist/template.yaml', 'utf8')
+const stackTemplate = buildTemplate()
 const deployTemplate = parseTemplate(readFileSync('aws/github-deploy-role.yaml', 'utf8'))
 
 const STAGES = ['dev', 'test', 'prod']
 const IAM = 'arn:aws:iam::123456789012'
 const BOUNDARY = `${IAM}:policy/koekalenteri-stack-boundary`
 
-/** The policy document of a managed policy in the deploy role's template, as deployed with the parameters. */
-const deployedPolicy = (id: string, parameters: Record<string, string> = {}) => {
-  const { evaluate, resources } = templateEvaluator(deployTemplate, 'koekalenteri-github-deploy', parameters)
-  return evaluate(recordField(recordField(resources, id), 'Properties').PolicyDocument)
-}
+/** The deploy role's template as deployed with the parameters. */
+const deployed = (parameters: Record<string, string> = {}) =>
+  templateEvaluator(deployTemplate, 'koekalenteri-github-deploy', parameters)
+
+const boundaryDocument = deployed().evaluate(
+  recordField(recordField(deployed().resources, 'StackBoundary'), 'Properties').PolicyDocument
+)
 
 /**
  * Whether an IAM pattern covers a value. The value may be a pattern itself: its wildcards are compared
@@ -38,7 +38,7 @@ const statementCovers = (statement: PolicyStatement, action: string, resource: s
   statement.actions.some((pattern) => coversAction(pattern, action)) &&
   statement.resources.some((pattern) => covers(pattern, resource))
 
-const boundary = policyStatements(deployedPolicy('StackBoundary'), 'StackBoundary')
+const boundary = policyStatements(boundaryDocument, 'StackBoundary')
 
 /** The action and resource pairs the statements grant outside the boundary. */
 const outsideBoundary = (statements: PolicyStatement[]) =>
@@ -69,17 +69,62 @@ describe.each(STAGES)('the roles of koekalenteri-%s', (stage) => {
   })
 })
 
-describe('StackBoundary', () => {
-  it('sees a grant outside it', () => {
-    const grant = (action: string, resource: string) =>
-      outsideBoundary([{ actions: [action], condition: {}, resources: [resource] }])
-    const table = 'arn:aws:dynamodb:eu-north-1:123456789012:table'
+/**
+ * What the templates no longer grant but a deployed version still uses, prod's included: it stays in
+ * the boundary until every stack runs a version without it (aws/README.md). Action names, as written.
+ */
+const STILL_DEPLOYED = new Set<string>()
 
-    expect(grant('dynamodb:GetItem', `${table}/event-table-v3-koekalenteri-dev`)).toEqual([])
-    expect(grant('dynamodb:DeleteTable', `${table}/event-table-v3-koekalenteri-dev`)).toHaveLength(1)
-    expect(grant('dynamodb:GetItem', `${table}/other-table`)).toHaveLength(1)
-    expect(grant('dynamodb:GetItem', '*')).toHaveLength(1)
-    expect(grant('dynamodb:*', `${table}/event-table-v3-koekalenteri-dev`)).toHaveLength(1)
+const TABLES = 'arn:aws:dynamodb:eu-north-1:123456789012:table'
+const FUNCTIONS = 'arn:aws:lambda:eu-north-1:123456789012:function'
+
+describe('StackBoundary', () => {
+  const outside = (action: string, resource: string) =>
+    outsideBoundary([{ actions: [action], condition: {}, resources: [resource] }])
+
+  it.each([
+    ['dynamodb:GetItem', `${TABLES}/event-table-v3-koekalenteri-dev`],
+    ['dynamodb:Query', `${TABLES}/user-table-v2-koekalenteri-prod/index/gsiEmail`],
+    ['ses:sendTemplatedEmail', '*'],
+  ])('covers %s on %s', (action, resource) => {
+    expect(outside(action, resource)).toEqual([])
+  })
+
+  it.each([
+    ['dynamodb:DeleteTable', `${TABLES}/event-table-v3-koekalenteri-dev`],
+    ['dynamodb:*', `${TABLES}/event-table-v3-koekalenteri-dev`],
+    ['xdynamodb:GetItem', `${TABLES}/event-table-v3-koekalenteri-dev`],
+    ['dynamodb:GetItemX', `${TABLES}/event-table-v3-koekalenteri-dev`],
+    ['dynamodb:GetItem', `${TABLES}/event-table-v3-koekalenteri-device`],
+    ['dynamodb:GetItem', `x${TABLES}/event-table-v3-koekalenteri-dev`],
+    ['dynamodb:GetItem', `${TABLES}/other-table`],
+    ['dynamodb:GetItem', '*'],
+    ['s3:GetObject', 'arn:aws:s3:::koekalenteri-dev/template'],
+    ['s3:GetObject', 'arn:aws:s3:::other-bucket/file'],
+    ['lambda:InvokeFunction', `${FUNCTIONS}:other`],
+    ['execute-api:ManageConnections', 'arn:aws:execute-api:eu-north-1:123456789012:a1b2c3d4e5/dev/GET/event'],
+    ['rum:PutRumEvents', 'arn:aws:rum:eu-north-1:123456789012:appmonitor/Other'],
+  ])('does not cover %s on %s', (action, resource) => {
+    expect(outside(action, resource)).toEqual([`${action} on ${resource}`])
+  })
+
+  // The other direction of the comparison above: a boundary wider than the templates limits nothing.
+  // What is on every resource must be granted on every resource.
+  it('has no action or resource the templates do not need', () => {
+    const grants = STAGES.flatMap((stage) =>
+      [...templateRoles(stackTemplate, stage).values()].flatMap((role) => role.statements)
+    ).flatMap(({ actions, resources }) => actions.flatMap((action) => resources.map((on) => ({ action, on }))))
+    const isNeeded = (action: string, pattern: string) =>
+      grants.some(
+        (grant) =>
+          coversAction(action, grant.action) && (pattern === '*' ? grant.on === '*' : covers(pattern, grant.on))
+      )
+    const unneeded = boundary.flatMap(({ actions, resources }) => [
+      ...actions.filter((action) => !STILL_DEPLOYED.has(action) && !resources.some((on) => isNeeded(action, on))),
+      ...resources.filter((on) => !actions.some((action) => isNeeded(action, on))),
+    ])
+
+    expect(unneeded).toEqual([])
   })
 
   it('lets no role hand out rights or take another role', () => {
@@ -91,16 +136,14 @@ describe('StackBoundary', () => {
 
   // https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html
   it('fits in a managed policy', () => {
-    expect(JSON.stringify(deployedPolicy('StackBoundary')).length).toBeLessThanOrEqual(6144)
+    expect(JSON.stringify(boundaryDocument).length).toBeLessThanOrEqual(6144)
   })
 })
 
 /** What the deploy role is allowed in IAM on a resource, given the boundary the call sets or the role has. */
 const allowedIamActions = (requireBoundary: string | undefined, resource: string, onRole?: string) => {
   const parameters: Record<string, string> = requireBoundary === undefined ? {} : { RequireBoundary: requireBoundary }
-  const statements = ['DeployStackPolicy', 'DeployIamPolicy'].flatMap((id) =>
-    policyStatements(deployedPolicy(id, parameters), id)
-  )
+  const statements = attachedStatements('DeployRole', deployed(parameters))
   const holds = ({ condition }: PolicyStatement) =>
     Object.keys(condition).length === 0 ||
     (onRole !== undefined &&

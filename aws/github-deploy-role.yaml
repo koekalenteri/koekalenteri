@@ -7,8 +7,10 @@
 #
 # A parameter left out keeps the value the stack has. The stack in the account owns the GitHub OIDC
 # provider, so ProviderExists stays false: with true, CloudFormation deletes the provider and no job
-# can assume the role. RequireBoundary is turned on once, after dev, test and prod have all been
-# deployed with the boundary on their roles; the steps are in aws/README.md.
+# can assume the role. RequireBoundary is turned on when dev, test and prod have all been deployed
+# with the boundary on their roles, and off only to deploy a version from before it; the steps, and the
+# way back, are in aws/README.md. Deploy this file from a checkout that contains origin/main: an older
+# template drops the parameters it does not have.
 #
 # The policies keep the deploy to the koekalenteri-dev, -test and -prod stacks and their resources.
 # While RequireBoundary is false they are a guard against mistakes, not a security boundary: the

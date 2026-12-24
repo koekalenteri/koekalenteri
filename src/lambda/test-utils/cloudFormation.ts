@@ -4,7 +4,8 @@
  * the stack would see it, with the parameters given. An intrinsic or a reference it does not know is
  * an error, so nothing is compared half resolved.
  */
-import { Pair, parse, YAMLMap, YAMLSeq } from 'yaml'
+import type { YAMLMap, YAMLSeq } from 'yaml'
+import { parseDocument } from 'yaml'
 
 type YamlRecord = Record<string, unknown>
 
@@ -55,20 +56,18 @@ const intrinsicTags = [
   {
     collection: 'seq' as const,
     identify: (): boolean => false,
-    resolve: (value: YAMLMap.Parsed | YAMLSeq.Parsed) => {
-      const list = new YAMLSeq()
-      list.items = [...value.items]
-      const map = new YAMLMap()
-      map.items = [new Pair(name, list)]
-      return map
-    },
+    resolve: (value: YAMLMap.Parsed | YAMLSeq.Parsed) => ({ [name]: value.toJSON() }),
     tag: `!${name}`,
   },
   { identify: (): boolean => false, resolve: (value: string) => ({ [name]: value }), tag: `!${name}` },
 ])
 
 export const parseTemplate = (text: string): YamlRecord => {
-  const parsed: unknown = parse(text, { customTags: intrinsicTags })
+  const document = parseDocument(text, { customTags: intrinsicTags })
+  // A tag not listed above is only a warning to the parser, which drops it and keeps the argument.
+  const [problem] = [...document.errors, ...document.warnings]
+  if (problem) throw problem
+  const parsed: unknown = document.toJS()
   if (!isRecord(parsed)) throw new Error('template is not a map')
   return parsed
 }
@@ -80,6 +79,7 @@ const ARN_OF_TYPE: Record<string, { name: string; arn: (name: string) => string 
     name: 'TableName',
   },
   'AWS::IAM::ManagedPolicy': { arn: (name) => `arn:aws:iam::${ACCOUNT}:policy/${name}`, name: 'ManagedPolicyName' },
+  'AWS::IAM::Role': { arn: (name) => `arn:aws:iam::${ACCOUNT}:role/${name}`, name: 'RoleName' },
   'AWS::S3::Bucket': { arn: (name) => `arn:aws:s3:::${name}`, name: 'BucketName' },
   'AWS::Serverless::Function': {
     arn: (name) => `arn:aws:lambda:${REGION}:${ACCOUNT}:function:${name}`,

@@ -75,7 +75,10 @@ async function concatYAML() {
   output = output.replace(marker, generated + marker)
 
   await fs.mkdir(path.dirname(outputFile), { recursive: true })
-  await fs.writeFile(outputFile, output)
+  // Renamed into place: two test files build at the same time, and neither may read half a file.
+  const temporaryFile = `${outputFile}.${process.pid}`
+  await fs.writeFile(temporaryFile, output)
+  await fs.rename(temporaryFile, outputFile)
   console.log(`✅ Concatenated ${files.length} files into ${outputFile}`)
 }
 

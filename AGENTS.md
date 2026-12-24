@@ -457,8 +457,12 @@ and say which part of the aim the change serves when it adds something new.
 - Every IAM role of the stack carries the permissions boundary `koekalenteri-stack-boundary`
   (`StackBoundary` in `aws/github-deploy-role.yaml`, KOE-1612). A function's role gets it from the
   Globals; a `ScheduleV2` event and an `AWS::IAM::Role` name it in `PermissionsBoundary` themselves.
-  `src/lambda/stackBoundary.test.ts` fails on a role without it and on a grant outside it. A grant
-  added to the boundary is deployed by hand before the merge (`aws/README.md`), so say so in the PR.
+  `src/lambda/stackBoundary.test.ts` fails on a role without it, on a grant outside it, and on a
+  part of the boundary no grant needs. A grant added to the boundary is deployed by hand before the
+  merge (`aws/README.md`), so say so in the PR; one the templates drop stays in the boundary, named in
+  the test's `STILL_DEPLOYED`, until prod runs without it. The test reads the roles with
+  `src/lambda/test-utils/templateRoles.ts`, which refuses a function property, event or policy it does
+  not know: teach it what SAM generates for it.
 - The same walk names the environment variables the code reads (`process.env.X`), and the same test
   fails on a variable a function reads that neither the Globals nor its own `Environment` block set,
   naming the read and its call chain (`PaymentVerifyFunction reads REGISTRATION_EDIT_TOKEN_SECRET
