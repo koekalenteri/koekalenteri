@@ -5,7 +5,7 @@ order: 50
 covers:
   - src/pages/admin/UsersPage.tsx
   - src/pages/admin/usersPage/**
-sourceHash: db4e76
+sourceHash: 4eacb3
 ---
 
 No accounts are created in the calendar: access is granted to an email address, and its holder
@@ -24,8 +24,8 @@ administrator gives the role, as described below.
 | *{t:user.roles.admin}* | the same as a secretary, and the club's users' roles besides |
 | *{t:user.admin}* | SNJ's calendar contact: every club's rights, and the maintenance of clubs, event types and message templates |
 
-A club's administrator cannot edit their own roles, and the application administrator's right is
-granted only by another application administrator.
+Nobody can edit their own roles, not even the application administrator. The application
+administrator's right is granted only by another application administrator.
 
 ## The user list
 

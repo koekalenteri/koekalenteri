@@ -148,6 +148,13 @@ describe('setRoleSchema', () => {
       { field: 'role', message: 'must be one of: admin, secretary, none' },
     ])
   })
+
+  it.each([
+    ['orgId', { orgId: 5, role: 'admin', userId: 'user1' }],
+    ['userId', { orgId: 'org1', role: 'admin', userId: {} }],
+  ])('rejects the %s of %j', (field, body) => {
+    expect(errorsOf(setRoleSchema, body)).toEqual([{ field, message: 'must be a string' }])
+  })
 })
 
 describe('putUserSchema', () => {
@@ -159,6 +166,10 @@ describe('putUserSchema', () => {
       )
     }
   )
+
+  it('rejects an email that is not a string', () => {
+    expect(errorsOf(putUserSchema, { email: 1 })).toEqual([{ field: 'email', message: 'must be a string' }])
+  })
 
   it('names the organization whose role it rejects', () => {
     expect(errorsOf(putUserSchema, { email: 'user@example.com', roles: { org1: 'admin', org2: 'superuser' } })).toEqual(
