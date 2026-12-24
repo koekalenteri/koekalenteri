@@ -6,8 +6,8 @@
  * that is not one of those listed here.
  *
  * Every statement of an inline or managed policy is also kept as written, its actions and resources,
- * for the checks on the other services (KOE-1617). A statement that is not Allow, or that names
- * what it leaves out (`NotAction`, `NotResource`), is an error.
+ * for the checks on the other services (KOE-1617). A statement that is not Allow, that names what
+ * it leaves out (`NotAction`, `NotResource`) or that allows an action on every service (`*`) is an error.
  */
 import type { Action } from './dynamoActions'
 import { parse } from 'yaml'
@@ -123,6 +123,7 @@ const grantStatements = (grants: FunctionGrants, statements: unknown[], tables: 
     if ('NotAction' in statement || 'NotResource' in statement) throw new Error(`${where}: NotAction or NotResource`)
     const actions = listField(statement, 'Action')
     if (!isStringArray(actions)) throw new Error(`${where}: actions are not strings`)
+    if (actions.some((action) => action.startsWith('*'))) throw new Error(`${where}: an action on every service`)
     if (stringField(statement, 'Effect') !== 'Allow') throw new Error(`${where}: a statement that is not Allow`)
     const resources = listField(statement, 'Resource')
     grants.statements.push({ actions, resources: resources.map((resource) => resourceText(resource, where)) })

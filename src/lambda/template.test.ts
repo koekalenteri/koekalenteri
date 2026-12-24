@@ -403,11 +403,8 @@ describe('environment', () => {
 describe('service policies', () => {
   const { functions } = templateTables(template)
 
-  /**
-   * The services whose actions are compared with the SDK commands the walk finds; the others' are not
-   * yet. An action on every service (`*`) covers these two, and no code sends it.
-   */
-  const COMPARED_SERVICES = new Set(['*', 'ses', 'ssm'])
+  /** The services whose actions are compared with the SDK commands the walk finds; the others' are not yet. */
+  const COMPARED_SERVICES = new Set(['ses', 'ssm'])
 
   // CreateTemplate and UpdateTemplate take no resource type in the Service Authorization Reference,
   // so `*` is the only resource they can have.

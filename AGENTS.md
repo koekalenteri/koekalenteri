@@ -471,7 +471,8 @@ and say which part of the aim the change serves when it adds something new.
   SeedEmailTemplates' `ses:CreateTemplate` and `ses:UpdateTemplate`, which take no resource type. It
   refuses a SAM policy template it does not know (`SSMParameterReadPolicy`, `SESCrudPolicy`): write
   the statement out, or add one that grants no table, SES or SSM to `OTHER_POLICY_TEMPLATES` in
-  `templateGrants.ts`. A function that reaches a secrets reader carries its policy from
+  `templateGrants.ts`. It also refuses a statement with `Action: '*'`, `NotAction` or `NotResource`.
+  A function that reaches a secrets reader carries its policy from
   `template/policies/parameter-policies.yaml` (`KLAPIParametersPolicy`,
   `KLIntegraatioParametersPolicy`, `PaytrailParametersPolicy`); a new parameter goes into the
   reader's policy. A function that sends email carries `- !Ref SendEmailPolicy`

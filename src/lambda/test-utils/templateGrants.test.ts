@@ -178,6 +178,21 @@ describe('templateTables', () => {
       /NotAction or NotResource/,
     ],
     [
+      'every action',
+      '        - Statement:\n            - Effect: Allow\n              Action: "*"\n              Resource: !GetAtt UserTable.Arn',
+      /an action on every service/,
+    ],
+    [
+      'every action in a list',
+      '        - Statement:\n            - Effect: Allow\n              Action: [dynamodb:GetItem, "*"]\n              Resource: !GetAtt UserTable.Arn',
+      /an action on every service/,
+    ],
+    [
+      'every action of every service',
+      '        - Statement:\n            - Effect: Allow\n              Action: "*:*"\n              Resource: !GetAtt UserTable.Arn',
+      /an action on every service/,
+    ],
+    [
       'a resource it cannot read as written',
       '        - Statement:\n            - Effect: Allow\n              Action: ses:SendTemplatedEmail\n              Resource: !Join [":", [a, b]]',
       /is not one this check reads/,
