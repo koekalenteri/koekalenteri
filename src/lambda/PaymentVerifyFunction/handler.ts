@@ -2,7 +2,7 @@ import type { VerifyPaymentResponse } from '../../types'
 import type { PaytrailCallbackParams } from '../types/paytrail'
 import { paymentAudit } from '../../lib/audit'
 import { formatMoney } from '../../lib/money'
-import { getProviderName, transactionActor } from '../../lib/payment'
+import { getProviderName, isPaymentReturnFresh, transactionActor } from '../../lib/payment'
 import { parseJSONWithFallback } from '../lib/json'
 import { lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
@@ -22,8 +22,9 @@ import { getRegistration, getRegistrationEditToken } from '../lib/registration'
 const paymentVerifyLambda = lambda('paymentVerify', async (event) => {
   const params: Partial<PaytrailCallbackParams> = parseJSONWithFallback(event.body)
   const { eventId, registrationId, transactionId, status: paymentStatus } = parseParams(params)
-  // Known only once the return is verified and its registration read. The return address does not carry
-  // it, so a step that fails after that still answers with it (KOE-1625).
+  // Known only once the return is verified and its registration read, and only while the return is
+  // fresh. The return address does not carry it, so a step that fails after that still answers with it
+  // (KOE-1625).
   let editToken: string | undefined
 
   try {
@@ -38,7 +39,8 @@ const paymentVerifyLambda = lambda('paymentVerify', async (event) => {
 
     const status = paymentStatus === 'fail' ? 'error' : 'ok'
     const registration = await getRegistration(eventId, registrationId)
-    editToken = getRegistrationEditToken(registration)
+    // Decided from the row as read, before this return settles it.
+    if (isPaymentReturnFresh(transaction, paymentStatus)) editToken = getRegistrationEditToken(registration)
 
     if (status === 'error') {
       // Settled through the same step the provider's cancel callback uses: whichever of the two

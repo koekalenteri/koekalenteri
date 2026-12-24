@@ -170,8 +170,40 @@ describe('paymentResultLoader', () => {
 
       const response = await returnTo(NEW_ADDRESS)
 
-      expect(response.headers.get('Location')).toBe('/p/event-1/registration-1')
+      expect(response.headers.get('Location')).toBe('/r/event-1/registration-1?payment=refused')
+      // The page says it, so no snackbar says it too.
+      expect(enqueueSnackbar).not.toHaveBeenCalled()
     })
+
+    // The entry's page says what the payment came to when the entry does not open without a token.
+    it.each([
+      { paymentStatus: 'fail', status: 'error', to: '/r/event-1/registration-1?payment=failed' },
+      { paymentStatus: 'pending', status: 'ok', to: '/r/event-1/registration-1?payment=pending' },
+      { paymentStatus: 'delayed', status: 'ok', to: '/r/event-1/registration-1?payment=pending' },
+    ] as const)(
+      'goes to the entry when none is known and a $paymentStatus payment is answered $status',
+      async ({ paymentStatus, status, to }) => {
+        vi.mocked(verifyPayment).mockResolvedValue({ ...answer, paymentStatus, status })
+
+        const response = await returnTo(
+          `https://example.test/p/success?checkout-status=${paymentStatus}&signature=signature`
+        )
+
+        expect(response.headers.get('Location')).toBe(to)
+        expect(enqueueSnackbar).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each(['ok', 'error'] as const)(
+      'goes to the entry as verifying when none is known and an ok payment is answered %s',
+      async (status) => {
+        vi.mocked(verifyPayment).mockResolvedValue({ ...answer, paymentStatus: 'ok', status })
+
+        const response = await returnTo('https://example.test/p/success?checkout-status=ok&signature=signature')
+
+        expect(response.headers.get('Location')).toBe('/r/event-1/registration-1?payment=verifying')
+      }
+    )
 
     // The payer lands on the entry's page, not the payment page, when the provider reported a payment.
     it('is the stored one after a successful return that could not be verified', async () => {

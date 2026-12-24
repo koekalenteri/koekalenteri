@@ -65,6 +65,11 @@ const { CallbackRefusedError, verifyParams: realVerifyParams } =
 const { paytrail } = await import('../lib/paytrail')
 
 describe('paymentVerifyLambda', () => {
+  const now = new Date('2026-12-24T12:00:00.000Z')
+  const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
+  const MINUTE = 60 * 1000
+  const HOUR = 60 * MINUTE
+
   const event = constructPartialAPIGwEvent({
     body: JSON.stringify({
       'checkout-amount': '5000',
@@ -77,6 +82,7 @@ describe('paymentVerifyLambda', () => {
   })
 
   beforeEach(() => {
+    vi.useFakeTimers({ now, toFake: ['Date'] })
     vi.clearAllMocks()
 
     // Default mock implementations
@@ -93,6 +99,7 @@ describe('paymentVerifyLambda', () => {
 
     mockReadTransaction.mockResolvedValue({
       amount: 5000,
+      createdAt: ago(5 * MINUTE),
       reference: 'event123:reg456',
       status: 'pending',
       transactionId: 'tx123',
@@ -108,6 +115,10 @@ describe('paymentVerifyLambda', () => {
     mockGetRegistrationEditToken.mockReturnValue('edit-token')
 
     mockSettleFailedTransaction.mockResolvedValue({ changed: false, moved: false })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('answers an error and settles nothing for a refund transaction (KOE-1608)', async () => {
@@ -224,6 +235,7 @@ describe('paymentVerifyLambda', () => {
     expect(mockSettleFailedTransaction).toHaveBeenCalledWith(
       {
         amount: 5000,
+        createdAt: ago(5 * MINUTE),
         reference: 'event123:reg456',
         status: 'pending',
         transactionId: 'tx123',
@@ -366,6 +378,121 @@ describe('paymentVerifyLambda', () => {
         { eventId: 'event123', paymentStatus: 'fail', registrationId: 'reg456', status: 'refused' },
         event
       )
+    })
+  })
+
+  // The time is the stored row's: when its payment last moved, else when it was created.
+  describe('how long a return is answered with the edit token (KOE-1625)', () => {
+    const returnWith = async (status: string, row: Record<string, unknown>) => {
+      mockParseParams.mockReturnValueOnce({
+        eventId: 'event123',
+        provider: 'paytrail',
+        registrationId: 'reg456',
+        status,
+        transactionId: 'tx123',
+      })
+      mockReadTransaction.mockResolvedValueOnce({
+        amount: 5000,
+        createdAt: ago(3 * HOUR),
+        reference: 'event123:reg456',
+        transactionId: 'tx123',
+        type: 'payment',
+        ...row,
+      })
+      await paymentVerifyLambda(event)
+    }
+    const answer = (paymentStatus: string, status: string) => ({
+      eventId: 'event123',
+      paymentStatus,
+      registrationId: 'reg456',
+      status,
+    })
+
+    it.each([
+      {
+        name: 'an ok payment settled just under an hour ago',
+        returned: 'ok',
+        row: { status: 'ok', statusAt: ago(HOUR - 1) },
+      },
+      { name: 'an ok payment the callback has not reached', returned: 'ok', row: { status: 'new' } },
+      {
+        name: 'an ok payment whose attempt was given up on hours ago, before the callback',
+        returned: 'ok',
+        row: { status: 'fail', statusAt: ago(2 * HOUR) },
+      },
+      {
+        name: 'a delayed payment settled days after it was created',
+        returned: 'ok',
+        row: { createdAt: ago(72 * HOUR), status: 'ok', statusAt: ago(MINUTE) },
+      },
+      { name: 'a pending payment the callback has not reached', returned: 'pending', row: { status: 'new' } },
+      {
+        name: 'a pending payment recorded a minute ago',
+        returned: 'pending',
+        row: { status: 'pending', statusAt: ago(MINUTE) },
+      },
+      { name: 'a failed payment this return settles', returned: 'fail', row: { status: 'new' } },
+      {
+        name: 'a payment pending for hours that this return settles as failed',
+        returned: 'fail',
+        row: { status: 'pending', statusAt: ago(2 * HOUR) },
+      },
+      {
+        name: 'a payment failed just under an hour ago',
+        returned: 'fail',
+        row: { status: 'fail', statusAt: ago(HOUR - 1) },
+      },
+    ])('has it for $name', async ({ returned, row }) => {
+      await returnWith(returned, row)
+
+      expect(mockResponse).toHaveBeenCalledWith(
+        200,
+        { ...answer(returned, returned === 'fail' ? 'error' : 'ok'), editToken: 'edit-token' },
+        event
+      )
+    })
+
+    it.each([
+      { name: 'an ok payment settled exactly an hour ago', returned: 'ok', row: { status: 'ok', statusAt: ago(HOUR) } },
+      {
+        name: 'an ok payment settled over an hour ago',
+        returned: 'ok',
+        row: { status: 'ok', statusAt: ago(2 * HOUR) },
+      },
+      { name: 'an ok payment without a status time', returned: 'ok', row: { status: 'ok' } },
+      { name: 'an unreadable status time', returned: 'ok', row: { status: 'ok', statusAt: 'not a date' } },
+      { name: 'a missing creation time', returned: 'ok', row: { createdAt: undefined, status: 'new' } },
+      {
+        name: 'an ok payment the callback has not reached in a day',
+        returned: 'ok',
+        row: { createdAt: ago(24 * HOUR), status: 'new' },
+      },
+      {
+        name: 'a day-old payment this return settles as failed',
+        returned: 'fail',
+        row: { createdAt: ago(24 * HOUR), status: 'pending', statusAt: ago(MINUTE) },
+      },
+      { name: 'a payment pending for an hour', returned: 'pending', row: { status: 'pending', statusAt: ago(HOUR) } },
+      { name: 'a payment delayed for days', returned: 'delayed', row: { status: 'delayed', statusAt: ago(48 * HOUR) } },
+      { name: 'a payment failed exactly an hour ago', returned: 'fail', row: { status: 'fail', statusAt: ago(HOUR) } },
+      { name: 'a payment failed over an hour ago', returned: 'fail', row: { status: 'fail', statusAt: ago(2 * HOUR) } },
+    ])('leaves it out for $name, and answers the status as before', async ({ returned, row }) => {
+      await returnWith(returned, row)
+
+      // toHaveBeenCalledWith takes a key that is undefined for a missing one, as JSON does.
+      expect(mockResponse).toHaveBeenCalledWith(200, answer(returned, returned === 'fail' ? 'error' : 'ok'), event)
+      expect(mockSettleFailedTransaction).toHaveBeenCalledTimes(returned === 'fail' ? 1 : 0)
+    })
+
+    it('leaves it out of the error answer after an hour', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockSettleFailedTransaction.mockRejectedValueOnce(new Error('write failed'))
+
+      await returnWith('fail', { status: 'fail', statusAt: ago(HOUR) })
+
+      expect(loggedLines(consoleSpy)).toContainEqual(expect.objectContaining({ message: 'failed to verify payment' }))
+      consoleSpy.mockRestore()
+      expect(mockResponse).toHaveBeenCalledWith(200, answer('fail', 'error'), event)
     })
   })
 

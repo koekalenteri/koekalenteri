@@ -22,8 +22,10 @@ import {
   hasEarlyBirdPrice,
   hasPaymentLockingRegistrations,
   isPaymentInProgress,
+  isPaymentReturnFresh,
   isPaytrailRefusal,
   isStalePendingPayment,
+  PAYMENT_RETURN_FRESH_MS,
   PROVIDER_NAMES,
   paymentTermsDiffer,
   paytrailErrorMessage,
@@ -31,6 +33,7 @@ import {
   paytrailRefusalBody,
   STALE_PENDING_PAYMENT_AGE_MS,
   transactionActor,
+  UNRECORDED_PAYMENT_RETURN_FRESH_MS,
 } from './payment'
 import { patchMerge } from './utils'
 
@@ -165,6 +168,67 @@ describe('payment', () => {
       ['a status older than its creation', ago(60 * 1000), ago(10 * 60 * 1000), true],
     ])('with %s: %s', (_name, createdAt, statusAt, expected) => {
       expect(isStalePendingPayment(createdAt, statusAt)).toBe(expected)
+    })
+  })
+
+  // How long a payment return is answered with the edit token (KOE-1625).
+  describe('isPaymentReturnFresh', () => {
+    const now = new Date('2026-12-24T12:00:00.000Z')
+    const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
+    const created = ago(3 * PAYMENT_RETURN_FRESH_MS)
+    const justInside = ago(PAYMENT_RETURN_FRESH_MS - 1)
+    const atLimit = ago(PAYMENT_RETURN_FRESH_MS)
+    const behindInside = ago(UNRECORDED_PAYMENT_RETURN_FRESH_MS - 1)
+    const behindAtLimit = ago(UNRECORDED_PAYMENT_RETURN_FRESH_MS)
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(now)
+    })
+    afterEach(() => vi.useRealTimers())
+
+    // The row says what the return says, or more: an hour from its last move.
+    it.each([
+      ['ok', 'ok'],
+      ['fail', 'fail'],
+      ['pending', 'pending'],
+      ['pending', 'delayed'],
+      ['pending', 'ok'],
+      ['delayed', 'delayed'],
+      ['fail', 'ok'],
+    ] as const)('lasts an hour for a return of %s on a row that is %s', (returned, status) => {
+      expect(isPaymentReturnFresh({ createdAt: created, status, statusAt: justInside }, returned)).toBe(true)
+      expect(isPaymentReturnFresh({ createdAt: created, status, statusAt: atLimit }, returned)).toBe(false)
+    })
+
+    // The row has yet to record what the return says: a day from its creation, whenever it last moved.
+    it.each([
+      ['ok', 'new'],
+      ['ok', 'pending'],
+      ['ok', 'delayed'],
+      ['ok', 'fail'],
+      ['fail', 'new'],
+      ['fail', 'pending'],
+      ['fail', 'delayed'],
+      ['pending', 'new'],
+      ['delayed', 'new'],
+    ] as const)('lasts a day for a return of %s on a row that is still %s', (returned, status) => {
+      expect(isPaymentReturnFresh({ createdAt: behindInside, status, statusAt: atLimit }, returned)).toBe(true)
+      expect(isPaymentReturnFresh({ createdAt: behindAtLimit, status, statusAt: now.toISOString() }, returned)).toBe(
+        false
+      )
+    })
+
+    it('counts from the creation when the row has no status time', () => {
+      expect(isPaymentReturnFresh({ createdAt: justInside, status: 'ok' }, 'ok')).toBe(true)
+      expect(isPaymentReturnFresh({ createdAt: atLimit, status: 'ok' }, 'ok')).toBe(false)
+    })
+
+    it.each([
+      ['an unreadable status time', { createdAt: ago(0), status: 'ok', statusAt: 'not a date' }],
+      ['an unreadable creation time', { createdAt: 'not a date', status: 'new' }],
+      ['an empty creation time', { createdAt: '', status: 'new' }],
+    ] as const)('is over with %s', (_name, transaction) => {
+      expect(isPaymentReturnFresh(transaction, 'ok')).toBe(false)
     })
   })
 

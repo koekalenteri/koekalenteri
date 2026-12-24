@@ -1,4 +1,6 @@
 import type { LoaderFunctionArgs } from 'react-router'
+import type { VerifyPaymentResponse } from '../types'
+import type { PaymentReturn } from './registrationListPage/paymentReturn'
 import { t } from 'i18next'
 import { enqueueSnackbar } from 'notistack'
 import { redirect } from 'react-router'
@@ -6,6 +8,13 @@ import { verifyPayment } from '../api/payment'
 import { reportError } from '../lib/client/error'
 import { readPaymentEditToken } from '../lib/client/storage'
 import { Path } from '../routeConfig'
+
+/** What a return without an edit token came to, for the entry's page to say. */
+const getPaymentReturn = (response: VerifyPaymentResponse, checkoutStatus: string | undefined): PaymentReturn => {
+  if (response.status === 'refused') return 'refused'
+  if (checkoutStatus === 'ok') return 'verifying'
+  return response.paymentStatus === 'fail' ? 'failed' : 'pending'
+}
 
 export const paymentResultLoader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url)
@@ -28,11 +37,13 @@ export const paymentResultLoader = async ({ request }: LoaderFunctionArgs) => {
     if (response?.eventId && response.registrationId) {
       const { eventId, registrationId } = response
       const editToken = response.editToken ?? readPaymentEditToken(eventId, registrationId) ?? returnEditToken
-      const registration = {
-        eventId,
-        id: registrationId,
-        ...(editToken ? { editToken } : {}),
+      // A late return in a tab that did not start the payment: the entry's page says what the payment
+      // came to and where the entry opens from (KOE-1625).
+      if (!editToken) {
+        const paymentReturn = getPaymentReturn(response, params['checkout-status'])
+        return redirect(`${Path.registration({ eventId, id: registrationId })}?payment=${paymentReturn}`)
       }
+      const registration = { editToken, eventId, id: registrationId }
       // The signature did not verify, so `checkout-status` is unverified too: nothing confirms a
       // payment, and nothing will, so waiting for one would leave the payer stuck (KOE-1484).
       if (response.status === 'refused') {

@@ -1098,6 +1098,15 @@
       "text": "Osallistumispaikka koiralle {{registration.dog.regNo}} {{registration.dog.name}} tapahtumaan {{event.startDate, date}} {{event.eventType}} {{event.location}} odottaa maksua.",
       "title": "Osallistumismaksun maksaminen ja paikan vahvistaminen"
     },
+    "paymentReturn": {
+      "failed": "Tämä maksu ei onnistunut.",
+      "noEmail": "Jos viestiä ei ole tullut, ota yhteyttä koesihteeriin.",
+      "noEmailFailed": "Jos viestiä ei ole tullut, ilmoittaudu uudelleen kokeen sivulta tai ota yhteyttä koesihteeriin.",
+      "openFromEmail": "Jos olet saanut ilmoittautumisesta vahvistusviestin, avaa ilmoittautuminen viestin linkistä. Siellä näet maksun tilan ja voit maksaa, jos maksu puuttuu. Linkki toimii viikon ajan kokeen jälkeen.",
+      "pending": "Maksupalvelu ilmoitti, että maksun käsittely on kesken.",
+      "refused": "Maksua ei voitu vahvistaa.",
+      "verifying": "Maksupalvelu ilmoitti maksun onnistuneen."
+    },
     "paymentToBePaid": "Maksettava: {{amount}}",
     "paymentToBePaidAfterConfirmation": "Maksettava {{amount}}, kun paikka tapahtumassa on vahvistettu",
     "priority": {
