@@ -27,12 +27,56 @@ aws dynamodb batch-write-item --request-items file://kokeet0.json
 OIDC federation by the jobs that run under the `dev`, `test` or `prod` deployment environment
 (KOE-1349). Its `RoleArn` output is the repository secret `AWS_DEPLOY_ROLE_ARN`. Its permissions are
 written out in the template (KOE-1572) and keep the deploy to the `koekalenteri-dev`, `-test` and
-`-prod` stacks and their resources; the role can create IAM roles, so they are a guard against
-mistakes, not a security boundary. A change to them is deployed by hand with administrator
-credentials and no parameter overrides, because this stack owns the account's OIDC provider and
-`ProviderExists` must stay `false`:
+`-prod` stacks and their resources. A change to the template is deployed by hand with administrator
+credentials and no parameter overrides: a parameter left out keeps the value the stack has, and
+`ProviderExists` must stay `false`, because this stack owns the account's OIDC provider:
 
 ```sh
 aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
   --template-file aws/github-deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM
 ```
+
+### The permissions boundary of the stacks' roles
+
+The same template holds `koekalenteri-stack-boundary`, the managed policy every role of the stacks
+carries as its permissions boundary (KOE-1612): a role can do only what both its own policies and the
+boundary allow. The boundary has no IAM or STS action, and the deploy role cannot edit it. It is one
+policy for the three stacks, so it does not keep them apart.
+
+With the parameter `RequireBoundary` at `true`, the deploy role can create and change only roles that
+carry the boundary, and cannot take it off. With `false`, the default, the templates still attach it
+but nothing requires it, and the deploy role's policies are a guard against mistakes, not a security
+boundary.
+
+It is taken into use in this order:
+
+1. **Before the change that attaches the boundary is merged**, deploy the template of its branch with
+   the command above. It creates the policy and requires nothing, so every stack deploys as before. A
+   stack that names a policy that does not exist fails to deploy and rolls back.
+2. Merge, and let dev, test and prod be deployed in their usual order. In between, a release from
+   before the boundary, such as a hotfix of the current prod version, still deploys to any of them.
+3. **Once all three have been deployed with it**, check that none of their roles is left without it.
+   This must print nothing:
+
+   ```sh
+   aws iam get-account-authorization-details --filter Role --output text \
+     --query "RoleDetailList[].[RoleName, PermissionsBoundary.PermissionsBoundaryArn]" \
+     | grep -E '^koekalenteri-(dev|test|prod)-' | grep -v ':policy/koekalenteri-stack-boundary$'
+   ```
+
+   Then require it:
+
+   ```sh
+   aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
+     --template-file aws/github-deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM \
+     --parameter-overrides RequireBoundary=true
+   ```
+
+From then on a release from before the boundary no longer deploys, since it would take the boundary
+off the roles: a hotfix starts from a version that has it. If such a version must go out all the same,
+the last command with `RequireBoundary=false` allows it.
+
+A new grant in `template/` that the boundary does not cover fails `src/lambda/stackBoundary.test.ts`.
+Add it to `StackBoundary` and deploy the template by hand **before** the merge: the stack would deploy
+without it, and IAM would refuse the calls. Take a grant out of the boundary only when no stack uses
+it any more, prod included.

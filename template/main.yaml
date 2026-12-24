@@ -9,6 +9,11 @@ Globals:
     MemorySize: 1024 # From Lambda Power Tuner - https://lambda-power-tuning.show/#gAAAAQACAAQACMAL;Fu+DQkrxg0JplAJBPCnQQBhL0EDm+NlA;m1ZfNJtW3zSbVl81m1bfNZtWXzaaA6Q2
     Tags:
       Application: serverless-web-app
+    # The most any role of the stack may do, whatever its own policies grant (KOE-1612). The policy is
+    # StackBoundary in aws/github-deploy-role.yaml, deployed by hand. SAM sets it on the role it
+    # generates for each function. A ScheduleV2 event's role and a role written out in a template
+    # name it themselves; src/lambda/stackBoundary.test.ts fails on a role without it.
+    PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/koekalenteri-stack-boundary
     Environment:
       Variables:
         NODE_OPTIONS: --enable-source-maps # map bundled stack traces back to the TypeScript source

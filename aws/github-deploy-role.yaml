@@ -1,14 +1,21 @@
-# The role GitHub Actions deploys Koekalenteri with (KOE-1349), and what it may do (KOE-1572).
+# The role GitHub Actions deploys Koekalenteri with (KOE-1349), what it may do (KOE-1572), and the
+# permissions boundary of the roles it creates (KOE-1612).
 # Deployed by hand with administrator credentials, with no parameter overrides:
 #
 #   aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
 #     --template-file aws/github-deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM
 #
-# The stack in the account owns the GitHub OIDC provider, so ProviderExists stays false: with true,
-# CloudFormation deletes the provider and no job can assume the role.
+# A parameter left out keeps the value the stack has. The stack in the account owns the GitHub OIDC
+# provider, so ProviderExists stays false: with true, CloudFormation deletes the provider and no job
+# can assume the role. RequireBoundary is turned on once, after dev, test and prod have all been
+# deployed with the boundary on their roles; the steps are in aws/README.md.
 #
 # The policies keep the deploy to the koekalenteri-dev, -test and -prod stacks and their resources.
-# The role can create IAM roles, so they are a guard against mistakes, not a security boundary.
+# While RequireBoundary is false they are a guard against mistakes, not a security boundary: the
+# role can create an IAM role without StackBoundary. With true, every role it creates or changes
+# carries StackBoundary, which the deploy role can neither take off, replace nor edit, so no role of
+# the stacks can do more than StackBoundary allows. The boundary is one for the three stacks: it does
+# not keep them apart.
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   The role GitHub Actions deploys Koekalenteri with, assumed through GitHub's OIDC federation from
@@ -27,9 +34,17 @@ Parameters:
     Description: >-
       An account holds one OIDC provider per issuer. Set to true if token.actions.githubusercontent.com
       is already registered outside this stack, and the role trusts the existing one.
+  RequireBoundary:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      Whether the deploy role may create and change only roles that carry StackBoundary. Set to true
+      once the dev, test and prod stacks all have it on their roles; see aws/README.md.
 
 Conditions:
   CreateProvider: !Equals [!Ref ProviderExists, 'false']
+  BoundaryRequired: !Equals [!Ref RequireBoundary, 'true']
 
 Resources:
   GitHubOidcProvider:
@@ -69,6 +84,107 @@ Resources:
                   - !Sub repo:${Repository}:environment:dev
                   - !Sub repo:${Repository}:environment:test
                   - !Sub repo:${Repository}:environment:prod
+
+  # The permissions boundary of every role in the stacks: the most a role may do, whatever its own
+  # policies grant. It grants nothing by itself. It lists what the stack templates grant, and
+  # src/lambda/stackBoundary.test.ts fails on a grant that is not in it. A change here must be
+  # deployed by hand before the stack that needs it: until then IAM denies the new grant's calls.
+  # Nothing here may let a role hand out rights: no iam or sts action.
+  #
+  # The name must match none of the deploy role's StackPolicies patterns, or the deploy could edit its
+  # own limit (the same test). It is also written in template/, and a new name is a new policy.
+  StackBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: koekalenteri-stack-boundary
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: Tables
+            Effect: Allow
+            Action:
+              - dynamodb:BatchGetItem
+              - dynamodb:BatchWriteItem
+              - dynamodb:ConditionCheckItem
+              - dynamodb:DeleteItem
+              - dynamodb:DescribeTable
+              - dynamodb:GetItem
+              - dynamodb:PutItem
+              - dynamodb:Query
+              - dynamodb:Scan
+              - dynamodb:UpdateItem
+            Resource:
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*-koekalenteri-dev
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*-koekalenteri-dev/index/*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*-koekalenteri-test
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*-koekalenteri-test/index/*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*-koekalenteri-prod
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*-koekalenteri-prod/index/*
+          # The objects and the bucket itself, as SAM's S3 policy templates grant them.
+          - Sid: Attachments
+            Effect: Allow
+            Action:
+              - s3:DeleteObject
+              - s3:DeleteObjectTagging
+              - s3:DeleteObjectVersionTagging
+              - s3:GetBucketLocation
+              - s3:GetLifecycleConfiguration
+              - s3:GetObject
+              - s3:GetObjectAcl
+              - s3:GetObjectTagging
+              - s3:GetObjectVersion
+              - s3:GetObjectVersionTagging
+              - s3:ListBucket
+              - s3:PutLifecycleConfiguration
+              - s3:PutObject
+              - s3:PutObjectAcl
+              - s3:PutObjectTagging
+              - s3:PutObjectVersionTagging
+            Resource:
+              - arn:aws:s3:::koekalenteri-dev-event-attachments
+              - arn:aws:s3:::koekalenteri-dev-event-attachments/*
+              - arn:aws:s3:::koekalenteri-test-event-attachments
+              - arn:aws:s3:::koekalenteri-test-event-attachments/*
+              - arn:aws:s3:::koekalenteri-prod-event-attachments
+              - arn:aws:s3:::koekalenteri-prod-event-attachments/*
+          # The schedules start their functions, and an event copy starts the receiving stack's import.
+          - Sid: Functions
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource:
+              - !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:koekalenteri-dev-*
+              - !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:koekalenteri-test-*
+              - !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:koekalenteri-prod-*
+          # The API's id is generated.
+          - Sid: WebSocketConnections
+            Effect: Allow
+            Action: execute-api:ManageConnections
+            Resource: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:*/*/POST/@connections/*
+          - Sid: RumEvents
+            Effect: Allow
+            Action: rum:PutRumEvents
+            Resource: !Sub arn:aws:rum:${AWS::Region}:${AWS::AccountId}:appmonitor/Koekalenteri-koekalenteri-*
+          # What the templates grant on every resource. The log actions are those of the managed
+          # policies AWSLambdaBasicExecutionRole and AmazonAPIGatewayPushToCloudWatchLogs.
+          - Sid: AnyResource
+            Effect: Allow
+            Action:
+              - amplify:*
+              - cloudwatch:PutMetricData
+              - logs:CreateLogGroup
+              - logs:CreateLogStream
+              - logs:DescribeLogGroups
+              - logs:DescribeLogStreams
+              - logs:FilterLogEvents
+              - logs:GetLogEvents
+              - logs:PutLogEvents
+              - ses:CreateTemplate
+              - ses:GetTemplate
+              - ses:SendTemplatedEmail
+              - ses:UpdateTemplate
+              - ssm:GetParameter
+              - ssm:GetParameters
+            Resource: '*'
 
   # The stacks, their artifact buckets, and the resources whose names carry the stack name.
   DeployStackPolicy:
@@ -199,22 +315,30 @@ Resources:
           - Sid: StackRoles
             Effect: Allow
             Action:
-              - iam:AttachRolePolicy
-              - iam:CreateRole
               - iam:DeleteRole
-              - iam:DeleteRolePermissionsBoundary
-              - iam:DeleteRolePolicy
-              - iam:DetachRolePolicy
               - iam:GetRole
               - iam:GetRolePolicy
               - iam:ListAttachedRolePolicies
               - iam:ListRolePolicies
               - iam:ListRoleTags
               - iam:PassRole
-              - iam:PutRolePermissionsBoundary
-              - iam:PutRolePolicy
               - iam:TagRole
               - iam:UntagRole
+            Resource:
+              - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-dev-*
+              - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-test-*
+              - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-prod-*
+          # Every other change to a role, and its creation. IAM knows iam:PermissionsBoundary for each
+          # of these actions: the boundary the call sets, or the one the role has.
+          - Sid: StackRoleChanges
+            Effect: Allow
+            Action:
+              - iam:AttachRolePolicy
+              - iam:CreateRole
+              - iam:DeleteRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePermissionsBoundary
+              - iam:PutRolePolicy
               - iam:UpdateAssumeRolePolicy
               - iam:UpdateRole
               - iam:UpdateRoleDescription
@@ -222,7 +346,24 @@ Resources:
               - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-dev-*
               - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-test-*
               - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-prod-*
-          # The stacks' managed policies are named <name>-<stack>.
+            Condition: !If
+              - BoundaryRequired
+              - ArnEquals:
+                  iam:PermissionsBoundary: !Ref StackBoundary
+              - !Ref AWS::NoValue
+          # Only for the rollout: a stack still on a release from before the boundary, or a rollback
+          # to one, takes the boundary off its roles.
+          - !If
+            - BoundaryRequired
+            - !Ref AWS::NoValue
+            - Sid: StackRoleBoundaryRemoval
+              Effect: Allow
+              Action: iam:DeleteRolePermissionsBoundary
+              Resource:
+                - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-dev-*
+                - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-test-*
+                - !Sub arn:aws:iam::${AWS::AccountId}:role/koekalenteri-prod-*
+          # The stacks' managed policies are named <name>-<stack>. StackBoundary's name is not.
           - Sid: StackPolicies
             Effect: Allow
             Action:

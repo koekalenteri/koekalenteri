@@ -454,6 +454,11 @@ and say which part of the aim the change serves when it adds something new.
   since no write template can carry it. A function that calls `authorize()` carries `- !Ref AuthorizePolicy`
   (`template/policies/authorize-policy.yaml`) for the user, user link and data version tables; a
   broadcast needs `- !Ref WebSocketPolicy`.
+- Every IAM role of the stack carries the permissions boundary `koekalenteri-stack-boundary`
+  (`StackBoundary` in `aws/github-deploy-role.yaml`, KOE-1612). A function's role gets it from the
+  Globals; a `ScheduleV2` event and an `AWS::IAM::Role` name it in `PermissionsBoundary` themselves.
+  `src/lambda/stackBoundary.test.ts` fails on a role without it and on a grant outside it. A grant
+  added to the boundary is deployed by hand before the merge (`aws/README.md`), so say so in the PR.
 - The same walk names the environment variables the code reads (`process.env.X`), and the same test
   fails on a variable a function reads that neither the Globals nor its own `Environment` block set,
   naming the read and its call chain (`PaymentVerifyFunction reads REGISTRATION_EDIT_TOKEN_SECRET
