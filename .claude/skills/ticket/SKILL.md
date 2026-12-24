@@ -214,7 +214,8 @@ When the user approves an issue for something found while working on `<KEY>`:
    using that issue instead; if one is related, propose linking it.
 3. Create the issue under the same epic as `<KEY>` unless another fits better, and say in the
    description that it was found while working on `<KEY>`, with the PR link.
-4. Link it to `<KEY>` with "Relates" (`createIssueLink`), and to any related issue from step 2.
+4. Link it to `<KEY>` with "Relates" (the Atlassian MCP operation `createJiraIssueLink`: `discover`
+   finds it and `executeWrite` runs it), and to any related issue from step 2.
 5. Comment on `<KEY>`: one line per new issue, linked, saying what it is and that the PR does not
    change it. A tester reading `<KEY>` must find the follow-ups there, not only in this session.
 
