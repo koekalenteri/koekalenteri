@@ -842,6 +842,7 @@
     "name": "Nimi",
     "paytrailMerchantId": "Paytrail kauppiastunnus"
   },
+  "passwordResetHint": "Jos osoitteella on salasanatunnus, lähetimme siihen koodin. Jos kirjaudut Googlella, vaihda salasana Google-tililläsi.",
   "paymentDetails": "Maksutiedot",
   "paymentPage": {
     "alreadyPaid": "Ilmoittautuminen on jo maksettu",

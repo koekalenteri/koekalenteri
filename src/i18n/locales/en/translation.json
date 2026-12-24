@@ -842,6 +842,7 @@
     "name": "Name",
     "paytrailMerchantId": "Paytrail merchant ID"
   },
+  "passwordResetHint": "If the address has a password account, we sent a code to it. If you sign in with Google, change the password in your Google account.",
   "paymentDetails": "Payment details",
   "paymentPage": {
     "alreadyPaid": "Registration has already been paid",

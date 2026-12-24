@@ -41,4 +41,17 @@ describe('authenticatorComponents', () => {
       expect(heading.style.fontWeight).toBe(`var(--amplify-components-heading-${amplifyLevel}-font-weight)`)
     }
   )
+
+  it('tells who gets a code on the password reset code form', async () => {
+    await renderHeader('ConfirmResetPassword')
+
+    expect(screen.getByText('passwordResetHint')).toBeInTheDocument()
+  })
+
+  it('gives no such hint on the form that asks for the address', async () => {
+    await renderHeader('ForgotPassword')
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Vaihda salasana' })).toBeInTheDocument()
+    expect(screen.queryByText('passwordResetHint')).not.toBeInTheDocument()
+  })
 })
