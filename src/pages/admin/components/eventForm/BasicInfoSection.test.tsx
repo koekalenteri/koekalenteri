@@ -436,6 +436,19 @@ describe('BasicInfoSection', () => {
       }
       const radio = (type: string) => screen.queryByRole('radio', { name: `event.retrieveTypes.${type}` })
 
+      it('is disabled and marked with the form', () => {
+        renderComponent({
+          disabled: true,
+          errorStates: { retrieveType: true },
+          event: training,
+          fields: { required: { retrieveType: true }, state: {} },
+          open: true,
+        })
+
+        expect(radio('game')).toBeDisabled()
+        expect(screen.getByText('event.retrieveType')).toHaveClass('Mui-error', 'Mui-required')
+      })
+
       it('is offered with neither chosen', () => {
         renderComponent({ event: training, open: true })
 
