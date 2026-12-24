@@ -38,7 +38,7 @@ Entry, selection, start lists, results and statistics read the definition. Addin
 definition and the parts no earlier format has, not a branch in every view.
 
 An unofficial trial may follow an official format or be a format of its own. Both use the same
-definition, and the secretary chooses from what the formats offer: there is no general form builder.
+definition.
 
 ### 2. The application proposes, the secretary decides
 
@@ -48,8 +48,6 @@ proposal or changes it, and a change is recorded with who made it.
 
 - The same mechanism serves the organiser's priorities, district championships and Finnish
   championships; only the rules differ.
-- Nothing reaches a participant as a side effect of moving a dog. The secretary sees who is about to
-  get which message, and sends it.
 
 ### 3. Every phase has a view of its own
 
@@ -67,9 +65,8 @@ the results are separate views, each answering that phase's questions.
 - Finding a suitable trial: by discipline, class, time and place, as a list or a calendar.
 - Entering: the dog's details and results come by themselves, and what is missing or not allowed is
   said on the form, before the entry is sent.
-- After entering: the place, the payment, the messages and the changes are on the entry's own page. A
-  participant is told when something changes for them; what the secretary's move causes, the secretary
-  sends (goal 2).
+- After entering: the place, the payment, the messages and the changes are on the entry's own page, and
+  the participant is told when something changes for them.
 - In the participant's language. Finnish and English cover the participant's whole path; Swedish is
   added the same way.
 
@@ -88,8 +85,7 @@ These hold for every change and need no goal of their own to justify the work:
 - **One place per rule.** The browser and the backend apply the same rule from the same module.
 - **New personal data has a reason and an end.** A change that stores it says what it is for and how
   long it is needed, and what is shown in public is a decision, not a default.
-- **Safe to release at any time.** Main can be released after every change; a finished feature is not
-  held behind a permanent switch.
+- **Safe to release at any time.** Main can be released after every change.
 - **Cheap to run and to maintain.** The application is run by volunteers for clubs: a new service, table
   or dependency has to earn its upkeep.
 
@@ -117,5 +113,7 @@ for none of it. Only the next step is designed in detail. A later one stays a li
 
 ## Changing this page
 
-This page changes only by a pull request of its own that the maintainer decides on. Work that finds the
+This page says what people get, not how it is built: the way to do it is decided in each design.
+
+It changes only by a pull request of its own that the maintainer decides on. Work that finds the
 target wrong or silent proposes the change here first instead of deciding it in the code.
