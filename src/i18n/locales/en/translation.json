@@ -1714,7 +1714,7 @@
     },
     "errorAtColumn": "Error in {{template}} on line {{line}}, column {{column}}: {{message}}",
     "errorOnLine": "Error in {{template}} on line {{line}}: {{message}}",
-    "rejected": "Error in {{template}}, according to the email service: {{message}}",
+    "rejected": "Error in {{template}}: {{message}}",
     "saveFailed": "Saving failed: {{message}}",
     "template": {
       "en": "the English template",

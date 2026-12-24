@@ -471,6 +471,29 @@ describe('putEmailTemplateLambda', () => {
     })
   })
 
+  // The parts SES would store are checked too, not only the Markdown source (KOE-1628).
+  it.each([
+    ['an escaped brace', '\\{{{reg.notes}}}'],
+    ['a brace escaped inside', '{\\{{reg.notes}\\}}'],
+    ['a subject', '[subject]: # (A \\{{{reg.notes}}})\n\nx'],
+    ['a plain-text part', '{*{{reg.notes}}*}'],
+  ])('answers 400 before SES is touched when the converted English template has %s', async (_name, en) => {
+    const { markdownToTemplate } =
+      await vi.importActual<typeof import('../utils/email/markdown')>('../utils/email/markdown')
+    mockMarkdownToTemplate.mockImplementation(markdownToTemplate)
+    setEventBody(event, { en, fi: '# {{title}}\n\n[x]({{{link}}}/edit)', id: 'test-template' })
+
+    await putEmailTemplateLambda(event)
+
+    expect(mockResponse).toHaveBeenCalledWith(
+      400,
+      { language: 'en', message: expect.stringContaining('{{reg.notes}}') },
+      event
+    )
+    expect(mockSend).not.toHaveBeenCalled()
+    expect(mockWriteEmailTemplate).not.toHaveBeenCalled()
+  })
+
   it('throws an error if DynamoDB write fails', async () => {
     const error = new Error('DynamoDB write error')
     mockWriteEmailTemplate.mockRejectedValueOnce(error)

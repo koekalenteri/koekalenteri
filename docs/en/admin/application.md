@@ -8,7 +8,7 @@ covers:
   - src/pages/admin/EmailTemplateListPage.tsx
   - src/pages/admin/emailTemplateListPage/**
   - src/lambda/lib/emailTemplateDefaults/**
-sourceHash: d85353
+sourceHash: 4284ed
 ---
 
 The application administrator — SNJ's calendar contact — sees a section of their own at the foot
@@ -51,11 +51,17 @@ on the left names the messages, and the chosen template opens for editing on two
 
 The templates are in Handlebars form: the message's data is written in double braces, and the
 editor suggests the fields each message has as you type. A field the message does not have is
-underlined as an error before saving, and so is a block or a brace left open. Ctrl-Shift-M
-(Cmd-Shift-M on a Mac) also lists the findings under the editor. **{t:save}** puts
+underlined as an error before saving, and so is a block or a brace left open. Only the links the server
+builds, `link`, `paymentLink` and `invitationLink`, can be written in triple braces, that is, without
+escaping HTML characters, and not inside an `#each` block. The blocks in use are `if`, `unless` and
+`each`; a template cannot use other blocks or partials (`{{> name}}`). The editor underlines these
+too, and the template is not saved until they are corrected. A template saved earlier keeps working as
+it is until it is saved again.
+
+Ctrl-Shift-M (Cmd-Shift-M on a Mac) also lists the findings under the editor. **{t:save}** puts
 the template into use from the next message on; a template that is not accepted leaves a notice
-above the buttons naming the language, the line and the reason, and the editor switches to that
-language's tab. **{t:cancel}** restores the saved version.
+above the buttons naming the language and the reason, and the line when it is known, and the editor switches
+to that language's tab. **{t:cancel}** restores the saved version.
 
 A new template comes with the calendar's version already written, and is in use as soon as the
 version is deployed. An edited template stays as it was saved: a new version never replaces a

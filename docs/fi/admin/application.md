@@ -52,10 +52,17 @@ jolla hän ilmoittautui.
 Pohjat ovat Handlebars-muotoa: viestin tiedot kirjoitetaan kaksoisaaltosulkeisiin, ja editori
 ehdottaa kunkin viestin käytettävissä olevia kenttiä sitä mukaa kuin kirjoitat. Kenttä, jota
 viestillä ei ole, alleviivataan virheeksi ennen tallennusta, samoin sulkematta jäänyt lohko tai
-aaltosulje. Löydökset saa myös luettelona editorin alle näppäimillä Ctrl-Shift-M (Macissa
-Cmd-Shift-M). **{t:save}** ottaa pohjan käyttöön heti seuraavasta viestistä alkaen; jos pohja ei
-kelpaa, painikkeiden yläpuolelle tulee ilmoitus, joka kertoo kielen, rivin ja syyn, ja editori
-vaihtaa sen kielen välilehdelle. **{t:cancel}** palauttaa tallennetun version.
+aaltosulje. Kolmoisaaltosulkeisiin, siis ilman HTML-merkkien suojausta, voi kirjoittaa vain
+palvelimen muodostamat linkit `link`, `paymentLink` ja `invitationLink`, eikä niitäkään
+`#each`-lohkon sisällä. Lohkoista käytössä ovat `if`, `unless` ja `each`; muita lohkoja tai
+osapohjia (`{{> nimi}}`) pohjassa ei voi käyttää. Nämäkin editori alleviivaa, eikä pohja tallennu
+ennen kuin ne on korjattu. Aiemmin tallennettu pohja toimii ennallaan, kunnes se tallennetaan
+uudelleen.
+
+Löydökset saa myös luettelona editorin alle näppäimillä Ctrl-Shift-M (Macissa Cmd-Shift-M).
+**{t:save}** ottaa pohjan käyttöön heti seuraavasta viestistä alkaen; jos pohja ei kelpaa,
+painikkeiden yläpuolelle tulee ilmoitus, joka kertoo kielen ja syyn sekä rivin silloin, kun se on
+tiedossa, ja editori vaihtaa sen kielen välilehdelle. **{t:cancel}** palauttaa tallennetun version.
 
 Uusi viestipohja tulee koekalenterin version mukana valmiiksi kirjoitettuna, ja se on käytössä
 heti kun versio on otettu käyttöön. Muokattu pohja pysyy sellaisena kuin se tallennettiin: uusi

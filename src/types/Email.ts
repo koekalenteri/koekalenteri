@@ -37,10 +37,10 @@ export interface EmailTemplate extends DbRecord {
 export type JsonEmailTemplate = Omit<EmailTemplate, keyof DbRecord> & JsonDbRecord
 
 /**
- * Where Handlebars gave up on a template's source. `line` is 1-based. `column` and `endColumn`
- * are 0-based offsets on that line and present only when Handlebars reports them (a mismatched
- * block); a parse error names the line alone, and the lexer's caret is not to be trusted past a
- * line's first twenty characters.
+ * Where Handlebars gave up on a template's source, or what in it a template may not use. `line` is
+ * 1-based. `column` and `endColumn` are 0-based offsets on that line and present only when they are
+ * known (a mismatched block, a refused field or block); a parse error names the line alone, and the
+ * lexer's caret is not to be trusted past a line's first twenty characters.
  */
 export interface TemplateSyntaxError {
   line: number

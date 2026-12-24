@@ -25,13 +25,13 @@ const registrationTemplate: EmailTemplate = {
   modifiedBy: 'test',
   ses: {
     en: {
-      HtmlPart: '<h1>{{reg.dog.name}}</h1>',
+      HtmlPart: '<h1>{{reg.dog.name}}</h1>{{#if text}}<p>{{text}}</p>{{/if}}',
       SubjectPart: 'Registration {{reg.eventType}}',
       TemplateName: 'registration-en',
       TextPart: '',
     },
     fi: {
-      HtmlPart: '<h1>{{reg.dog.name}}</h1>',
+      HtmlPart: '<h1>{{reg.dog.name}}</h1>{{#if text}}<p>{{text}}</p>{{/if}}',
       SubjectPart: 'Ilmoittautuminen {{reg.eventType}}',
       TemplateName: 'registration-fi',
       TextPart: '',
@@ -67,12 +67,29 @@ const renderDialog = (language: Language = 'fi', registrations = [registrationWi
     </ThemeProvider>
   )
 
+/** The previewed email's text, once its frame has loaded and been sized to it. */
+const expectPreview = async (title: string, text: string) => {
+  const frame = document.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`)
+  await expect.poll(() => frame?.contentDocument?.body.textContent).toContain(text)
+  await expect.poll(() => frame?.clientHeight).toBeGreaterThan(20)
+}
+
 it('shows the recipient and a rendered template preview', async () => {
   const screen = await renderDialog()
 
   // The dialog renders through a portal, so the capture is the dialog itself, not a frame around it.
   await expect.element(screen.getByText('Vastaanottajat: 1')).toBeVisible()
+  await expectPreview('Esikatselu', registrationWithStaticDates.dog.name)
   await expect(screen.getByRole('dialog')).toMatchScreenshot('send-message-dialog-open')
+})
+
+it('follows the additional message as it is typed (KOE-1628)', async () => {
+  const screen = await renderDialog()
+  await expectPreview('Esikatselu', registrationWithStaticDates.dog.name)
+
+  await screen.getByRole('textbox').fill('Tervetuloa kokeeseen')
+
+  await expectPreview('Esikatselu', 'Tervetuloa kokeeseen')
 })
 
 // Recipients picked VOI first still name their classes as ALO, AVO, VOI (KOE-1596).
@@ -83,6 +100,7 @@ it('names the recipient classes as ALO, AVO, VOI whatever order they were select
   ])
 
   await expect.element(screen.getByText('Luokat: ALO, VOI')).toBeVisible()
+  await expectPreview('Esikatselu', registrationWithStaticDates.dog.name)
   await expect(screen.getByRole('dialog')).toMatchScreenshot('send-message-dialog-class-order')
 })
 
@@ -92,6 +110,7 @@ describeInLanguage('en', () => {
     const screen = await renderDialog('en')
 
     await expect.element(screen.getByText('Recipients: 1')).toBeVisible()
+    await expectPreview('Preview', registrationWithStaticDates.dog.name)
     await expect(screen.getByRole('dialog')).toMatchScreenshot('send-message-dialog-open-en')
   })
 })

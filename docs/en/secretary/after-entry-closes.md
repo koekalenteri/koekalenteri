@@ -11,6 +11,7 @@ covers:
   - src/pages/admin/eventViewPage/RegistrationCreateDialog.tsx
   - src/pages/admin/eventViewPage/RegistrationEditDialog.tsx
   - src/pages/admin/eventViewPage/SendMessageDialog.tsx
+  - src/pages/admin/eventViewPage/sendMessageDialog/**
   - src/pages/admin/eventViewPage/MessageRecipientsDialog.tsx
   - src/pages/admin/EventStartNumbersPage.tsx
   - src/pages/admin/eventStartNumbersPage/**
