@@ -349,6 +349,8 @@ jobs:
           APP_ID: ${{ secrets.AMPLIFY_APP_ID }}
           ENV: ${{ needs.setup.outputs.env }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           set -e
 
@@ -358,7 +360,6 @@ jobs:
 
           if [[ "$ENV" == "prod" ]]; then
             # Production release from tag to release/prod
-            TAG="${{ github.event.release.tag_name }}"
             TARGET_BRANCH="release/prod"
             echo "Creating and force-pushing branch $TARGET_BRANCH from release tag $TAG"
             git checkout -B "$TARGET_BRANCH" "$TAG"
@@ -370,7 +371,6 @@ jobs:
             git checkout -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
           else
             # Test release by manual dispatch from any branch to release/test
-            SOURCE_BRANCH="${{ github.ref_name }}"
             TARGET_BRANCH="release/test"
             echo "Force-pushing source branch $SOURCE_BRANCH to $TARGET_BRANCH"
             git checkout "$SOURCE_BRANCH"
