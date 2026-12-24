@@ -88,10 +88,9 @@ Resources:
                   - !Sub repo:${Repository}:environment:prod
 
   # The permissions boundary of every role in the stacks: the most a role may do, whatever its own
-  # policies grant. It grants nothing by itself. It lists what the stack templates grant, with
-  # what a deployed version still uses, and src/lambda/stackBoundary.test.ts fails on a grant that is
-  # not in it. A change here must be deployed by hand before the stack that needs it: until then IAM
-  # denies the new grant's calls.
+  # policies grant. It grants nothing by itself. It lists what the stack templates grant, and
+  # src/lambda/stackBoundary.test.ts fails on a grant that is not in it. A change here must be
+  # deployed by hand before the stack that needs it: until then IAM denies the new grant's calls.
   # Nothing here may let a role hand out rights: no iam or sts action.
   #
   # The name must match none of the deploy role's StackPolicies patterns, or the deploy could edit its
@@ -167,10 +166,40 @@ Resources:
             Effect: Allow
             Action: rum:PutRumEvents
             Resource: !Sub arn:aws:rum:${AWS::Region}:${AWS::AccountId}:appmonitor/Koekalenteri-koekalenteri-*
-          # What the templates grant on every resource, or did in the version prod runs: the ssm actions,
-          # ses:GetTemplate and ses:SendTemplatedEmail are here for v2.2.0 (STILL_DEPLOYED in the test).
-          # The log actions are those of the managed policies AWSLambdaBasicExecutionRole and
-          # AmazonAPIGatewayPushToCloudWatchLogs.
+          # The sender, the stacks' templates and the configuration set, as
+          # template/policies/send-email-policy.yaml grants them.
+          - Sid: SendEmail
+            Effect: Allow
+            Action: ses:SendTemplatedEmail
+            Resource:
+              - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/koekalenteri.snj.fi
+              - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/koekalenteri@koekalenteri.snj.fi
+              - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/Koekalenteri
+              - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:template/*-koekalenteri-dev-*
+              - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:template/*-koekalenteri-test-*
+              - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:template/*-koekalenteri-prod-*
+          # The parameters of the policies in template/policies/parameter-policies.yaml.
+          - Sid: Parameters
+            Effect: Allow
+            Action: ssm:GetParameters
+            Resource:
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/KL_API_URL
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/KL_API_UID
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/KL_API_PWD
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-dev-KL_INT_API_URL
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-dev-KL_INT_SSO_URL
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-dev-PAYTRAIL_MERCHANT_ID
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-dev-PAYTRAIL_SECRET
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-test-KL_INT_API_URL
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-test-KL_INT_SSO_URL
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-test-PAYTRAIL_MERCHANT_ID
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-test-PAYTRAIL_SECRET
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-prod-KL_INT_API_URL
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-prod-KL_INT_SSO_URL
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-prod-PAYTRAIL_MERCHANT_ID
+              - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/koekalenteri-prod-PAYTRAIL_SECRET
+          # What the templates grant on every resource. The log actions are those of the managed
+          # policies AWSLambdaBasicExecutionRole and AmazonAPIGatewayPushToCloudWatchLogs.
           - Sid: AnyResource
             Effect: Allow
             Action:
@@ -184,11 +213,7 @@ Resources:
               - logs:GetLogEvents
               - logs:PutLogEvents
               - ses:CreateTemplate
-              - ses:GetTemplate
-              - ses:SendTemplatedEmail
               - ses:UpdateTemplate
-              - ssm:GetParameter
-              - ssm:GetParameters
             Resource: '*'
 
   # The stacks, their artifact buckets, and the resources whose names carry the stack name.

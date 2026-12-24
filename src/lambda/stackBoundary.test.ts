@@ -98,19 +98,11 @@ const unneededIn = (statements: PolicyStatement[], grants: Grant[]) => {
 }
 
 /**
- * What the templates no longer grant but a deployed version still uses, prod's included: it stays in
- * the boundary until every stack runs a version without it (aws/README.md). The resource is written as
- * the template granted it, with the account and region below, for one stage or `*`.
+ * What the templates no longer grant but a version deployed with the boundary still uses: it stays in
+ * the boundary until no stack runs such a version (aws/README.md). The resource is written as the
+ * template granted it, with the account and region below, for one stage or `*`.
  */
-const STILL_DEPLOYED: Grant[] = [
-  // v2.2.0 has these on every resource; KOE-1617 dropped the reads of one template or parameter, and
-  // left the other two only on what the functions use. When prod runs a version with it, take the
-  // entries out, and move what the templates still grant from AnyResource to those resources.
-  { action: 'ses:GetTemplate', resource: '*' },
-  { action: 'ses:SendTemplatedEmail', resource: '*' },
-  { action: 'ssm:GetParameter', resource: '*' },
-  { action: 'ssm:GetParameters', resource: '*' },
-]
+const STILL_DEPLOYED: Grant[] = []
 
 const TABLES = 'arn:aws:dynamodb:eu-north-1:123456789012:table'
 
@@ -121,7 +113,7 @@ describe('StackBoundary', () => {
   it.each([
     ['dynamodb:GetItem', `${TABLES}/event-table-v3-koekalenteri-dev`],
     ['dynamodb:Query', `${TABLES}/user-table-v2-koekalenteri-prod/index/gsiEmail`],
-    ['ses:sendTemplatedEmail', '*'],
+    ['ses:sendTemplatedEmail', 'arn:aws:ses:eu-north-1:123456789012:template/receipt-koekalenteri-dev-fi'],
   ])('covers %s on %s', (action, resource) => {
     expect(outside(action, resource)).toEqual([])
   })
@@ -144,6 +136,7 @@ describe('StackBoundary', () => {
     const perStack = (...patterns: string[]) =>
       STAGES.flatMap((stage) => patterns.map((pattern) => pattern.replace('<stack>', `koekalenteri-${stage}`)))
     const bucket = 'arn:aws:s3:::<stack>-event-attachments'
+    const parameter = `arn:aws:ssm:${here}:parameter`
 
     expect(
       listField(isRecord(boundaryDocument) ? boundaryDocument : {}, 'Statement').map((statement) =>
@@ -155,6 +148,29 @@ describe('StackBoundary', () => {
       ['Functions', perStack(`arn:aws:lambda:${here}:function:<stack>-*`)],
       ['WebSocketConnections', [`arn:aws:execute-api:${here}:*/*/POST/@connections/*`]],
       ['RumEvents', [`arn:aws:rum:${here}:appmonitor/Koekalenteri-koekalenteri-*`]],
+      [
+        'SendEmail',
+        [
+          `arn:aws:ses:${here}:identity/koekalenteri.snj.fi`,
+          `arn:aws:ses:${here}:identity/koekalenteri@koekalenteri.snj.fi`,
+          `arn:aws:ses:${here}:configuration-set/Koekalenteri`,
+          ...perStack(`arn:aws:ses:${here}:template/*-<stack>-*`),
+        ],
+      ],
+      [
+        'Parameters',
+        [
+          `${parameter}/KL_API_URL`,
+          `${parameter}/KL_API_UID`,
+          `${parameter}/KL_API_PWD`,
+          ...perStack(
+            `${parameter}/<stack>-KL_INT_API_URL`,
+            `${parameter}/<stack>-KL_INT_SSO_URL`,
+            `${parameter}/<stack>-PAYTRAIL_MERCHANT_ID`,
+            `${parameter}/<stack>-PAYTRAIL_SECRET`
+          ),
+        ],
+      ],
       ['AnyResource', ['*']],
     ])
   })
@@ -177,7 +193,7 @@ describe('StackBoundary', () => {
     expect(unneededIn(onAll, [{ action, resource: '*' }])).toEqual([])
   })
 
-  it('covers what a deployed version still uses', () => {
+  it('covers what a version deployed with it still uses', () => {
     const outsideOf = STILL_DEPLOYED.flatMap(({ action, resource }) => outside(action, resource))
 
     expect(outsideOf).toEqual([])

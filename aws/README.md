@@ -99,5 +99,6 @@ stack, run the check of step 5 again, and set `RequireBoundary=true` again.
 
 A new grant in `template/` that the boundary does not cover fails `src/lambda/stackBoundary.test.ts`.
 Add it to `StackBoundary` and deploy the template by hand **before** the merge: the stack would deploy
-without it, and IAM would refuse the calls. Take a grant out of the boundary only when no stack uses
-it any more, prod included.
+without it, and IAM would refuse the calls. Take a grant out of the boundary, or narrow one, only when
+no stack runs a version that was deployed with the boundary and still uses it. Until then the test's
+`STILL_DEPLOYED` names it. A version from before the boundary does not count: its roles have none.
