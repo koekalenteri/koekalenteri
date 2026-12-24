@@ -79,12 +79,10 @@ describe('getRegistrationChanges', () => {
       ],
       messageKey: 'audit.changed',
     })
-    expect(loggedLines(debugSpy)).toContainEqual(
-      expect.objectContaining({
-        changes: { dog: { name: 'Changed name' }, notes: null },
-        message: 'audit changes',
-      })
-    )
+    // The changed fields alone: their values are in the audit record.
+    expect(loggedLines(debugSpy)).toEqual([
+      { changedKeys: expect.arrayContaining(['dog', 'notes']), level: 'debug', message: 'audit changes' },
+    ])
   })
 
   // Kennelliitto's empty date is no birth day (KOE-1548): an old row storing it, saved with the date

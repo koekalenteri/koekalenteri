@@ -56,6 +56,44 @@ describe('log', () => {
       ])
     })
 
+    // SES names the refused addresses in the message of a MessageRejected.
+    it('should leave an email address out of an error', () => {
+      const error = new Error('Email address is not verified: Maija.Maksaja@example.com, olli@example.com')
+
+      logger.error('failed', { error })
+
+      expect(JSON.stringify(lines)).not.toMatch(/maksaja|olli/i)
+      expect(lines).toEqual([
+        expect.objectContaining({
+          error: expect.objectContaining({ message: 'Email address is not verified: [email], [email]' }),
+        }),
+      ])
+    })
+
+    it('should keep the paths of a stack trace whole', () => {
+      const error = new Error('boom')
+      error.stack = 'Error: boom\n    at send (/var/task/node_modules/@aws-sdk/client-ses/index.js:1:2)'
+
+      logger.error('failed', { error })
+
+      expect(lines).toEqual([expect.objectContaining({ error: expect.objectContaining({ stack: error.stack }) })])
+    })
+
+    it('should leave the text a JSON syntax error quotes out of the line', () => {
+      let error: unknown
+      try {
+        JSON.parse('Maija Maksaja, +358401110003')
+      } catch (e) {
+        error = e
+      }
+
+      logger.error('failed', { error })
+
+      expect(error).toMatchObject({ message: expect.stringContaining('Maija') })
+      expect(JSON.stringify(lines)).not.toContain('Maija')
+      expect(lines).toEqual([expect.objectContaining({ error: expect.objectContaining({ name: 'SyntaxError' }) })])
+    })
+
     it('should unpack an Error nested in a field', () => {
       logger.error('failed', { results: [{ error: new TypeError('nope') }] })
 

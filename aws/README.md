@@ -108,13 +108,14 @@ no stack runs a version that was deployed with the boundary and still uses it. U
 `agent-read-user.yaml` is the user `koekalenteri-agent`, which agents read the account with. It reads
 the configuration, metrics and alarms of all three stacks, and the function logs and the trial data of
 dev, with the contact details that dev's events and entries hold. It cannot change anything, and it is
-refused the tables and function logs of test and prod (the functions log the rows they write), dev's
-user, user link, judge, official and email suppression tables, parameter and secret values, the
-functions' environment variables, the stack events, which carry them too, and the files in the buckets.
+refused the tables and function logs of test and prod, dev's user, user link, judge, official and
+email suppression tables, parameter and secret values, the functions' environment variables, the stack
+events, which carry them too, and the files in the buckets.
 It may list the file names of dev's access log bucket, `koekalenteri-dev-bucket-logs`
-(`event-attachment-logs`, the time and a random part each), but not open the files. Dev's logs hold the
-rows the functions write one at a time, so a user, a judge or a suppressed address written in dev is
-seen there although its table is refused.
+(`event-attachment-logs`, the time and a random part each), but not open the files. Dev's functions
+log the table, the key and the field names of a row they write, not its values, and an email address in
+a key as a hash. Lines written before KOE-1769 hold whole rows, also of the refused tables, until their
+retention ends: 30 days, 180 for the payment and refund functions.
 Deploy it by hand with administrator credentials, as a stack of its own:
 
 ```sh

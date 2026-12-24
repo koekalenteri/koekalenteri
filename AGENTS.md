@@ -533,8 +533,18 @@ and say which part of the aim the change serves when it adds something new.
 - No personal data in a log line. A user is identified by `userId`; where an email is the only handle
   there is, `hashIdentity(email)` gives a stable non-reversible one. Names and email addresses stay
   out.
-- Two CloudWatch metric filters match a phrase in a message (`registrations it could not attribute to
-  a capacity class`, `data version drift repaired`). Keep those phrases intact when editing the line.
+- The database client (`utils/CustomDynamoClient.ts`) logs each operation without a row's values: the
+  message is the operation (`DB.write`), and the fields are `table`, `key`, `fields` (the names a put
+  writes), `update`, `condition`, `filter` and `keyCondition` (the expressions, aliases resolved and
+  values left as placeholders). A key field shows as it is only when `PLAIN_LOG_KEYS` names it for the
+  table; any other is hashed. A new table goes on that list, which `template.test.ts` checks.
+- The answer of a third party is not logged as text when the request carried personal data, since it
+  may quote it: log its status and size, as `lib/paytrail.ts` does.
+- As a safety net the logger replaces email addresses with `[email]` and drops the text a JSON syntax
+  error quotes. It knows no names or phone numbers, so do not pass them.
+- CloudWatch metric filters in `template/` match phrases of the log lines: `registrations it could not
+  attribute to a capacity class`, `data version drift repaired`, `Registration payments are being
+  updated. Please retry.` and `Registration groups are being updated. Please retry.`. Keep them intact.
 
 All the lines of one request, oldest first:
 

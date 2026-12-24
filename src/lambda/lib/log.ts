@@ -32,12 +32,29 @@ export const withLogContext = <T>(context: LogContext, fn: () => T): T => storag
 export const hashIdentity = (identity: string): string =>
   createHash('sha256').update(identity.trim().toLowerCase()).digest('hex').slice(0, 16)
 
+/** An email address. No `/` in it, so the `node_modules/@scope/` paths of a stack trace are none. */
+const EMAIL = /[^\s/"'<>(),:;@]{1,64}@[^\s/"'<>(),:;@]{1,255}/g
+
+/** The piece of the text, a few characters either side of the error, that `JSON.parse` quotes in its message. */
+const JSON_EXCERPT = /(?:\.\.\.)?".{0,60}?"(?:\.\.\.)? is not valid JSON/gs
+
+/**
+ * The text without what a message we do not write ourselves may quote: SES names the addresses it
+ * refuses, and `JSON.parse` quotes the body it could not read (KOE-1769). A safety net under the rule
+ * that no call passes personal data: it knows no names or phone numbers.
+ */
+const withoutQuotedData = (text: string) =>
+  text.replaceAll(EMAIL, '[email]').replaceAll(JSON_EXCERPT, '[text] is not valid JSON')
+
 /**
  * An Error does not survive JSON.stringify — it serializes to `{}`, message, stack and all. Unpack
- * it wherever it appears in the fields, nested ones included.
+ * it wherever it appears in the fields, nested ones included; its message and stack then come through
+ * here as strings.
  */
-const replacer = (_key: string, value: unknown) =>
-  value instanceof Error ? { message: value.message, name: value.name, stack: value.stack } : value
+const replacer = (_key: string, value: unknown) => {
+  if (value instanceof Error) return { message: value.message, name: value.name, stack: value.stack }
+  return typeof value === 'string' ? withoutQuotedData(value) : value
+}
 
 const writers: Record<LogLevel, (line: string) => void> = {
   debug: (line) => console.debug(line),

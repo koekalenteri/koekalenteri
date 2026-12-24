@@ -6,6 +6,7 @@ import { buildTemplate } from './test-utils/builtTemplate'
 import { isGranted, unusedGrants } from './test-utils/dynamoActions'
 import { analyzeLambdaUse } from './test-utils/lambdaUse'
 import { templateTables } from './test-utils/templateGrants'
+import { PLAIN_LOG_KEYS } from './utils/CustomDynamoClient'
 
 /**
  * Adding a lambda used to mean keeping three places in step by hand, and a function present in one
@@ -580,5 +581,28 @@ describe('service policies', () => {
     const [destination] = resourcesOfType('AWS::SES::ConfigurationSetEventDestination')
 
     expect(/^ {6}ConfigurationSetName: (.+)$/m.exec(destination)?.[1]).toBe(CONFIG.emailConfigurationSet)
+  })
+
+  // DynamoDB takes no attribute definition that is not a key, so these are the keys of the table and
+  // its indexes. A new table or key goes on the client's list, or here when it holds personal data.
+  it('knows of every key field whether a log line may show it', () => {
+    const tables = resourcesOfType('AWS::DynamoDB::Table')
+    const keys = tables.map((block) => {
+      const definitions = /^ {6}AttributeDefinitions:\n((?: {8,}.+\n)*)/m.exec(block)?.[1] ?? ''
+      return [resourceName(block), [...definitions.matchAll(/AttributeName: (\w+)/g)].map(([, name]) => name)] as const
+    })
+    const hashed = Object.fromEntries(
+      keys.map(([table, names]) => [table, names.filter((name) => !PLAIN_LOG_KEYS[table]?.includes(name))])
+    )
+    const stale = Object.entries(PLAIN_LOG_KEYS).flatMap(([table, names]) =>
+      names.filter((name) => !keys.some(([known, defined]) => known === table && defined.includes(name)))
+    )
+
+    expect(Object.keys(PLAIN_LOG_KEYS).sort()).toEqual(tables.map(resourceName).sort())
+    expect(Object.fromEntries(Object.entries(hashed).filter(([, names]) => names.length))).toEqual({
+      EmailSuppressionTable: ['email'],
+      UserTable: ['email'],
+    })
+    expect(stale).toEqual([])
   })
 })
