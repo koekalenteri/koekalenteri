@@ -97,8 +97,8 @@ These hold for every change and need no goal of their own to justify the work:
 3. **The trial day view**, with receiving the dogs at the venue.
 4. **The first format from outside the retriever trials**, which shows whether the definition holds.
 
-These four are the large steps that others build on. All other work goes on
-beside them and waits for none of them. Only the next step is designed in detail. A later one stays a line here until its turn.
+These four are the large steps that others build on. Work that does not build on them goes on beside
+them. Only the next step is designed in detail; a later one stays a line here until its turn.
 
 ## Changing this page
 
