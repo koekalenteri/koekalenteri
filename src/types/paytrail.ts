@@ -45,6 +45,7 @@ export interface VerifyPaymentResponse {
    * could not be checked right now, and the payment may still be fine (KOE-1484).
    */
   status: 'ok' | 'error' | 'refused'
+  /** Once the return is verified and its registration read, also when a later step failed; never when `refused`. */
   editToken?: string
   paymentStatus?: GetPaymentResponse['status']
   eventId?: string

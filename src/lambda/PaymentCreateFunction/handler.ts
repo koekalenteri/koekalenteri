@@ -154,7 +154,7 @@ const paymentCreateLambda = lambda('paymentCreate', async (event) => {
   const { eventId, registrationId } = validateBody(paymentCreateSchema, parseJSONWithFallback(event.body))
 
   const registration = await getRegistration(eventId, registrationId)
-  const editToken = authorizeRegistrationEdit(event, registration)
+  authorizeRegistrationEdit(event, registration)
   const jsonEvent = await getLiveEvent<JsonConfirmedEvent>(eventId)
 
   assertOpenForPayment(jsonEvent, registration)
@@ -225,7 +225,6 @@ const paymentCreateLambda = lambda('paymentCreate', async (event) => {
       amount,
       apiHost: getApiHost(event),
       customer,
-      editToken,
       items: items.map(toPaytrailItem),
       language,
       origin: getFrontendOrigin(event),

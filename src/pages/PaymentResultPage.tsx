@@ -4,10 +4,14 @@ import { enqueueSnackbar } from 'notistack'
 import { redirect } from 'react-router'
 import { verifyPayment } from '../api/payment'
 import { reportError } from '../lib/client/error'
+import { forgetPaymentEditToken, readPaymentEditToken } from '../lib/client/storage'
 import { Path } from '../routeConfig'
 
 export const paymentResultLoader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url)
+  // Only the return address of a payment started before KOE-1625 carries the token. This fallback can
+  // go once no such payment can still return: a payer may finish on a provider page left open, so not
+  // before a few weeks after the release that stopped writing it.
   const returnEditToken = url.searchParams.get('editToken') ?? undefined
   const keys = Array.from(url.searchParams.keys())
     .filter((key) => key.startsWith('checkout-'))
@@ -22,10 +26,13 @@ export const paymentResultLoader = async ({ request }: LoaderFunctionArgs) => {
     const response = await verifyPayment(params)
 
     if (response?.eventId && response.registrationId) {
-      const editToken = response.editToken ?? returnEditToken
+      const { eventId, registrationId } = response
+      const editToken = response.editToken ?? readPaymentEditToken(eventId, registrationId) ?? returnEditToken
+      // Every way on from here has the token in its address, and paying again keeps it anew.
+      forgetPaymentEditToken(eventId, registrationId)
       const registration = {
-        eventId: response.eventId,
-        id: response.registrationId,
+        eventId,
+        id: registrationId,
         ...(editToken ? { editToken } : {}),
       }
       // The signature did not verify, so `checkout-status` is unverified too: nothing confirms a

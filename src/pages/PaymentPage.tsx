@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { Await, useLoaderData, useParams } from 'react-router'
 import { createPayment } from '../api/payment'
 import { useRegistrationLanguage } from '../hooks/useRegistrationLanguage'
+import { keepPaymentEditToken } from '../lib/client/storage'
 import { paytrailErrorText } from '../lib/payment'
 import { hasPaymentPicture } from '../lib/registration'
 import { Path } from '../routeConfig'
@@ -151,6 +152,12 @@ export const PaymentPageWithData = ({
     return renderMessage(t('error.somethingWentWrong'))
   }
 
+  // The return address does not carry the edit token; PaymentResultPage reads this one when
+  // PaymentVerify cannot answer with it (KOE-1625).
+  const handleLeave = () => {
+    if (registration.editToken) keepPaymentEditToken(registration.eventId, registration.id, registration.editToken)
+  }
+
   return (
     <Paper sx={{ p: 1, width: '100%' }} elevation={0}>
       <Grid
@@ -184,7 +191,7 @@ export const PaymentPageWithData = ({
                     index
                   }`}
                 >
-                  <ProviderButton provider={provider} />
+                  <ProviderButton provider={provider} onLeave={handleLeave} />
                 </Grid>
               ))}
           </Grid>

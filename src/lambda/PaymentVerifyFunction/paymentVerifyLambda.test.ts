@@ -60,7 +60,8 @@ vi.doMock('../lib/repositories/transactionRepository', () => ({
 }))
 
 const { default: paymentVerifyLambda } = await import('./handler')
-const { verifyParams: realVerifyParams } = await vi.importActual<typeof import('../lib/payment')>('../lib/payment')
+const { CallbackRefusedError, verifyParams: realVerifyParams } =
+  await vi.importActual<typeof import('../lib/payment')>('../lib/payment')
 const { paytrail } = await import('../lib/paytrail')
 
 describe('paymentVerifyLambda', () => {
@@ -288,6 +289,84 @@ describe('paymentVerifyLambda', () => {
       },
       event
     )
+  })
+
+  describe('a step that fails after the return was verified (KOE-1625)', () => {
+    const cancelled = {
+      eventId: 'event123',
+      field: 'openPayments',
+      registrationId: 'reg456',
+    } satisfies CancelledRegistration
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockParseParams.mockReturnValueOnce({
+        eventId: 'event123',
+        provider: 'paytrail',
+        registrationId: 'reg456',
+        status: 'fail',
+        transactionId: 'tx123',
+      })
+    })
+
+    afterEach(() => {
+      vi.mocked(console.error).mockRestore()
+    })
+
+    it.each([
+      {
+        fail: () => mockSettleFailedTransaction.mockRejectedValueOnce(new Error('write failed')),
+        step: 'settling the transaction',
+      },
+      {
+        fail: () => {
+          mockSettleFailedTransaction.mockResolvedValueOnce({ cancelled, changed: true, moved: true })
+          mockPublishCancelledRegistration.mockRejectedValueOnce(new Error('publish failed'))
+        },
+        step: 'publishing the registration',
+      },
+    ])('answers error with the edit token when $step fails', async ({ fail }) => {
+      fail()
+
+      await paymentVerifyLambda(event)
+
+      expect(mockResponse).toHaveBeenCalledTimes(1)
+      expect(mockResponse).toHaveBeenCalledWith(
+        200,
+        {
+          editToken: 'edit-token',
+          eventId: 'event123',
+          paymentStatus: 'fail',
+          registrationId: 'reg456',
+          status: 'error',
+        },
+        event
+      )
+    })
+
+    it('answers error without an edit token when the registration could not be read', async () => {
+      mockGetRegistration.mockRejectedValueOnce(new Error('read failed'))
+
+      await paymentVerifyLambda(event)
+
+      expect(mockResponse).toHaveBeenCalledWith(
+        200,
+        { eventId: 'event123', paymentStatus: 'fail', registrationId: 'reg456', status: 'error' },
+        event
+      )
+    })
+
+    it('never answers refused with an edit token, whichever step refuses', async () => {
+      mockSettleFailedTransaction.mockRejectedValueOnce(new CallbackRefusedError('refused'))
+
+      await paymentVerifyLambda(event)
+
+      expect(mockResponse).toHaveBeenCalledWith(
+        200,
+        { eventId: 'event123', paymentStatus: 'fail', registrationId: 'reg456', status: 'refused' },
+        event
+      )
+    })
   })
 
   it('throws error if transaction is not found', async () => {

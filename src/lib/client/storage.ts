@@ -67,3 +67,35 @@ export const settleRegistrationLanguage = (registrationId: string) => {
     settledInMemory.add(registrationId)
   }
 }
+
+const paymentEditTokenKey = (eventId: string, registrationId: string) => `paymentEditToken/${eventId}/${registrationId}`
+
+/**
+ * Keeps a registration's edit token in this tab over a visit to the payment provider, whose return
+ * address does not carry it (KOE-1625). Where the session storage cannot be written the token is not
+ * kept: nothing in memory outlives leaving the page, and the return still gets the token from
+ * PaymentVerify.
+ */
+export const keepPaymentEditToken = (eventId: string, registrationId: string, editToken: string) => {
+  try {
+    sessionStorage.setItem(paymentEditTokenKey(eventId, registrationId), editToken)
+  } catch {
+    // Paying must not depend on it.
+  }
+}
+
+export const readPaymentEditToken = (eventId: string, registrationId: string): string | undefined => {
+  try {
+    return sessionStorage.getItem(paymentEditTokenKey(eventId, registrationId)) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+export const forgetPaymentEditToken = (eventId: string, registrationId: string) => {
+  try {
+    sessionStorage.removeItem(paymentEditTokenKey(eventId, registrationId))
+  } catch {
+    // Nothing could be kept there either.
+  }
+}
