@@ -54,5 +54,5 @@ also the ones with a format of their own.
 How a thing is built, whose need goes first and what is done next depend on the case. They are decided
 in the designs and the release plans, not here.
 
-The page changes by a pull request of its own that the maintainer decides on. Work that finds the target
-wrong or silent proposes the change here first.
+The page changes by a pull request of its own that the maintainer decides on. Work that goes
+against the aim proposes the change here first.
