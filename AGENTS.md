@@ -1,6 +1,8 @@
 # Agent Notes
 
 Read `LLM_CONTEXT.md` for the project overview and architecture notes.
+Read `TARGET.md` for where the application is headed before designing, planning or reviewing a change,
+and say which goal the change serves when it adds something new.
 
 ## Test Gotchas
 
