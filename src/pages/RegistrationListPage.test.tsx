@@ -959,6 +959,57 @@ describe('RegistrationListPage', () => {
     expect(enqueueSnackbar).toHaveBeenCalledWith(...verifyingMessage)
   })
 
+  // A return from the payment provider without the edit token: the entry does not open, and the page
+  // says what the payment came to and where the entry opens from (KOE-1625).
+  describe('a payment return whose entry does not open', () => {
+    beforeEach(() => {
+      vi.spyOn(registrationApi, 'getRegistration').mockRejectedValue(new Error('not found'))
+    })
+
+    it.each([
+      ['verifying', 'noEmail'],
+      ['failed', 'noEmailFailed'],
+      ['pending', 'noEmail'],
+      ['refused', 'noEmail'],
+    ])('says what a %s payment came to', async (outcome, noEmail) => {
+      await renderWithRouter(`/r/test1/unpaid-nou-registration?payment=${outcome}`)
+      await flushPromises()
+
+      expect(screen.getByText(`registration.paymentReturn.${outcome}`)).toBeInTheDocument()
+      expect(screen.getByText('registration.paymentReturn.openFromEmail')).toBeInTheDocument()
+      expect(screen.getByText(`registration.paymentReturn.${noEmail}`)).toBeInTheDocument()
+      // Nothing is being verified on a page without the entry.
+      expect(enqueueSnackbar).not.toHaveBeenCalled()
+      expect(screen.queryByText('error.registrationNotFound')).not.toBeInTheDocument()
+    })
+
+    it.each([
+      '/r/test1/unpaid-nou-registration',
+      '/r/test1/unpaid-nou-registration?payment=other',
+      '/r/test1/unpaid-nou-registration/access/token?payment=failed',
+    ])('says only that the entry is not found at %s', async (path) => {
+      await renderWithRouter(path)
+      await flushPromises()
+
+      expect(screen.getByText('error.registrationNotFound')).toBeInTheDocument()
+      expect(screen.queryByText('registration.paymentReturn.openFromEmail')).not.toBeInTheDocument()
+    })
+  })
+
+  it('shows the entry, not the payment return, when the entry opens', async () => {
+    vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
+      ...unpaidRegistrationWithStaticDates,
+      payment: owing,
+    })
+    await renderWithRouter('/r/test1/unpaid-nou-registration?payment=failed')
+    await flushPromises()
+
+    expect(screen.getByRole('heading', { name: 'entryList' })).toBeInTheDocument()
+    expect(screen.getByText('paymentDetails')).toBeInTheDocument()
+    expect(screen.queryByText('registration.paymentReturn.failed')).not.toBeInTheDocument()
+    expect(enqueueSnackbar).not.toHaveBeenCalled()
+  })
+
   // Where the saved route goes next: it keeps the verifying mark until the picture has money standing.
   it.each([
     [

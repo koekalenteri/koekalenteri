@@ -1098,6 +1098,15 @@
       "text": "You are confirming the trial place for the dog {{registration.dog.regNo}} {{registration.dog.name}} for the event {{event.startDate, date}} {{event.eventType}} {{event.location}}",
       "title": "Pay and confirm"
     },
+    "paymentReturn": {
+      "failed": "This payment did not go through.",
+      "noEmail": "If no email has come, contact the trial secretary.",
+      "noEmailFailed": "If no email has come, enter again from the trial's page or contact the trial secretary.",
+      "openFromEmail": "If you have received a confirmation email for the entry, open the entry from the link in it. There you can see where the payment stands, and pay if it is missing. The link works for a week after the trial.",
+      "pending": "The payment service reported that the payment is still being processed.",
+      "refused": "The payment could not be confirmed.",
+      "verifying": "The payment service reported that the payment succeeded."
+    },
     "paymentToBePaid": "To be paid: {{amount}}",
     "paymentToBePaidAfterConfirmation": "{{amount}} payable once your place in the event is confirmed",
     "priority": {

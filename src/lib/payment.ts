@@ -327,13 +327,46 @@ export const getRefundableAmount = (
 /** How long a payment may stay unfinished at Paytrail before it no longer counts as in progress. */
 export const STALE_PENDING_PAYMENT_AGE_MS = 5 * 60 * 1000
 
-export const isStalePendingPayment = (createdAt?: string, statusAt?: string) => {
-  const timestamp = statusAt ?? createdAt
-  if (!timestamp) return false
+/** How long ago a stored time was, in milliseconds; NaN, which no limit compares true with, for none or an unreadable one. */
+const ageOf = (timestamp: string | undefined) => (timestamp ? Date.now() - new Date(timestamp).getTime() : Number.NaN)
 
-  const age = Date.now() - new Date(timestamp).getTime()
-  return Number.isFinite(age) && age >= STALE_PENDING_PAYMENT_AGE_MS
+export const isStalePendingPayment = (createdAt?: string, statusAt?: string) =>
+  ageOf(statusAt ?? createdAt) >= STALE_PENDING_PAYMENT_AGE_MS
+
+/** How long after a payment last moved its return is still answered with the entry's edit token (KOE-1625). */
+export const PAYMENT_RETURN_FRESH_MS = 60 * 60 * 1000
+
+/** The outer limit, from the payment's creation, which no later status moves: long enough for a slow payer. */
+export const PAYMENT_RETURN_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
+/** What the freshness of a payment return reads of the stored transaction. */
+type ReturnedPayment = Pick<JsonTransaction, 'createdAt' | 'status' | 'statusAt'>
+
+/**
+ * Whether the row has yet to record what the return says: the provider's callback has not come, or
+ * the return itself settles the payment as failed. A payment given up on (`fail`) is behind an `ok`
+ * return too, as the money is still applied when the callback comes (`applySuccessfulPayment`).
+ */
+const isBehindReturn = (status: JsonTransaction['status'], returned: JsonTransaction['status'] | undefined) => {
+  if (status === 'new') return true
+  if (returned === 'ok') return status !== 'ok'
+  return returned === 'fail' && status !== 'ok' && status !== 'fail'
 }
+
+/**
+ * Whether a payment return is recent enough to be answered with the entry's edit token: within the
+ * outer limit from the payment's creation, and either ahead of the stored row or within an hour of
+ * the row's last move. `returned` is the status the verified return carries, `transaction` the row as
+ * read before the return settles it; the times are the row's own. A missing or unreadable time is
+ * never fresh (KOE-1625).
+ */
+export const isPaymentReturnFresh = (
+  transaction: ReturnedPayment,
+  returned: JsonTransaction['status'] | undefined
+): boolean =>
+  ageOf(transaction.createdAt) < PAYMENT_RETURN_MAX_AGE_MS &&
+  (isBehindReturn(transaction.status, returned) ||
+    ageOf(transaction.statusAt ?? transaction.createdAt) < PAYMENT_RETURN_FRESH_MS)
 
 /**
  * A payment Paytrail is still working on: a payment transaction, pending, younger than the stale

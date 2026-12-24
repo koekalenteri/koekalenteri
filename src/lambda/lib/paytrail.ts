@@ -73,7 +73,7 @@ const createCallbackUrls = (baseUrl: string): CallbackUrl => ({
   success: `${baseUrl}/success`,
 })
 
-/** Where the payer returns. Carries no edit token: the client gets it from PaymentVerify (KOE-1625). */
+/** Where the payer returns. Carries no edit token: PaymentVerify gives it to the client for a limited time (KOE-1625). */
 export const createPaymentRedirectUrls = (origin: string): CallbackUrl => createCallbackUrls(`${origin}/p`)
 
 export const createPaymentCallbackUrls = (host: string): CallbackUrl => createCallbackUrls(`https://${host}/payment`)

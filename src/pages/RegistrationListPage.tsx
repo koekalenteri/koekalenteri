@@ -32,6 +32,8 @@ import { LoadingPage } from './LoadingPage'
 import { ConfirmDialog } from './registrationListPage/ConfirmDialog'
 import { InfoBox } from './registrationListPage/InfoBox'
 import { PaymentDialog } from './registrationListPage/PaymentDialog'
+import { PaymentReturnNotice } from './registrationListPage/PaymentReturnNotice'
+import { paymentReturnOf } from './registrationListPage/paymentReturn'
 import RegistrationList from './registrationListPage/RegistrationList'
 import { registrationAtom, spaAtom, useConfirmedEvent } from './state'
 import { useRegistrationActions } from './state/registration/actions'
@@ -64,14 +66,15 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
   const [paymentOpen, setPaymentOpen] = useState<boolean | null>(null)
   const actions = useRegistrationActions()
   useRegistrationSubscription(registration, setRegistration)
-  const paymentFlow = new URLSearchParams(location.search).get('payment')
+  const paymentReturn = paymentReturnOf(location.search)
   // Still verifying for as long as the picture has no payment standing and none charged twice. A
   // fresh payment transaction stays `new` until the callback, so `inProgress` (pending only) is false
   // for exactly the window this flag covers -- keying it on that would end the loop at once and
   // re-offer Pay (KOE-1529).
   const payment = registration?.payment
   const paymentSettled = Boolean(payment?.standing) || (registration ? isDuplicatePayment(registration) : false)
-  const paymentVerificationInProgress = paymentFlow === 'verifying' && !paymentSettled && reloadCount < 5
+  const paymentVerificationInProgress =
+    Boolean(registration) && paymentReturn === 'verifying' && !paymentSettled && reloadCount < 5
   // Confirming and cancelling close with the shared rule: once the trial's last Finnish day has gone,
   // or the class the entry sits in has been judged (KOE-1388, KOE-1584).
   const allDisabled = useMemo(
@@ -196,10 +199,10 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
         )
       }
 
-      const search = paymentFlow === 'verifying' && !registration.payment?.standing ? '?payment=verifying' : ''
+      const search = paymentReturn === 'verifying' && !registration.payment?.standing ? '?payment=verifying' : ''
       void navigate(`${Path.registration(registration)}${search}`, { replace: true })
     }
-  }, [location.pathname, navigate, paymentFlow, registration, t])
+  }, [location.pathname, navigate, paymentReturn, registration, t])
 
   useEffect(() => {
     if (!paymentVerificationInProgress) {
@@ -262,6 +265,15 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
   }, [allDisabled, confirm, event, registration])
 
   // A page with nothing but a sentence to show still has a name for a screen reader (KOE-1519).
+  if (registration === null && paymentReturn && !params.editToken) {
+    return (
+      <>
+        <HiddenPageTitle>{t('entryList')}</HiddenPageTitle>
+        <PaymentReturnNotice paymentReturn={paymentReturn} />
+      </>
+    )
+  }
+
   if (eventNotFound || registration === null) {
     return (
       <>

@@ -12,7 +12,7 @@ covers:
   - src/pages/components/RegistrationEventInfo.tsx
   - src/pages/components/RegistrationForm.tsx
   - src/lib/registration.ts
-sourceHash: 13b2be
+sourceHash: 033148
 ---
 
 The link in your confirmation email opens your entry's own page, headed **{t:entryList}**. The
@@ -47,8 +47,17 @@ the dog's row a euro sign named *{t:registration.actions.pay}*. Both take you to
 page. When you return from the payment, the page says *{t:registration.notifications.paymentVerifying}*
 and the status updates by itself in a moment. If the return from the payment cannot be verified, the
 page says *{t:registration.notifications.paymentNotConfirmed}* and goes back to the choice of payment
-method. If that return opened in another tab or browser than the one you left to pay in, the page says
-the entry cannot be found: go back to the tab where you started the payment.
+method.
+
+The return from the payment opens your entry for about an hour after the payment was processed, and
+for a day at most from when you started to pay. If you open it later, or it cannot be verified, and
+it opens in another tab or browser than the one you left to pay in, the page only says what became
+of the payment. Go back to the tab where you started the payment, or open the entry from the link in
+your confirmation email. When the trial is paid at entry, the confirmation is sent only once the
+payment has succeeded: if the payment failed and you have received no email, enter again or contact
+the trial secretary.
+
+!shot[PaymentReturnNotice/payment-return-failed] A return from a failed payment, opened late
 
 The fee can still be paid for a week after the trial's last day, even if your class has already
 been judged: the **{t:registration.cta.pay}** button, the euro sign on the dog's row and the
