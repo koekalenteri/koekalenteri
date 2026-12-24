@@ -72,7 +72,7 @@ it('says nothing of game or dummies when the training does not (KOE-1505)', asyn
   )
 
   await expect.element(screen.getByText('Ilmoittautumisaika')).toBeVisible()
-  await expect.element(screen.getByText('Noudot')).not.toBeInTheDocument()
+  expect(screen.getByText('Noudot').query()).toBeNull()
 })
 
 // A championship shows its ranking period from the first day it counts: an entry closing on 17.5.2026
