@@ -31,7 +31,7 @@ import { parseJSONWithFallback } from '../lib/json'
 import { httpError, lambda, response } from '../lib/lambda'
 import { dropOpenTransaction, paymentDescription } from '../lib/payment'
 import { PaytrailError, paytrail } from '../lib/paytrail'
-import { authorizeRegistrationEdit, findReadyTwin, getRegistration } from '../lib/registration'
+import { authorizeRegistrationAccess, findReadyTwin, getRegistration } from '../lib/registration'
 import { readOrganizer } from '../lib/repositories/organizerRepository'
 import { claimTransactionCreation, releaseTransactionCreation } from '../lib/repositories/registrationRepository'
 import {
@@ -154,7 +154,7 @@ const paymentCreateLambda = lambda('paymentCreate', async (event) => {
   const { eventId, registrationId } = validateBody(paymentCreateSchema, parseJSONWithFallback(event.body))
 
   const registration = await getRegistration(eventId, registrationId)
-  authorizeRegistrationEdit(event, registration)
+  authorizeRegistrationAccess(event, registration)
   const jsonEvent = await getLiveEvent<JsonConfirmedEvent>(eventId)
 
   assertOpenForPayment(jsonEvent, registration)

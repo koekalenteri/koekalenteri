@@ -80,6 +80,7 @@ export const removeRegistrationCreationMetadata = <T extends object>(registratio
   return registration
 }
 
+/** What a new registration gets, and what a row stored without a version, such as a copied one, is read as. */
 export const DEFAULT_REGISTRATION_EDIT_TOKEN_VERSION = 1
 
 type RegistrationEditTokenFields = Pick<JsonRegistration, 'editTokenVersion' | 'eventId' | 'id'>
@@ -128,27 +129,14 @@ export const verifyRegistrationEditToken = (registration: RegistrationEditTokenF
   return token
 }
 
-export const authorizeRegistrationEdit = (
+/**
+ * Lets a request read, change or pay for the registration only with its edit token, and returns the
+ * token; anything else is answered as a missing registration.
+ */
+export const authorizeRegistrationAccess = (
   event: Pick<APIGatewayProxyEvent, 'headers'>,
-  registration: Pick<JsonRegistration, 'editTokenVersion' | 'eventId' | 'id'>
-): string => {
-  const token = getBearerToken(event)
-  return verifyRegistrationEditToken(registration, token)
-}
-
-export const authorizeRegistrationRead = (
-  event: Pick<APIGatewayProxyEvent, 'headers'>,
-  registration: Pick<JsonRegistration, 'editTokenVersion' | 'eventId' | 'id'>
-): string => {
-  const token = getBearerToken(event)
-
-  // Registrations created before edit tokens were introduced have links containing
-  // only the registration ID. Keep those links readable, but never extend this
-  // compatibility path to token-versioned registrations.
-  if (!token && registration.editTokenVersion === undefined) return getRegistrationEditToken(registration)
-
-  return authorizeRegistrationEdit(event, registration)
-}
+  registration: RegistrationEditTokenFields
+): string => verifyRegistrationEditToken(registration, getBearerToken(event))
 
 /**
  * The participant's workflow flags, each with the fields that go with it. A participant sets one, never

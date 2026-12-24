@@ -22,7 +22,7 @@ const mockCreatePaymentTransaction = vi.fn<() => Promise<void>>()
 const mockClaimTransactionCreation = vi.fn<() => Promise<boolean>>(() => Promise.resolve(true))
 const mockReleaseTransactionCreation = vi.fn<() => Promise<void>>(() => Promise.resolve())
 const mockReadEventRegistrations = vi.fn<(eventId: string, consistent?: boolean) => Promise<JsonRegistration[]>>()
-const mockAuthorizeRegistrationEdit = vi.fn<() => string>(() => 'test-edit-token')
+const mockAuthorizeRegistrationAccess = vi.fn<() => string>(() => 'test-edit-token')
 const mockGetRegistration = vi.fn<(eventId: string, registrationId: string) => Promise<JsonRegistration>>(
   async (eventId, registrationId) => {
     const registration = await mockRead({ eventId, id: registrationId }, 'registration-table')
@@ -64,7 +64,7 @@ vi.doMock('../lib/payment', () => ({
 // The rule on the dog's other rows runs as it is, on rows from the repository below (KOE-1695).
 vi.doMock('../lib/registration', async () => ({
   ...(await vi.importActual<typeof import('../lib/registration')>('../lib/registration')),
-  authorizeRegistrationEdit: mockAuthorizeRegistrationEdit,
+  authorizeRegistrationAccess: mockAuthorizeRegistrationAccess,
   getRegistration: mockGetRegistration,
 }))
 
@@ -207,7 +207,7 @@ describe('paymentCreateLambda', () => {
   it('creates a payment successfully for a member', async () => {
     const result = await paymentCreateLambda(event)
 
-    expect(mockAuthorizeRegistrationEdit).toHaveBeenCalledWith(event, createMockRegistration())
+    expect(mockAuthorizeRegistrationAccess).toHaveBeenCalledWith(event, createMockRegistration())
     expect(mockGetLiveEvent).toHaveBeenCalledWith('event123')
     expect(mockRead).toHaveBeenCalledWith({ eventId: 'event123', id: 'reg456' }, expect.any(String))
     expect(mockRead).toHaveBeenCalledWith({ id: 'org789' }, expect.any(String))
@@ -302,14 +302,14 @@ describe('paymentCreateLambda', () => {
     expect(result.statusCode).toBe(400)
     expect(JSON.parse(result.body).message).toEqual(`Bad request: ${message}`)
     expect(mockRead).not.toHaveBeenCalled()
-    expect(mockAuthorizeRegistrationEdit).not.toHaveBeenCalled()
+    expect(mockAuthorizeRegistrationAccess).not.toHaveBeenCalled()
     expect(mockCreatePayment).not.toHaveBeenCalled()
   })
 
   it('rejects requests without a valid registration edit token before inspecting payment state', async () => {
     const error = new LambdaError(404, 'not found')
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    mockAuthorizeRegistrationEdit.mockImplementationOnce(() => {
+    mockAuthorizeRegistrationAccess.mockImplementationOnce(() => {
       throw error
     })
 
@@ -317,7 +317,7 @@ describe('paymentCreateLambda', () => {
       const result = await paymentCreateLambda(event)
 
       expect(result.statusCode).toBe(404)
-      expect(mockAuthorizeRegistrationEdit).toHaveBeenCalledWith(event, createMockRegistration())
+      expect(mockAuthorizeRegistrationAccess).toHaveBeenCalledWith(event, createMockRegistration())
       expect(mockGetLiveEvent).not.toHaveBeenCalled()
       expect(mockRead).toHaveBeenCalledTimes(1)
       expect(mockReadTransactionsByReference).not.toHaveBeenCalled()

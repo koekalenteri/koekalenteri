@@ -83,9 +83,10 @@ graph LR
 ## Registration
 
 The participant's own registration. `registrationByIdsAtom` is keyed by `eventId:registrationId[:editToken]` and
-fetches with `getRegistration` until something is written over it; `registrationAtom(id)` is the same thing for an
-optional key. `newRegistrationAtom` is the draft of a new registration and `editableRegistrationByIdsAtom` the edited
-copy of a saved one; both stay in this tab only. `useRegistrationActions` (`actions.ts`) saves them.
+fetches with `getRegistration` until something is written over it; without the token the server answers 404 and the
+value is null. `registrationAtom(id)` is the same thing for an optional key. `newRegistrationAtom` is the draft of a
+new registration and `editableRegistrationByIdsAtom` the edited copy of a saved one; both stay in this tab only.
+`useRegistrationActions` (`actions.ts`) saves them.
 
 ```mermaid
 graph LR

@@ -134,11 +134,11 @@ vi.doMock('../lib/repositories/registrationRepository', () => ({
 }))
 
 const libRegistration = await import('../lib/registration')
-const mockAuthorizeRegistrationEdit = vi.fn(() => 'test-edit-token')
+const mockAuthorizeRegistrationAccess = vi.fn(() => 'test-edit-token')
 
 vi.doMock('../lib/registration', () => ({
   ...libRegistration,
-  authorizeRegistrationEdit: mockAuthorizeRegistrationEdit,
+  authorizeRegistrationAccess: mockAuthorizeRegistrationAccess,
   findExistingRegistrationToEventForDog: mockfindExistingRegistrationToEventForDog,
   getReadyRegistrationsByEventId: mockGetReadyRegistrationsByEventId,
   getRegistration: mockGetRegistration,
@@ -325,7 +325,7 @@ describe('putRegistrationLabmda', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockGetLiveEvent.mockResolvedValueOnce(JSON.parse(JSON.stringify(eventWithStaticDates)))
     mockGetRegistration.mockResolvedValueOnce(storedRegistrationJson(registrationWithStaticDates))
-    mockAuthorizeRegistrationEdit.mockImplementationOnce(() => {
+    mockAuthorizeRegistrationAccess.mockImplementationOnce(() => {
       throw new LambdaError(404, 'not found')
     })
 
@@ -1648,7 +1648,7 @@ describe('putRegistrationLabmda', () => {
     )
 
     expect(res.statusCode).toBe(404)
-    expect(mockAuthorizeRegistrationEdit).not.toHaveBeenCalled()
+    expect(mockAuthorizeRegistrationAccess).not.toHaveBeenCalled()
     expect(mockPatchRegistration).not.toHaveBeenCalled()
   })
 

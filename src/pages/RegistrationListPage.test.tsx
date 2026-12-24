@@ -1026,6 +1026,7 @@ describe('RegistrationListPage', () => {
       .spyOn(registrationApi, 'getRegistration')
       .mockResolvedValueOnce({
         ...unpaidRegistrationWithStaticDates,
+        editToken: 'edit-token',
         payment: paymentPictureWith({ due: 123, standing: false, status: 'inProgress' }),
       })
       .mockResolvedValue({
@@ -1047,6 +1048,8 @@ describe('RegistrationListPage', () => {
     await act(async () => vi.advanceTimersByTime(20_000))
 
     expect(getRegistrationSpy).toHaveBeenCalledTimes(2)
+    // The server answers no entry without its token (KOE-1626).
+    expect(getRegistrationSpy).toHaveBeenLastCalledWith('test1', unpaidRegistrationWithStaticDates.id, 'edit-token')
     await flushPromises()
 
     getRegistrationSpy.mockRestore()

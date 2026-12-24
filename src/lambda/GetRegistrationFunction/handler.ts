@@ -4,7 +4,7 @@ import { getSentInvitationAttachment, isStarter } from '../../lib/registration'
 import { getLiveEvent } from '../lib/event'
 import { getParam, LambdaError, lambda, response } from '../lib/lambda'
 import { participantResponse } from '../lib/payment'
-import { authorizeRegistrationRead, getRegistration } from '../lib/registration'
+import { authorizeRegistrationAccess, getRegistration } from '../lib/registration'
 
 const getRegistrationLambda = lambda('getRegistration', async (event) => {
   const eventId = getParam(event, 'eventId')
@@ -14,7 +14,7 @@ const getRegistrationLambda = lambda('getRegistration', async (event) => {
   }
 
   const storedRegistration = await getRegistration(eventId, id)
-  const editToken = authorizeRegistrationRead(event, storedRegistration)
+  const editToken = authorizeRegistrationAccess(event, storedRegistration)
   const registration = { ...storedRegistration }
   const dogEvent = await getLiveEvent<JsonConfirmedEvent>(eventId)
   // The entry is the participant's to read, and pay, through the week after the trial (KOE-1589);

@@ -35,11 +35,13 @@ const mockGetRegistration = vi.fn(
 
 import * as libRegistration from '../lib/registration'
 
-const mockAuthorizeRegistrationRead = vi.fn(() => 'test-edit-token')
+const mockAuthorizeRegistrationAccess = vi.fn<typeof libRegistration.authorizeRegistrationAccess>(
+  () => 'test-edit-token'
+)
 
 vi.doMock('../lib/registration', () => ({
   ...libRegistration,
-  authorizeRegistrationRead: mockAuthorizeRegistrationRead,
+  authorizeRegistrationAccess: mockAuthorizeRegistrationAccess,
   getRegistration: mockGetRegistration,
 }))
 
@@ -142,7 +144,7 @@ describe('getRegistration', () => {
   })
 
   it('does not disclose a registration when edit-token authorization fails', async () => {
-    mockAuthorizeRegistrationRead.mockImplementationOnce(() => {
+    mockAuthorizeRegistrationAccess.mockImplementationOnce(() => {
       throw new LambdaError(404, 'not found')
     })
 
@@ -152,6 +154,38 @@ describe('getRegistration', () => {
 
     expect(res.statusCode).toBe(404)
     expect(mockGetLiveEvent).not.toHaveBeenCalled()
+  })
+
+  // A row copied from an old trial has no version, and its links carry the token of version 1 (KOE-1626).
+  describe.each([
+    ['without a token version', undefined],
+    ['with a token version', 1],
+  ])('a row stored %s', (_row, editTokenVersion) => {
+    const stored = { ...registrationsToEventWithParticipantsInvited[0], editTokenVersion }
+    const pathParameters = { eventId: stored.eventId, id: stored.id }
+
+    beforeEach(() => {
+      mockGetRegistration.mockReturnValueOnce(stored)
+      mockAuthorizeRegistrationAccess.mockImplementationOnce(libRegistration.authorizeRegistrationAccess)
+    })
+
+    it('is served with its edit token', async () => {
+      const token = libRegistration.getRegistrationEditToken(stored)
+
+      const res = await getRegistrationLambda(
+        constructAPIGwEvent('test', { headers: { Authorization: `Bearer ${token}` }, pathParameters })
+      )
+
+      expect(res.statusCode).toBe(200)
+      expect(JSON.parse(res.body)).toMatchObject({ editToken: token, id: stored.id })
+    })
+
+    it('answers 404 without the token', async () => {
+      const res = await getRegistrationLambda(constructAPIGwEvent('test', { headers: {}, pathParameters }))
+
+      expect(res.statusCode).toBe(404)
+      expect(mockGetLiveEvent).not.toHaveBeenCalled()
+    })
   })
 
   // KOE-1586: the registration page of a deleted event still opened.

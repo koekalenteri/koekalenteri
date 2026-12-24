@@ -56,8 +56,7 @@ vi.doMock('./audit', () => ({
 const {
   applyOwnerOverrides,
   assertEntryClass,
-  authorizeRegistrationEdit,
-  authorizeRegistrationRead,
+  authorizeRegistrationAccess,
   createRegistrationPatch,
   deriveRegistrationEditToken,
   getLastEmail,
@@ -66,6 +65,7 @@ const {
   findReadyTwin,
   hasRegistrationChanges,
   getRegistration,
+  getRegistrationEditToken,
   getReadyRegistrationsByEventId,
   groupRegistrationsByClass,
   groupRegistrationsByClassAndGroup,
@@ -1075,10 +1075,10 @@ describe('registration access', () => {
   it('authorizes only the matching bearer token', () => {
     const token = deriveRegistrationEditToken(registration, secret)
 
-    expect(authorizeRegistrationEdit({ headers: { authorization: `Bearer ${token}` } }, registration)).toBe(token)
-    expect(() => authorizeRegistrationEdit({ headers: {} }, registration)).toThrow('404 not found')
+    expect(authorizeRegistrationAccess({ headers: { authorization: `Bearer ${token}` } }, registration)).toBe(token)
+    expect(() => authorizeRegistrationAccess({ headers: {} }, registration)).toThrow('404 not found')
     expect(() =>
-      authorizeRegistrationEdit({ headers: { Authorization: 'Bearer another-secret' } }, registration)
+      authorizeRegistrationAccess({ headers: { Authorization: 'Bearer another-secret' } }, registration)
     ).toThrow('404 not found')
   })
 
@@ -1086,25 +1086,26 @@ describe('registration access', () => {
     const token = deriveRegistrationEditToken(registration, secret)
 
     expect(
-      authorizeRegistrationEdit(
+      authorizeRegistrationAccess(
         { headers: { Authorization: 'Bearer cognito-id-token', 'x-registration-token': token } },
         registration
       )
     ).toBe(token)
-    expect(() => authorizeRegistrationEdit({ headers: { 'X-Registration-Token': `${token}x` } }, registration)).toThrow(
-      '404 not found'
-    )
+    expect(() =>
+      authorizeRegistrationAccess({ headers: { 'X-Registration-Token': `${token}x` } }, registration)
+    ).toThrow('404 not found')
   })
 
-  it('allows a tokenless read only for a legacy registration', () => {
-    const legacyRegistration = { eventId: registration.eventId, id: registration.id }
-    const expected = deriveRegistrationEditToken(legacyRegistration, secret)
+  it('reads a missing token version as the first one, and requires the token all the same', () => {
+    const unversioned = { eventId: registration.eventId, id: registration.id }
+    const token = getRegistrationEditToken(unversioned)
 
-    expect(authorizeRegistrationRead({ headers: {} }, legacyRegistration)).toBe(expected)
-    expect(() => authorizeRegistrationRead({ headers: {} }, registration)).toThrow('404 not found')
-    expect(() =>
-      authorizeRegistrationRead({ headers: { Authorization: 'Bearer invalid' } }, legacyRegistration)
-    ).toThrow('404 not found')
+    expect(token).toBe(getRegistrationEditToken({ ...unversioned, editTokenVersion: 1 }))
+    expect(authorizeRegistrationAccess({ headers: { Authorization: `Bearer ${token}` } }, unversioned)).toBe(token)
+    expect(() => authorizeRegistrationAccess({ headers: {} }, unversioned)).toThrow('404 not found')
+    expect(() => authorizeRegistrationAccess({ headers: { Authorization: 'Bearer invalid' } }, unversioned)).toThrow(
+      '404 not found'
+    )
   })
 
   it('derives one stable token until its version is changed', () => {
