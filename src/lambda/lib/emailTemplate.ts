@@ -6,7 +6,12 @@ import {
   TemplateDoesNotExistException,
   UpdateTemplateCommand,
 } from '@aws-sdk/client-ses'
-import { explainTemplateRejection, findEmailTemplateError, findGeneratedTemplateError } from '../../lib/emailTemplate'
+import {
+  explainTemplateRejection,
+  findEmailTemplateError,
+  findGeneratedTemplateError,
+  sesTemplateName,
+} from '../../lib/emailTemplate'
 import { EMAIL_TEMPLATE_IDS } from '../../lib/emailTemplateIds'
 import { stageTitle } from '../../lib/env'
 import { mapWithConcurrency } from '../../lib/utils'
@@ -68,7 +73,7 @@ const updateOrCreateTemplate = async (language: Language, template: EmailTemplat
  * Generated parts the check refuses are a 400 naming the language.
  */
 const sesTemplate = async (id: string, language: Language, source: string): Promise<EmailTemplateContent> => {
-  const template = await markdownToTemplate(`${id}-${CONFIG.stackName}-${language}`, source)
+  const template = await markdownToTemplate(sesTemplateName(id, CONFIG.stackName, language), source)
   const message = findGeneratedTemplateError(template)
   if (message) throw httpError(400, { language, message })
   return { ...template, SubjectPart: stageTitle(template.SubjectPart ?? '', CONFIG.stageName) }

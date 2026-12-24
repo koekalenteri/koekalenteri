@@ -3,9 +3,16 @@ import {
   findEmailTemplateError,
   findGeneratedTemplateError,
   findTemplateError,
+  sesTemplateName,
 } from './emailTemplate'
 
 describe('emailTemplate', () => {
+  describe('sesTemplateName', () => {
+    it("names the stack's copy of a template in one language", () => {
+      expect(sesTemplateName('registration', 'koekalenteri-dev', 'fi')).toBe('registration-koekalenteri-dev-fi')
+    })
+  })
+
   describe('findTemplateError', () => {
     it.each([
       ['plain text', 'Hei!'],
