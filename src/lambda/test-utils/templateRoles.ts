@@ -135,9 +135,6 @@ const functionPolicy = (policy: unknown, { evaluate, resources }: TemplateEvalua
   throw new Error(`${where}: ${name} is not a policy this check understands`)
 }
 
-/** The event types SAM generates no role for. */
-const EVENTS_WITHOUT_ROLE = new Set(['Api', 'SNS'])
-
 /**
  * The properties of a function, or of the Globals' functions, that are read here or bring neither a
  * role nor a grant. Others do: `Tracing`, `DeadLetterQueue`, `DeploymentPreference`, `VpcConfig`, `Role`.
@@ -166,6 +163,9 @@ const SCHEDULE_PROPERTIES = new Set([
   'State',
 ])
 
+/** The same for an SNS event, whose `SqsSubscription` grants the function a queue. */
+const SNS_PROPERTIES = new Set(['FilterPolicy', 'FilterPolicyScope', 'Region', 'Topic'])
+
 const refuseOtherProperties = (properties: Record<string, unknown>, known: ReadonlySet<string>, where: string) => {
   const other = Object.keys(properties).find((name) => !known.has(name))
   if (other) throw new Error(`${where}: ${other} is not a property this check knows`)
@@ -186,13 +186,20 @@ const functionRoles = (
   })
   for (const [name, event] of Object.entries(recordField(properties, 'Events'))) {
     const type = isRecord(event) ? stringField(event, 'Type') : undefined
-    if (type && EVENTS_WITHOUT_ROLE.has(type)) continue
-    if (!isRecord(event) || type !== 'ScheduleV2') throw new Error(`${id}: ${type} is not an event this check knows`)
-    const schedule = recordField(event, 'Properties')
-    refuseOtherProperties(schedule, SCHEDULE_PROPERTIES, `${id} ${name}`)
+    // None of an Api event's properties brings a role or a grant.
+    if (type === 'Api') continue
+    if (!isRecord(event) || (type !== 'ScheduleV2' && type !== 'SNS')) {
+      throw new Error(`${id}: ${type} is not an event this check knows`)
+    }
+    const eventProperties = recordField(event, 'Properties')
+    if (type === 'SNS') {
+      refuseOtherProperties(eventProperties, SNS_PROPERTIES, `${id} ${name}`)
+      continue
+    }
+    refuseOtherProperties(eventProperties, SCHEDULE_PROPERTIES, `${id} ${name}`)
     // SAM hands this role no boundary of the function's or the Globals'.
     roles.set(`${id}${name}Role`, {
-      boundary: evaluator.evaluate(schedule.PermissionsBoundary),
+      boundary: evaluator.evaluate(eventProperties.PermissionsBoundary),
       statements: [
         {
           actions: ['lambda:InvokeFunction'],
@@ -205,17 +212,17 @@ const functionRoles = (
   return roles
 }
 
-const writtenRole = (
-  id: string,
-  properties: Record<string, unknown>,
-  { evaluate }: TemplateEvaluator
-): TemplateRole => ({
-  boundary: evaluate(properties.PermissionsBoundary),
+/** The inline policies of a role written out in a template. */
+const inlineStatements = (id: string, role: Record<string, unknown>, { evaluate }: TemplateEvaluator) =>
+  listField(role, 'Policies').flatMap((policy) =>
+    policyStatements(isRecord(policy) ? evaluate(policy.PolicyDocument) : undefined, id)
+  )
+
+const writtenRole = (id: string, properties: Record<string, unknown>, evaluator: TemplateEvaluator): TemplateRole => ({
+  boundary: evaluator.evaluate(properties.PermissionsBoundary),
   statements: [
-    ...listField(properties, 'ManagedPolicyArns').map((arn) => managedPolicy(evaluate(arn), id)),
-    ...listField(properties, 'Policies').flatMap((policy) =>
-      policyStatements(evaluate(isRecord(policy) ? policy.PolicyDocument : undefined), id)
-    ),
+    ...listField(properties, 'ManagedPolicyArns').map((arn) => managedPolicy(evaluator.evaluate(arn), id)),
+    ...inlineStatements(id, properties, evaluator),
   ],
 })
 
@@ -254,13 +261,11 @@ export const templateRoles = (templateText: string, stage: string): Map<string, 
  * What a role written out in a plain CloudFormation template is granted there: its inline policies and
  * every managed policy whose `Roles` name it.
  */
-export const attachedStatements = (roleId: string, { evaluate, resources }: TemplateEvaluator): PolicyStatement[] => {
+export const attachedStatements = (roleId: string, evaluator: TemplateEvaluator): PolicyStatement[] => {
+  const { evaluate, resources } = evaluator
   const role = recordField(recordField(resources, roleId), 'Properties')
   if ('ManagedPolicyArns' in role) throw new Error(`${roleId}: a managed policy attached by its ARN`)
   const roleName = evaluate({ Ref: roleId })
-  const inline = listField(role, 'Policies').flatMap((policy) =>
-    policyStatements(isRecord(policy) ? evaluate(policy.PolicyDocument) : undefined, roleId)
-  )
   const managed = Object.entries(resources).flatMap(([id, resource]) => {
     const type = isRecord(resource) ? stringField(resource, 'Type') : undefined
     if (type === 'AWS::IAM::Policy' || type === 'AWS::IAM::RolePolicy') {
@@ -271,5 +276,5 @@ export const attachedStatements = (roleId: string, { evaluate, resources }: Temp
     const roles = listField(properties, 'Roles').map(evaluate)
     return roles.includes(roleName) ? policyStatements(evaluate(properties.PolicyDocument), id) : []
   })
-  return [...inline, ...managed]
+  return [...inlineStatements(roleId, role, evaluator), ...managed]
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { watch } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
@@ -75,8 +76,9 @@ async function concatYAML() {
   output = output.replace(marker, generated + marker)
 
   await fs.mkdir(path.dirname(outputFile), { recursive: true })
-  // Renamed into place: two test files build at the same time, and neither may read half a file.
-  const temporaryFile = `${outputFile}.${process.pid}`
+  // Renamed into place, so that nobody reads half a file. The name is each build's own: two test files
+  // build at the same time, and so does watch mode when two template files are saved together.
+  const temporaryFile = `${outputFile}.${randomUUID()}`
   await fs.writeFile(temporaryFile, output)
   await fs.rename(temporaryFile, outputFile)
   console.log(`✅ Concatenated ${files.length} files into ${outputFile}`)

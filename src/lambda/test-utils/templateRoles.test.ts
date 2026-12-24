@@ -150,6 +150,10 @@ describe('templateRoles', () => {
         properties: `      Events:
         Request:
           Type: Api
+        Notice:
+          Type: SNS
+          Properties:
+            Topic: some-topic
         Nightly:
           Type: ScheduleV2
           Properties:
@@ -228,6 +232,11 @@ ${boundary}
       event('{Type: ScheduleV2, Properties: {DeadLetterConfig: {Type: SQS}}}'),
       /One: DeadLetterConfig is not a property/,
     ],
+    [
+      'a topic that reaches the function through a queue',
+      event('{Type: SNS, Properties: {Topic: !Ref EventTable, SqsSubscription: true}}'),
+      /One: SqsSubscription is not a property/,
+    ],
     ['a policy that is not a map', policy('AmazonS3FullAccess'), /not a map/],
     ['a SAM policy template it does not know', policy('SQSPollerPolicy: {}'), /SQSPollerPolicy is not a policy/],
     ['a Ref to no managed policy', policy('!Ref EventTable'), /not a map/],
@@ -295,7 +304,8 @@ ${others}`),
 
   it.each([
     ['a policy attached by its ARN', '{ManagedPolicyArns: [some-arn]}', '', /attached by its ARN/],
-    ['a policy resource of another type', '{}', '  Other:\n    Type: AWS::IAM::RolePolicy', /AWS::IAM::RolePolicy/],
+    ['an AWS::IAM::Policy', '{}', '  Other:\n    Type: AWS::IAM::Policy', /AWS::IAM::Policy is not/],
+    ['an AWS::IAM::RolePolicy', '{}', '  Other:\n    Type: AWS::IAM::RolePolicy', /AWS::IAM::RolePolicy is not/],
   ])('refuses %s', (_, role, others, message) => {
     expect(() => statementsOf(role, others)).toThrow(message)
   })

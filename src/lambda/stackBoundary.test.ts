@@ -1,7 +1,7 @@
 import type { PolicyStatement } from './test-utils/templateRoles'
 import { readFileSync } from 'node:fs'
 import { buildTemplate } from './test-utils/builtTemplate'
-import { parseTemplate, recordField, templateEvaluator } from './test-utils/cloudFormation'
+import { isRecord, listField, parseTemplate, recordField, templateEvaluator } from './test-utils/cloudFormation'
 import { attachedStatements, policyStatements, templateRoles } from './test-utils/templateRoles'
 
 /**
@@ -71,12 +71,12 @@ describe.each(STAGES)('the roles of koekalenteri-%s', (stage) => {
 
 /**
  * What the templates no longer grant but a deployed version still uses, prod's included: it stays in
- * the boundary until every stack runs a version without it (aws/README.md). Action names, as written.
+ * the boundary until every stack runs a version without it (aws/README.md). The resource is written as
+ * the template granted it, with the account and region below, for one stage or `*`.
  */
-const STILL_DEPLOYED = new Set<string>()
+const STILL_DEPLOYED: { action: string; resource: string }[] = []
 
 const TABLES = 'arn:aws:dynamodb:eu-north-1:123456789012:table'
-const FUNCTIONS = 'arn:aws:lambda:eu-north-1:123456789012:function'
 
 describe('StackBoundary', () => {
   const outside = (action: string, resource: string) =>
@@ -97,30 +97,49 @@ describe('StackBoundary', () => {
     ['dynamodb:GetItemX', `${TABLES}/event-table-v3-koekalenteri-dev`],
     ['dynamodb:GetItem', `${TABLES}/event-table-v3-koekalenteri-device`],
     ['dynamodb:GetItem', `x${TABLES}/event-table-v3-koekalenteri-dev`],
-    ['dynamodb:GetItem', `${TABLES}/other-table`],
     ['dynamodb:GetItem', '*'],
-    ['s3:GetObject', 'arn:aws:s3:::koekalenteri-dev/template'],
-    ['s3:GetObject', 'arn:aws:s3:::other-bucket/file'],
-    ['lambda:InvokeFunction', `${FUNCTIONS}:other`],
-    ['execute-api:ManageConnections', 'arn:aws:execute-api:eu-north-1:123456789012:a1b2c3d4e5/dev/GET/event'],
-    ['rum:PutRumEvents', 'arn:aws:rum:eu-north-1:123456789012:appmonitor/Other'],
   ])('does not cover %s on %s', (action, resource) => {
     expect(outside(action, resource)).toEqual([`${action} on ${resource}`])
+  })
+
+  // A wider pattern still covers every grant, so the comparisons cannot see one.
+  it('is limited to these resources', () => {
+    const here = 'eu-north-1:123456789012'
+    const perStack = (...patterns: string[]) =>
+      STAGES.flatMap((stage) => patterns.map((pattern) => pattern.replace('<stack>', `koekalenteri-${stage}`)))
+    const bucket = 'arn:aws:s3:::<stack>-event-attachments'
+
+    expect(
+      listField(isRecord(boundaryDocument) ? boundaryDocument : {}, 'Statement').map((statement) =>
+        isRecord(statement) ? [statement.Sid, listField(statement, 'Resource')] : statement
+      )
+    ).toEqual([
+      ['Tables', perStack(`${TABLES}/*-<stack>`, `${TABLES}/*-<stack>/index/*`)],
+      ['Attachments', perStack(bucket, `${bucket}/*`)],
+      ['Functions', perStack(`arn:aws:lambda:${here}:function:<stack>-*`)],
+      ['WebSocketConnections', [`arn:aws:execute-api:${here}:*/*/POST/@connections/*`]],
+      ['RumEvents', [`arn:aws:rum:${here}:appmonitor/Koekalenteri-koekalenteri-*`]],
+      ['AnyResource', ['*']],
+    ])
   })
 
   // The other direction of the comparison above: a boundary wider than the templates limits nothing.
   // What is on every resource must be granted on every resource.
   it('has no action or resource the templates do not need', () => {
-    const grants = STAGES.flatMap((stage) =>
+    const granted = STAGES.flatMap((stage) =>
       [...templateRoles(stackTemplate, stage).values()].flatMap((role) => role.statements)
-    ).flatMap(({ actions, resources }) => actions.flatMap((action) => resources.map((on) => ({ action, on }))))
+    ).flatMap(({ actions, resources }) =>
+      actions.flatMap((action) => resources.map((resource) => ({ action, resource })))
+    )
+    const grants = [...granted, ...STILL_DEPLOYED]
     const isNeeded = (action: string, pattern: string) =>
       grants.some(
         (grant) =>
-          coversAction(action, grant.action) && (pattern === '*' ? grant.on === '*' : covers(pattern, grant.on))
+          coversAction(action, grant.action) &&
+          (pattern === '*' ? grant.resource === '*' : covers(pattern, grant.resource))
       )
     const unneeded = boundary.flatMap(({ actions, resources }) => [
-      ...actions.filter((action) => !STILL_DEPLOYED.has(action) && !resources.some((on) => isNeeded(action, on))),
+      ...actions.filter((action) => !resources.some((on) => isNeeded(action, on))),
       ...resources.filter((on) => !actions.some((action) => isNeeded(action, on))),
     ])
 

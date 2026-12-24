@@ -30,7 +30,7 @@ written out in the template (KOE-1572) and keep the deploy to the `koekalenteri-
 `-prod` stacks and their resources. A change to the template is deployed by hand with administrator
 credentials and no parameter overrides: a parameter left out keeps the value the stack has, and
 `ProviderExists` must stay `false`, because this stack owns the account's OIDC provider. Deploy it from
-a checkout that contains `origin/main`, never from an older version: a template without a parameter
+a checkout that contains `origin/main` as it is after a `git fetch`, never from an older version: a template without a parameter
 drops the parameter, and what it required, without a word:
 
 ```sh
@@ -56,15 +56,18 @@ It is taken into use in this order:
    deploy the template from it with the command above. It creates the policy and requires nothing, so
    every stack deploys as before. A stack that names a policy that does not exist fails to deploy and
    rolls back.
-2. Merge, and let dev, test and prod be deployed in their usual order. In between, a version from
-   before the boundary, such as a hotfix of the current prod version or a branch dispatched to test,
-   still deploys to any of them, and takes the boundary off the roles of a stack that had it.
-3. After the dev deploy, and before a prod release, open something on dev that reads the Kennelliitto
-   parameters and something that reads the Paytrail ones: look up a dog that is not in the calendar
-   yet, and start a payment. Do it more than an hour after the deploy: a running function keeps the
-   parameters it has read for that long. The parameters are encrypted, and that they can be read under
-   the boundary is concluded from the documentation, not tried.
-4. **Once all three have been deployed with it**, and right before requiring it, check that none of
+   From here until the merge, deploy the template only from that branch: `main` does not have the
+   policy yet, and would remove it.
+2. Merge, which deploys dev.
+3. **Before a prod release**, try on dev that the functions can read their encrypted parameters. That
+   they can under the boundary is concluded from the documentation, not tried.
+   - Kennelliitto: look up a dog that is not in the calendar yet, more than an hour after the deploy. A
+     running function keeps these parameters for that long.
+   - Paytrail: start a payment with a function started after the deploy. A running function keeps
+     these parameters for as long as it lives, so check in the payment function's log that the request
+     went to a log stream that began, with an `INIT_START` line, after the deploy.
+4. Let test and prod be deployed in their usual order.
+5. **Once all three have been deployed with it**, and right before requiring it, check that none of
    their roles is left without it. This must print nothing:
 
    ```sh
@@ -73,7 +76,7 @@ It is taken into use in this order:
      | grep -E ':role/koekalenteri-(dev|test|prod)-' | grep -v ':policy/koekalenteri-stack-boundary$'
    ```
 
-   Then require it, from an up-to-date `main`:
+   Then require it, from `main` after a `git fetch` and `git pull --ff-only`:
 
    ```sh
    aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
@@ -81,13 +84,17 @@ It is taken into use in this order:
      --parameter-overrides RequireBoundary=true
    ```
 
-From then on only a version that has the boundary change deploys, to any of the stacks: an older one
-would take the boundary off the roles. A hotfix starts from a version that has it, and a branch
-dispatched to test is rebased on one.
+Between steps 2 and 5 a version from before the boundary, such as a hotfix of the current prod version
+or a branch dispatched to test, still deploys to any of the stacks, and takes the boundary off the
+roles of a stack that had it.
+
+Once it is required, only a version that has the boundary change deploys, to any of the stacks: an
+older one would take the boundary off the roles. A hotfix starts from a version that has it, and a
+branch dispatched to test is rebased on one.
 
 If an older version must go out all the same, run the last command with `RequireBoundary=false` first,
 from `main` and not from the older version. Afterwards deploy a version that has the boundary to that
-stack, run the check of step 4 again, and set `RequireBoundary=true` again.
+stack, run the check of step 5 again, and set `RequireBoundary=true` again.
 
 A new grant in `template/` that the boundary does not cover fails `src/lambda/stackBoundary.test.ts`.
 Add it to `StackBoundary` and deploy the template by hand **before** the merge: the stack would deploy
