@@ -1739,6 +1739,7 @@
   "updateData": "Update $t({{data}}) from The Finnish Kennel Club API",
   "user": {
     "added": "User '{{name}}' added, with email '{{email}}'",
+    "addFailed": "Adding the user failed. Please try again.",
     "admin": "Koekalenteri administrator",
     "adminRoles": "The Koekalenteri administrator has admin rights to all organizations",
     "createDialog": {
@@ -1765,6 +1766,7 @@
     "judge": "Judge",
     "lastSeen": "Last login",
     "officer": "Officer",
+    "ownRolesRefused": "You cannot change your own roles. Ask another administrator to change them.",
     "roleAdded": "User '{{name}}' ('{{email}}') was granted access to organization '{{organizer}}'",
     "roles": {
       "admin": "Organization administrator",

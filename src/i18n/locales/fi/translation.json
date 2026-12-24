@@ -1739,6 +1739,7 @@
   "updateData": "Päivitä $t({{data}}, lowercase) Kennelliiton rajapinnasta",
   "user": {
     "added": "Käyttäjä '{{name}}' lisätty, sähköpostilla '{{email}}'",
+    "addFailed": "Käyttäjän lisääminen epäonnistui. Yritä uudelleen.",
     "admin": "Koekalenterin pääkäyttäjä",
     "adminRoles": "Koekalenterin pääkäyttäjällä on pääkäyttäjä-oikeus kaikkiin yhdistyksiin",
     "createDialog": {
@@ -1765,6 +1766,7 @@
     "judge": "Tuomari",
     "lastSeen": "Viimeinen kirjautuminen",
     "officer": "Koetoimitsija",
+    "ownRolesRefused": "Et voi muuttaa omia roolejasi. Pyydä muutos toiselta pääkäyttäjältä.",
     "roleAdded": "Käyttäjälle '{{name}}' ('{{email}}') lisätty oikeus yhdistykseen '{{organizer}}'",
     "roles": {
       "admin": "Yhdistyksen pääkäyttäjä",

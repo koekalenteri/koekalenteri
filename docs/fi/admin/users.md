@@ -23,8 +23,8 @@ yhdistyksen pääkäyttäjä tai koekalenterin pääkäyttäjä, kuten alla kerr
 | *{t:user.roles.admin}* | sama kuin koesihteeri, ja lisäksi yhdistyksen käyttäjien roolit |
 | *{t:user.admin}* | SNJ:n koekalenterivastaava: kaikkien yhdistysten oikeudet sekä yhdistysten, tapahtumatyyppien ja viestipohjien ylläpito |
 
-Yhdistyksen pääkäyttäjä ei voi muokata omia roolejaan, ja koekalenterin pääkäyttäjän oikeuden
-antaa vain toinen koekalenterin pääkäyttäjä.
+Kukaan ei voi muokata omia roolejaan, ei koekalenterin pääkäyttäjäkään. Koekalenterin pääkäyttäjän
+oikeuden antaa vain toinen koekalenterin pääkäyttäjä.
 
 ## Käyttäjälistaus
 
@@ -42,7 +42,8 @@ Painike **{t:create}** avaa ikkunan **{t:user.createDialog.title}**. Siihen kirj
 *{t:user.createDialog.organization}*, *{t:user.createDialog.role}*,
 *{t:user.createDialog.email}* ja *{t:user.createDialog.name}*. Kun ikkuna tallennetaan, henkilö
 saa sähköpostiin viestin *{t:emailTemplate.access}*, jossa kerrotaan annettu oikeus ja linkki
-Koekalenteriin. Jos osoitteella on jo käyttäjä, uusi rooli lisätään sille.
+Koekalenteriin. Jos osoitteella on jo käyttäjä, uusi rooli lisätään sille. Omalle osoitteelle
+roolia ei voi antaa, ei koekalenterin pääkäyttäjäkään.
 
 ## Roolien muokkaaminen
 
