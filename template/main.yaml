@@ -91,6 +91,8 @@ Conditions:
   # Dev and prod alarm, and mail the alarm topic's subscriber.
   IsTestStage: !Equals [!Ref StageNameParam, test]
   IsNotTestStage: !Not [!Condition IsTestStage]
+  # Only dev's user pool client accepts a sign-in from a locally run frontend (KOE-1618).
+  IsDevStage: !Equals [!Ref StageNameParam, dev]
   # Without an address the topic still takes the alarms; nothing is subscribed to it.
   SendsAlarmEmail: !And [!Condition IsNotTestStage, !Not [!Equals [!Ref AlarmEmail, '']]]
 

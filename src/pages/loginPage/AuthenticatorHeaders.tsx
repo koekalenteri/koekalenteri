@@ -41,8 +41,9 @@ const AccountRecoveryHeader = () => (
 )
 
 /**
- * The routes this user pool can reach that carry a heading. Sign in and sign up have none; the MFA
- * and passkey routes stay Amplify's own, since the pool has neither.
+ * The routes a user of this app can reach that carry a heading. Sign in and sign up have none; the MFA
+ * and passkey routes stay Amplify's own, since the app has no view for setting up MFA and the pool has
+ * no passkeys.
  */
 export const authenticatorComponents = {
   ConfirmResetPassword: { Header: ResetPasswordHeader },

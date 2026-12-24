@@ -9,12 +9,13 @@ import { fiAuthenticationDict } from './auth'
 const amplifyTexts = new Set<string>([...Object.keys(translations.en), ...Object.values(DefaultTexts)])
 
 /**
- * Texts the login can never show in this app, each with the reason. The user pool has no MFA, no
- * phone number, no passwordless sign-in and no sign-up attributes beyond the email
- * (`template/cognito.yaml`); the Authenticator signs in with email and Google only
- * (`src/pages/LoginPage.tsx`).
+ * Texts the login can never show in this app, each with the reason. The user pool has no phone
+ * number, no passwordless sign-in and no sign-up attributes beyond the email, and its MFA is optional
+ * with no view for setting it up (`template/cognito.yaml`); the Authenticator signs in with email and
+ * Google only (`src/pages/LoginPage.tsx`).
  */
-const NO_MFA = 'MFA is off in the user pool: the confirm sign in, select MFA and setup routes are never reached'
+const NO_MFA =
+  'MFA is optional and the app has no view for setting it up: the confirm sign in, select MFA and setup routes are never reached'
 const NO_PHONE = 'the user pool has no phone number and sends no SMS'
 const NO_PASSWORDLESS =
   'the pool client allows USER_PASSWORD_AUTH only, so the passwordless and passkey views never open'
