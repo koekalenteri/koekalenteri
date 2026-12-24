@@ -420,11 +420,6 @@ describe('paymentVerifyLambda', () => {
         returned: 'ok',
         row: { status: 'fail', statusAt: ago(2 * HOUR) },
       },
-      {
-        name: 'a delayed payment settled days after it was created',
-        returned: 'ok',
-        row: { createdAt: ago(72 * HOUR), status: 'ok', statusAt: ago(MINUTE) },
-      },
       { name: 'a pending payment the callback has not reached', returned: 'pending', row: { status: 'new' } },
       {
         name: 'a pending payment recorded a minute ago',
@@ -472,6 +467,11 @@ describe('paymentVerifyLambda', () => {
         returned: 'fail',
         row: { createdAt: ago(24 * HOUR), status: 'pending', statusAt: ago(MINUTE) },
       },
+      {
+        name: 'a delayed payment settled days after it was created',
+        returned: 'ok',
+        row: { createdAt: ago(72 * HOUR), status: 'ok', statusAt: ago(MINUTE) },
+      },
       { name: 'a payment pending for an hour', returned: 'pending', row: { status: 'pending', statusAt: ago(HOUR) } },
       { name: 'a payment delayed for days', returned: 'delayed', row: { status: 'delayed', statusAt: ago(48 * HOUR) } },
       { name: 'a payment failed exactly an hour ago', returned: 'fail', row: { status: 'fail', statusAt: ago(HOUR) } },
@@ -482,6 +482,19 @@ describe('paymentVerifyLambda', () => {
       // toHaveBeenCalledWith takes a key that is undefined for a missing one, as JSON does.
       expect(mockResponse).toHaveBeenCalledWith(200, answer(returned, returned === 'fail' ? 'error' : 'ok'), event)
       expect(mockSettleFailedTransaction).toHaveBeenCalledTimes(returned === 'fail' ? 1 : 0)
+    })
+
+    // The first call settles the row, which gives it a new status time.
+    it('leaves it out each time the same failed return comes on a payment over a day old', async () => {
+      const createdAt = ago(25 * HOUR)
+
+      await returnWith('fail', { createdAt, status: 'pending', statusAt: ago(24 * HOUR) })
+      await returnWith('fail', { createdAt, status: 'fail', statusAt: ago(0) })
+
+      expect(mockResponse).toHaveBeenCalledTimes(2)
+      expect(mockResponse).toHaveBeenNthCalledWith(1, 200, answer('fail', 'error'), event)
+      expect(mockResponse).toHaveBeenNthCalledWith(2, 200, answer('fail', 'error'), event)
+      expect(mockSettleFailedTransaction).toHaveBeenCalledTimes(2)
     })
 
     it('leaves it out of the error answer after an hour', async () => {

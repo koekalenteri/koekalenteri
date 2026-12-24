@@ -205,6 +205,16 @@ describe('paymentResultLoader', () => {
       }
     )
 
+    // An unconfirmed return says nothing of the payment, whatever its address claims (KOE-1484).
+    it('goes to the entry as refused when none is known and a refused return says ok', async () => {
+      vi.mocked(verifyPayment).mockResolvedValue({ ...answer, paymentStatus: 'ok', status: 'refused' })
+
+      const response = await returnTo('https://example.test/p/success?checkout-status=ok&signature=signature')
+
+      expect(response.headers.get('Location')).toBe('/r/event-1/registration-1?payment=refused')
+      expect(enqueueSnackbar).not.toHaveBeenCalled()
+    })
+
     // The payer lands on the entry's page, not the payment page, when the provider reported a payment.
     it('is the stored one after a successful return that could not be verified', async () => {
       keepPaymentEditToken('event-1', 'registration-1', 'stored-token')

@@ -12,7 +12,7 @@ covers:
   - src/pages/components/RegistrationEventInfo.tsx
   - src/pages/components/RegistrationForm.tsx
   - src/lib/registration.ts
-sourceHash: fe8909
+sourceHash: 033148
 ---
 
 The link in your confirmation email opens your entry's own page, headed **{t:entryList}**. The
@@ -49,12 +49,13 @@ and the status updates by itself in a moment. If the return from the payment can
 page says *{t:registration.notifications.paymentNotConfirmed}* and goes back to the choice of payment
 method.
 
-The return from the payment opens your entry for about an hour after the payment was processed. If you
-open it later, or it cannot be verified, and it opens in another tab or browser than the one you left
-to pay in, the page only says what became of the payment. Go back to the tab where you started the
-payment, or open the entry from the link in your confirmation email. When the trial is paid at entry,
-the confirmation is sent only once the payment has succeeded: if the payment failed and you have
-received no email, enter again.
+The return from the payment opens your entry for about an hour after the payment was processed, and
+for a day at most from when you started to pay. If you open it later, or it cannot be verified, and
+it opens in another tab or browser than the one you left to pay in, the page only says what became
+of the payment. Go back to the tab where you started the payment, or open the entry from the link in
+your confirmation email. When the trial is paid at entry, the confirmation is sent only once the
+payment has succeeded: if the payment failed and you have received no email, enter again or contact
+the trial secretary.
 
 !shot[PaymentReturnNotice/payment-return-failed] A return from a failed payment, opened late
 

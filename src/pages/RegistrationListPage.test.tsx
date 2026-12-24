@@ -996,6 +996,20 @@ describe('RegistrationListPage', () => {
     })
   })
 
+  it('shows the entry, not the payment return, when the entry opens', async () => {
+    vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
+      ...unpaidRegistrationWithStaticDates,
+      payment: owing,
+    })
+    await renderWithRouter('/r/test1/unpaid-nou-registration?payment=failed')
+    await flushPromises()
+
+    expect(screen.getByRole('heading', { name: 'entryList' })).toBeInTheDocument()
+    expect(screen.getByText('paymentDetails')).toBeInTheDocument()
+    expect(screen.queryByText('registration.paymentReturn.failed')).not.toBeInTheDocument()
+    expect(enqueueSnackbar).not.toHaveBeenCalled()
+  })
+
   // Where the saved route goes next: it keeps the verifying mark until the picture has money standing.
   it.each([
     [

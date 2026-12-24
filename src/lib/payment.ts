@@ -336,8 +336,8 @@ export const isStalePendingPayment = (createdAt?: string, statusAt?: string) =>
 /** How long after a payment last moved its return is still answered with the entry's edit token (KOE-1625). */
 export const PAYMENT_RETURN_FRESH_MS = 60 * 60 * 1000
 
-/** The same from the payment's creation while its row is behind the return: long enough for a slow payer, and it always ends. */
-export const UNRECORDED_PAYMENT_RETURN_FRESH_MS = 24 * 60 * 60 * 1000
+/** The outer limit, from the payment's creation, which no later status moves: long enough for a slow payer. */
+export const PAYMENT_RETURN_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 /** What the freshness of a payment return reads of the stored transaction. */
 type ReturnedPayment = Pick<JsonTransaction, 'createdAt' | 'status' | 'statusAt'>
@@ -354,17 +354,19 @@ const isBehindReturn = (status: JsonTransaction['status'], returned: JsonTransac
 }
 
 /**
- * Whether a payment return is recent enough to be answered with the entry's edit token. `returned` is
- * the status the verified return carries, `transaction` the row as read before the return settles it;
- * the times are the row's own. A missing or unreadable time is never fresh (KOE-1625).
+ * Whether a payment return is recent enough to be answered with the entry's edit token: within the
+ * outer limit from the payment's creation, and either ahead of the stored row or within an hour of
+ * the row's last move. `returned` is the status the verified return carries, `transaction` the row as
+ * read before the return settles it; the times are the row's own. A missing or unreadable time is
+ * never fresh (KOE-1625).
  */
 export const isPaymentReturnFresh = (
   transaction: ReturnedPayment,
   returned: JsonTransaction['status'] | undefined
 ): boolean =>
-  isBehindReturn(transaction.status, returned)
-    ? ageOf(transaction.createdAt) < UNRECORDED_PAYMENT_RETURN_FRESH_MS
-    : ageOf(transaction.statusAt ?? transaction.createdAt) < PAYMENT_RETURN_FRESH_MS
+  ageOf(transaction.createdAt) < PAYMENT_RETURN_MAX_AGE_MS &&
+  (isBehindReturn(transaction.status, returned) ||
+    ageOf(transaction.statusAt ?? transaction.createdAt) < PAYMENT_RETURN_FRESH_MS)
 
 /**
  * A payment Paytrail is still working on: a payment transaction, pending, younger than the stale

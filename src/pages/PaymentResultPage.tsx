@@ -9,9 +9,14 @@ import { reportError } from '../lib/client/error'
 import { readPaymentEditToken } from '../lib/client/storage'
 import { Path } from '../routeConfig'
 
-/** What a return without an edit token came to, for the entry's page to say. */
+/** What a payment return came to, read in this order: a refused return says nothing of the payment. */
 const getPaymentReturn = (response: VerifyPaymentResponse, checkoutStatus: string | undefined): PaymentReturn => {
+  // The signature did not verify, so `checkout-status` is unverified too: nothing confirms a
+  // payment, and nothing will, so waiting for one would leave the payer stuck (KOE-1484).
   if (response.status === 'refused') return 'refused'
+  // The payment provider has already reported a successful payment. If the
+  // subsequent verification has a transient error, still show the payment
+  // status page instead of offering payment again.
   if (checkoutStatus === 'ok') return 'verifying'
   return response.paymentStatus === 'fail' ? 'failed' : 'pending'
 }
@@ -37,26 +42,20 @@ export const paymentResultLoader = async ({ request }: LoaderFunctionArgs) => {
     if (response?.eventId && response.registrationId) {
       const { eventId, registrationId } = response
       const editToken = response.editToken ?? readPaymentEditToken(eventId, registrationId) ?? returnEditToken
+      const paymentReturn = getPaymentReturn(response, params['checkout-status'])
       // A late return in a tab that did not start the payment: the entry's page says what the payment
       // came to and where the entry opens from (KOE-1625).
       if (!editToken) {
-        const paymentReturn = getPaymentReturn(response, params['checkout-status'])
         return redirect(`${Path.registration({ eventId, id: registrationId })}?payment=${paymentReturn}`)
       }
       const registration = { editToken, eventId, id: registrationId }
-      // The signature did not verify, so `checkout-status` is unverified too: nothing confirms a
-      // payment, and nothing will, so waiting for one would leave the payer stuck (KOE-1484).
-      if (response.status === 'refused') {
+      if (paymentReturn === 'verifying') {
+        return redirect(`${Path.registrationOk(registration)}?payment=${paymentReturn}`)
+      }
+      if (paymentReturn === 'refused') {
         enqueueSnackbar(t('registration.notifications.paymentNotConfirmed'), { variant: 'error' })
-        return redirect(Path.payment(registration))
       }
-      // The payment provider has already reported a successful payment. If the
-      // subsequent verification has a transient error, still show the payment
-      // status page instead of offering payment again.
-      if (params['checkout-status'] === 'ok') {
-        return redirect(`${Path.registrationOk(registration)}?payment=verifying`)
-      }
-      if (response.paymentStatus === 'fail') {
+      if (paymentReturn === 'failed') {
         enqueueSnackbar(t('registration.notifications.paymentFailed'), { variant: 'info' })
       }
       return redirect(Path.payment(registration))
