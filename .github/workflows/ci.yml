@@ -32,6 +32,8 @@ jobs:
 
       - name: Get base commit
         id: base-commit
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             # For PRs, output empty string as base is ignored anyway
@@ -41,7 +43,7 @@ jobs:
             BEFORE_SHA="${{ github.event.before }}"
             if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" == "0000000000000000000000000000000000000000" ]]; then
               # If this is a new branch, compare with the default branch
-              echo "sha=$(git merge-base origin/${{ github.event.repository.default_branch }} ${{ github.sha }})" >> "$GITHUB_OUTPUT"
+              echo "sha=$(git merge-base "origin/$DEFAULT_BRANCH" ${{ github.sha }})" >> "$GITHUB_OUTPUT"
             elif [[ "${{ github.event.forced }}" == "true" ]]; then
               # Force pushes often rewrite an existing commit. Comparing old tip..new tip
               # only shows what changed between the two versions of the commit, not the
@@ -838,7 +840,9 @@ jobs:
         id: package-version
         uses: martinbeentjes/npm-get-version-action@v1.3.1
       - name: Set version
-        run: echo -e "\nsonar.projectVersion=${{ steps.package-version.outputs.current-version}}" >> sonar-project.properties
+        env:
+          VERSION: ${{ steps.package-version.outputs.current-version }}
+        run: printf '\nsonar.projectVersion=%s\n' "$VERSION" >> sonar-project.properties
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@v9
         env:
