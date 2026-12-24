@@ -66,6 +66,11 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
   valintaa muuttaa ilmoittautumisten jälkeen, suorituspaikkojen ja starttinumeroiden linkit on
   lähetettävä uudelleen, ja ilmoittautujien valitsemat ajat jäävät ennalleen. Kun koe lakkaa
   noudattelemasta NOWT:ta tai sen tyyppi vaihtuu, rastien oma pisteytys poistuu.
+- **{t:event.retrieveType}**: pidetäänkö koe tai koulutus riistoilla vai dameilla. Tieto näkyy
+  ilmoittautujille kokeen tiedoissa. NOME-B-kokeelle se on pakollinen. Epäviralliselle kokeelle ja
+  koulutukselle sen voi jättää kohtaan *{t:event.retrieveTypes.unspecified}*, jolloin ilmoittautujille
+  ei näytetä mitään. Muilla virallisilla kokeilla valintaa ei ole. Kun NOME-B-koe vaihdetaan
+  epäviralliseksi, valinta tyhjenee ja sen voi tehdä uudelleen,
 - **{t:event.ownClasses.title}**: epävirallisessa kokeessa voi olla omia luokkia, esimerkiksi YKS
   ja VET. Painike **{t:event.ownClasses.add}** lisää luokan, jolle annetaan koodi ja nimi suomeksi
   sekä halutessa englanniksi. Koodi kirjoitetaan isoilla kirjaimilla, se alkaa kirjaimella ja siinä
@@ -81,11 +86,6 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
   Kun kokeen luokissa on jo ilmoittautumisia, omia luokkia ei voi ottaa käyttöön eikä niitä voi
   poistaa vaihtamalla koetyyppiä. Ilmoittautumisiksi lasketaan myös perutut ja maksamattomat;
   jos tallennus torjutaan niiden takia, Koekalenteri kertoo, mistä luokista on kyse,
-- **{t:event.retrieveType}**: pidetäänkö koe tai koulutus riistoilla vai dameilla. Tieto näkyy
-  ilmoittautujille kokeen tiedoissa. NOME-B-kokeelle se on pakollinen. Epäviralliselle kokeelle ja
-  koulutukselle sen voi jättää kohtaan *{t:event.retrieveTypes.unspecified}*, jolloin ilmoittautujille
-  ei näytetä mitään. Muilla virallisilla kokeilla valintaa ei ole. Kun NOME-B-koe vaihdetaan
-  epäviralliseksi, valinta tyhjenee ja sen voi tehdä uudelleen,
 - **tuomarit ja luokat, joita kukin arvostelee**,
 - **{t:event.kcIdSectionTitle}**: koe liitetään Kennelliiton kokeeseen, jotta tulokset voi tallentaa,
 - **yhteystiedot** — mitkä vastaavan koetoimitsijan ja koesihteerin tiedot ilmoittautuja saa nähdä.

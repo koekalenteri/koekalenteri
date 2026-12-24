@@ -8,6 +8,7 @@ import { locales } from '@/i18n'
 import { EVENT_TYPE_CLASSES } from '@/lib/event'
 import { idTokenAtom } from '@/pages/state'
 import { TestProvider } from '@/test-utils/AtomProvider'
+import { describeInLanguage } from '@/test-utils/language'
 import BasicInfoSection from './BasicInfoSection'
 import { requiredFields, validateEventField } from './validation'
 

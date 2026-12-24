@@ -15,13 +15,8 @@ import type {
 } from '@/types'
 import type { BasicInfoEvent, PartialEvent, SectionProps } from './types'
 import Checkbox from '@mui/material/Checkbox'
-import FormControl from '@mui/material/FormControl'
 import FormControlLabel from '@mui/material/FormControlLabel'
-import FormHelperText from '@mui/material/FormHelperText'
-import FormLabel from '@mui/material/FormLabel'
 import Grid from '@mui/material/Grid'
-import Radio from '@mui/material/Radio'
-import RadioGroup from '@mui/material/RadioGroup'
 import TextField from '@mui/material/TextField'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -52,6 +47,7 @@ import CollapsibleSection from '@/pages/components/CollapsibleSection'
 import DateRange from '@/pages/components/DateRange'
 import { getRuleDate } from '@/rules'
 import { OFFICIAL_FORMATS } from '@/types'
+import RetrieveTypeChoice from './basicInfoSection/RetrieveTypeChoice'
 import { getTypeClasses } from './classes'
 import EventProperty from './components/EventProperty'
 import { withTrialDays } from './components/ownClassRows'
@@ -78,12 +74,6 @@ export interface Props extends Readonly<Omit<SectionProps, 'event'>> {
 
 /** A stable default for `useLocalState`, so its initial-value effect does not fire on every render. */
 const EMPTY_TRANSLATIONS: Partial<Record<Language, string>> = {}
-
-const RETRIEVE_TYPES: RetrieveType[] = ['game', 'dummies']
-
-const RETRIEVE_TYPE_SET = new Set<string>(RETRIEVE_TYPES)
-
-const isRetrieveType = (value: string): value is RetrieveType => RETRIEVE_TYPE_SET.has(value)
 
 function BasicInfoSection({
   disabled,
@@ -259,13 +249,6 @@ function BasicInfoSection({
     },
     [event.classes, onChange]
   )
-  const handleRetrieveTypeChange = useCallback(
-    (_e: ChangeEvent<HTMLInputElement>, value: string) => {
-      // Not saying it is sent as null, which removes the stored value.
-      onChange?.({ retrieveType: isRetrieveType(value) ? value : null })
-    },
-    [onChange]
-  )
   const [name, setName] = useLocalState(event.name ?? '', (value) => onChange?.({ name: value }))
   const handleNameChange = useCallback((e: ChangeEvent<HTMLInputElement>) => setName(e.target.value), [setName])
   // KOE-1263: the name can also be given in the other app languages; `name` stays the Finnish one.
@@ -365,42 +348,16 @@ function BasicInfoSection({
             </Grid>
           </Grid>
         ) : null}
-        {hasRetrieveTypeChoice(event.eventType, selectedEventType?.official) ? (
-          <Grid container spacing={1}>
-            <Grid sx={{ width: 600 }}>
-              <FormControl
-                disabled={disabled}
-                error={errorStates?.retrieveType}
-                required={fields?.required.retrieveType}
-              >
-                <FormLabel id="retrieveType-label">{t('event.retrieveType')}</FormLabel>
-                <RadioGroup
-                  aria-describedby={helperTexts?.retrieveType ? 'retrieveType-helper' : undefined}
-                  aria-labelledby="retrieveType-label"
-                  name="retrieveType"
-                  onChange={handleRetrieveTypeChange}
-                  row
-                  value={event.retrieveType ?? ''}
-                >
-                  {RETRIEVE_TYPES.map((type) => (
-                    <FormControlLabel
-                      control={<Radio />}
-                      key={type}
-                      label={t(`event.retrieveTypes.${type}`)}
-                      value={type}
-                    />
-                  ))}
-                  {requiresRetrieveType(event.eventType) ? null : (
-                    <FormControlLabel control={<Radio />} label={t('event.retrieveTypes.unspecified')} value="" />
-                  )}
-                </RadioGroup>
-                {helperTexts?.retrieveType ? (
-                  <FormHelperText id="retrieveType-helper">{helperTexts.retrieveType}</FormHelperText>
-                ) : null}
-              </FormControl>
-            </Grid>
-          </Grid>
-        ) : null}
+        <RetrieveTypeChoice
+          disabled={disabled}
+          error={errorStates?.retrieveType}
+          eventType={event.eventType}
+          helperText={helperTexts?.retrieveType}
+          official={selectedEventType?.official}
+          onChange={onChange}
+          required={fields?.required.retrieveType}
+          retrieveType={event.retrieveType}
+        />
         <Grid container spacing={1}>
           <Grid sx={{ width: 600 }}>
             <TextField
