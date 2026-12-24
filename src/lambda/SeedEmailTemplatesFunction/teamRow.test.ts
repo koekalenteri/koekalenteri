@@ -27,9 +27,13 @@ const mockWriteEmailTemplateAsRead = vi.fn(
 )
 
 vi.doMock('../config', () => ({ CONFIG: { stackName: 'stack', stageName: 'prod' } }))
+vi.doMock('../lib/auth', () => ({ authorizeAdmin: async () => ({}), getUsername: async () => 'remover' }))
 vi.doMock('../lib/repositories/emailTemplateRepository', () => ({
   readEmailTemplate: async (id: string) => table.get(id),
   readEmailTemplates: mockReadEmailTemplates,
+  writeEmailTemplate: async (template: JsonEmailTemplate) => {
+    table.set(template.id, template)
+  },
   writeEmailTemplateAsRead: mockWriteEmailTemplateAsRead,
   writeNewEmailTemplate: vi.fn(),
 }))
@@ -51,6 +55,7 @@ vi.doMock('@aws-sdk/client-ses', () => {
 })
 
 const { default: seedEmailTemplatesLambda } = await import('./handler')
+const { default: putEmailTemplateLambda } = await import('../PutEmailTemplateFunction/handler')
 
 const NOW = '2026-12-28T10:00:00.000Z'
 const SAVED = '2024-01-01T00:00:00.000Z'
@@ -193,14 +198,20 @@ describe('the team row a deploy adds to the stored templates', () => {
     ['a dog row without the number', 'Koira :| {{reg.dog.name}}'],
     ['two dog rows', 'Koira :| {{reg.dog.regNo}}\nKoira :| {{reg.dog.regNo}}'],
     ['a source SES would refuse', '{{#if x}}'],
-  ])('is not added to %s, and SES is not called', async (_what, fi) => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    store('picked', { en: '{{teamName}}', fi })
+    ['a row that opens with a separator', '| Koira | {{reg.dog.regNo}} |'],
+    ['an English row that opens with a separator', '| Dog | {{reg.dog.regNo}} |', 'en'],
+  ])('is not added to %s, and SES is not called', async (_what, source, language = 'fi') => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    store('picked', { en: '{{teamName}}', fi: '{{teamName}}', [language]: source })
 
     const { teamRows } = await deploy()
 
-    expect(teamRows).toEqual({ added: [], failed: [], noDogRow: [{ id: 'picked', language: 'fi' }] })
-    expect(table.get('picked')).toMatchObject({ beforeTeamRow: {}, fi })
+    const noDogRow = [{ id: 'picked', language }]
+    expect(teamRows).toEqual({ added: [], failed: [], noDogRow })
+    expect(loggedLines(warnSpy)).toEqual([
+      expect.objectContaining({ failed: [], message: 'team row not added to every email template', noDogRow }),
+    ])
+    expect(table.get('picked')).toMatchObject({ beforeTeamRow: {}, [language]: source })
     expect(mockSend).not.toHaveBeenCalled()
   })
 
@@ -268,12 +279,17 @@ describe('the team row a deploy adds to the stored templates', () => {
     expect(mockPublishAdminDataInvalidation).not.toHaveBeenCalled()
   })
 
-  it('does not come back after someone has removed it', async () => {
+  it('does not come back after someone has removed it on the templates page', async () => {
     store('registration', before)
     await deploy()
-    // A save from the templates page writes the text over the stored row and keeps its other fields.
-    const stored = table.get('registration')
-    if (stored) table.set('registration', { ...stored, ...before })
+    // The browser's copy may be from before the deploy, so the body does not carry the mark.
+    const save = putEmailTemplateLambda(
+      constructPartialAPIGwEvent({ body: JSON.stringify({ ...before, id: 'registration' }) })
+    )
+    await vi.runAllTimersAsync()
+    expect((await save).statusCode).toBe(200)
+    expect(table.get('registration')).toMatchObject({ ...before, modifiedBy: 'remover' })
+    expect(sesTexts.get('registration-stack-fi')).not.toContain('teamName')
     mockSend.mockClear()
 
     const { teamRows } = await deploy()

@@ -14,7 +14,10 @@ import { publishAdminDataInvalidation } from '../lib/ws/actions'
 /*
  * One-time step (KOE-1762): the deploy adds the team's row to the templates stored before the field
  * `teamName` existed. Once every environment has run it, delete this file, its test, its call in
- * handler.ts, `writeEmailTemplateAsRead` and `beforeTeamRow` in src/types/Email.ts.
+ * handler.ts, `writeEmailTemplateAsRead` and `beforeTeamRow` in src/types/Email.ts, and the sentences
+ * about it. Searching for KOE-1762 finds those in AGENTS.md, release.yml, seed-email-templates.yaml,
+ * handler.ts and the README of emailTemplateDefaults (other hits are the field `teamName`, which
+ * stays). Two do not name the issue: the README of repositories and the guide's admin/application.md.
  */
 
 interface TemplateLanguage {

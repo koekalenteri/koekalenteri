@@ -83,5 +83,5 @@ tiedossa, ja editori vaihtaa sen kielen välilehdelle. **{t:cancel}** palauttaa 
 
 Uusi viestipohja tulee koekalenterin version mukana valmiiksi kirjoitettuna, ja se on käytössä
 heti kun versio on otettu käyttöön. Uusi versio ei korvaa jo olemassa olevaa pohjaa. Joukkueen rivi
-lisätään kerran koiran rivin edelle niihin pohjiin, joissa kenttää `teamName` ei vielä ole. Muu teksti
-pysyy ennallaan, ja rivin voi poistaa: se ei tule takaisin.
+lisätään kerran pohjaan, jossa ei vielä ole kenttää `teamName` ja jonka taulukossa on yksi Koira-rivi
+rekisterinumeroineen. Muu teksti pysyy ennallaan, ja rivin voi poistaa: se ei tule takaisin.
