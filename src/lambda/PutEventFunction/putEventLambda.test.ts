@@ -1884,6 +1884,56 @@ describe('putEventLambda', () => {
     })
   })
 
+  // KOE-1505: an unofficial event may say whether it is held with game or dummies; no other official type
+  // than the B-trials keeps the choice.
+  describe('the game-or-dummies choice (KOE-1505)', () => {
+    const training: JsonDogEvent = { ...mockEvent, eventType: 'Koulutus', retrieveType: 'dummies' }
+    const save = async (stored: JsonDogEvent, body: Record<string, unknown>, method: 'PATCH' | 'POST') => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method }))
+    }
+
+    it('is stored for a training', async () => {
+      const res = await save({ ...mockEvent, eventType: 'Koulutus' }, { retrieveType: 'game' }, 'PATCH')
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ retrieveType: 'game' })
+      )
+    })
+
+    it.each<[string, JsonDogEvent, Record<string, unknown>, 'PATCH' | 'POST']>([
+      ['a patch that clears it', training, { retrieveType: null }, 'PATCH'],
+      ['a whole-event save that clears it', training, { ...training, retrieveType: null }, 'POST'],
+      ['a change to an official type that has no choice', training, { eventType: 'NOWT' }, 'PATCH'],
+      // The next two are what the form sends: it clears the choice with the type.
+      [
+        'a change of a B-trial to a training',
+        { ...mockEvent, eventType: 'NOME-B', retrieveType: 'game' },
+        { eventType: 'Koulutus', retrieveType: null },
+        'PATCH',
+      ],
+      [
+        'a change to a type only the event type table flags official',
+        training,
+        { eventType: 'MEJÄ', retrieveType: null },
+        'PATCH',
+      ],
+    ])('is gone from the stored event after %s', async (_name, stored, body, method) => {
+      const res = await save(stored, body, method)
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.not.objectContaining({ retrieveType: expect.toBeOneOf(['game', 'dummies', null]) })
+      )
+    })
+  })
+
   // KOE-674: an unofficial event's own classes, checked on the merged event through the real rule.
   describe('the own classes of an unofficial event (KOE-674)', () => {
     const derby = { code: 'DERBY', name: { fi: 'Derby' } }

@@ -445,10 +445,11 @@
       "dogWithoutNumber_other": "{{dog}} ({{eventClass}}): {{count}} exercises",
       "title": "Recorded scores will be removed"
     },
-    "retrieveType": "The trial is run with",
+    "retrieveType": "Run with",
     "retrieveTypes": {
       "dummies": "dummies",
-      "game": "game"
+      "game": "game",
+      "unspecified": "Not specified"
     },
     "rotation": {
       "add": "Add group",

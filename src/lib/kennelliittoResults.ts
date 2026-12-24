@@ -11,7 +11,7 @@ import type {
 } from '../types'
 import { dayOf, isDayKey, TIME_ZONE } from './day'
 import { isMicrochip } from './dog'
-import { hasRetrieveTypeChoice, isMockTrialClass } from './event'
+import { isMockTrialClass, requiresRetrieveType } from './event'
 import { makeArray } from './judge'
 import { scoresAtPosts } from './liveFormat'
 import { getRegistrationGroupDay, getRegistrationPlacement, isRegistrationClass } from './registration'
@@ -232,7 +232,7 @@ const additionalInfo = (
  * before the choice existed (KOE-439) has none, and is sent as a game trial (KOE-1570).
  */
 const tarkenneOf = (event: KcResultEvent, koemuoto: KcKoemuoto): { tarkenne?: string } | { problems: KcProblem[] } => {
-  if (!hasRetrieveTypeChoice(event.eventType)) return {}
+  if (!requiresRetrieveType(event.eventType)) return {}
 
   const wanted = event.retrieveType === 'dummies' ? 'damikoe' : 'riistakoe'
   const tarkenne = koemuoto.tarkenteet.find((item) => nameKey(item) === wanted)

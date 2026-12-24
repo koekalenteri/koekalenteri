@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/EventCreatePage.tsx
   - src/pages/admin/EventEditPage.tsx
   - src/pages/admin/OrganizerListPage.tsx
-sourceHash: 02fb42
+sourceHash: 89701f
 ---
 
 Once a trial has been created in the calendar, the secretary's job before entry opens is to make
@@ -80,6 +80,11 @@ required is in place. Go through the sections and check in particular:
   on the posts page with it. Once the trial's classes have entries, the trial cannot
   take up own classes or drop them by changing its type. Cancelled and unpaid entries count too; if
   the save is refused because of them, Koekalenteri names the classes,
+- **{t:event.retrieveType}**: whether the trial or training is held with game or with dummies.
+  Entrants see it in the trial's details. A NOME-B trial has to say it. An unofficial trial or a
+  training can leave it at *{t:event.retrieveTypes.unspecified}*, and entrants are then shown nothing.
+  The other official trials do not have the choice. When a NOME-B trial is changed to an unofficial
+  one, the choice is cleared and can be made again,
 - **the judges and the classes each of them judges**,
 - **{t:event.kcIdSectionTitle}**: the trial is linked to the Kennel Club event so that the results can be saved,
 - **contact details** — which of the chief officer's and the secretary's details entrants may see.

@@ -20,7 +20,8 @@ tarvittaessa perut ilmoittautumisen. Koekalenterin viestit — koepaikkailmoitus
 koekutsu — vievät kukin samalle sivulle, yleensä suoraan siihen kohtaan, jota viesti koskee.
 
 Sivun yläreunassa ovat kokeen tiedot: aika, paikka, järjestäjä, tuomarit, ilmoittautumisaika ja
-ne yhteystiedot, jotka järjestäjä on halunnut näyttää. Sen alla on oma tilasi, ilmoitettu koira
+ne yhteystiedot, jotka järjestäjä on halunnut näyttää. Jos järjestäjä on kertonut, pidetäänkö koe
+tai koulutus riistoilla vai dameilla, se lukee kohdassa *{t:event.retrieveType}*. Sen alla on oma tilasi, ilmoitettu koira
 ja **{t:paymentDetails}**, joka erittelee juuri sinun ilmoittautumisesi hinnan valintoineen.
 
 ## Tilasi yhdellä silmäyksellä

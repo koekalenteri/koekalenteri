@@ -12,7 +12,7 @@ covers:
   - src/pages/components/RegistrationEventInfo.tsx
   - src/pages/components/RegistrationForm.tsx
   - src/lib/registration.ts
-sourceHash: 033148
+sourceHash: b8e56f
 ---
 
 The link in your confirmation email opens your entry's own page, headed **{t:entryList}**. The
@@ -22,7 +22,8 @@ reserve notification and the invitation — each lead to the same page, usually 
 part the message is about.
 
 The top of the page shows the trial: its dates, venue, organizer, judges, entry period and the
-contact details the organizer chose to show. Below it are your own status, the dog you entered
+contact details the organizer chose to show. If the organizer has said whether the trial or
+training is held with game or with dummies, it is under *{t:event.retrieveType}*. Below it are your own status, the dog you entered
 and **{t:paymentDetails}**, which itemizes the price of your entry with the choices you made.
 
 ## Your status at a glance

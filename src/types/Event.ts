@@ -22,7 +22,7 @@ import type {
 import type { DogEventCost, MinimalEventForCost } from './Cost'
 
 export type PaymentTime = 'registration' | 'confirmation'
-/** What a B-trial's dogs retrieve (KOE-439): shot game, or dummies standing in for it. */
+/** What the event's dogs retrieve (KOE-439): shot game, or dummies standing in for it. */
 export type RetrieveType = 'game' | 'dummies'
 /** The official types an unofficial trial may follow (KOE-1718): their format runs the trial. */
 export const OFFICIAL_FORMATS = ['NOU', 'NOME-B', 'NOME-A', 'NOWT'] as const
@@ -170,9 +170,9 @@ export interface JsonDogEvent extends JsonDbRecord {
   restrictions?: string[]
   qualificationStartDate?: DayKey
   /**
-   * Whether the trial is run with game or with dummies (KOE-439). A B-trial's choice, made when the
-   * trial is created and shown in the calendar; absent where the format does not choose, and on
-   * B-trials created before the field.
+   * Whether the event is held with game or with dummies (KOE-439), shown to the entrants. A B-trial has
+   * to say it, an unofficial event may (KOE-1505), and no other type has it (`hasRetrieveTypeChoice`).
+   * Absent also on an unofficial event that does not say, and on B-trials created before the field.
    */
   retrieveType?: RetrieveType
   season?: string

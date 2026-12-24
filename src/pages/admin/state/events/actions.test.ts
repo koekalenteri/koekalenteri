@@ -1,11 +1,11 @@
-import type { ConfirmedEvent, StationTurn } from '@/types'
+import type { ConfirmedEvent, DogEvent, StationTurn } from '@/types'
 import { act, renderHook } from '@testing-library/react'
 import { createStore, Provider } from 'jotai'
 import { createElement } from 'react'
 import { eventWithStaticDates } from '@/__mockData__/events'
 import { exportEventToStage, putEvent, putResultsPublished } from '@/api/event'
 import { putStationTurn } from '@/api/station'
-import { getChanges } from '@/lib/utils'
+import { getChanges, merge } from '@/lib/utils'
 import { TEST_ID_TOKEN } from '@/test-utils/utils'
 import {
   adminSaveEventAtom,
@@ -30,6 +30,16 @@ describe('buildEventSavePatch', () => {
       id: current.id,
       kcId: null,
     })
+  })
+
+  // The other half, the stored row without the value, is in putEventLambda.test.ts.
+  it('takes out the game-or-dummies choice a change of type cleared (KOE-1505)', () => {
+    const current = { ...eventWithStaticDates, eventType: 'NOME-B', retrieveType: 'game' as const }
+    const event = merge<DogEvent>(current, { eventType: 'Koulutus', retrieveType: null })
+    const expected = { eventType: 'Koulutus', id: current.id, retrieveType: null }
+
+    expect(buildEventSavePatch(event, current)).toEqual(expected)
+    expect(buildEventSavePatch(event, current, getChanges(current, event))).toEqual(expected)
   })
 
   // KOE-1745: the server merges a changed object key by key, so a key taken out of it goes as null.

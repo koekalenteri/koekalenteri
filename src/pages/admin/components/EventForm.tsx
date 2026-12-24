@@ -159,6 +159,11 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     () => activeEventTypes?.find((et) => et.eventType === event.eventType),
     [activeEventTypes, event.eventType]
   )
+  const eventTypeNames = useMemo(() => activeEventTypes.map((et) => et.eventType), [activeEventTypes])
+  const officialEventTypes = useMemo(
+    () => activeEventTypes.filter((et) => et.official).map((et) => et.eventType),
+    [activeEventTypes]
+  )
   // The classes of the format the trial runs by: an unofficial trial following NOWT has NOWT's (KOE-1718).
   const formatType = formatTypeOf(event)
   const selectedEventTypeClasses = useMemo(() => eventTypeClasses?.[formatType], [formatType, eventTypeClasses])
@@ -468,10 +473,11 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
           errorStates={errorStates}
           event={basicInfoEvent}
           eventTypeClasses={eventTypeClasses}
-          eventTypes={activeEventTypes.map((et) => et.eventType)}
+          eventTypes={eventTypeNames}
           fields={fields}
           helperTexts={helperTexts}
           locations={locations}
+          officialEventTypes={officialEventTypes}
           officialFormatLocked={officialFormatLocked}
           officials={officials}
           onChange={handleChange}

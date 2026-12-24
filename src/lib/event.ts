@@ -451,11 +451,20 @@ export const registrationDates = (event: PublicDogEvent, times: RegistrationTime
 
 export const OFFICIAL_EVENT_TYPES = ['NOU', 'NOME-B', 'NOME-B SM', 'NOME-A', 'NOME-A SM', 'NOWT', 'NOWT SM', 'NKM']
 
-/** The event types that choose between game and dummies (KOE-439): the B-trials. */
+/** The event types that must choose between game and dummies (KOE-439): the B-trials. */
 const RETRIEVE_TYPE_EVENT_TYPES = new Set(['NOME-B', 'NOME-B SM'])
 
-export const hasRetrieveTypeChoice = (eventType?: string | null) =>
+/** Whether the event has to say if it is held with game or dummies; Kennelliitto is told it too. */
+export const requiresRetrieveType = (eventType?: string | null) =>
   !!eventType && RETRIEVE_TYPE_EVENT_TYPES.has(eventType)
+
+/**
+ * Whether the event may say if it is held with game or dummies: the B-trials, which must, and every
+ * unofficial event, a training too, which need not (KOE-1505). `official` is the event type's flag, as
+ * `isOfficialEventType` takes it.
+ */
+export const hasRetrieveTypeChoice = (eventType?: string | null, official?: boolean) =>
+  requiresRetrieveType(eventType) || (!!eventType && !isOfficialEventType(eventType, official))
 
 /** The NOWT is the format that can be a Mock trial (KOE-308); its championship cannot. */
 export const hasMockTrialChoice = (eventType?: string | null) => eventType === 'NOWT'

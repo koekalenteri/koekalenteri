@@ -81,6 +81,11 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
   Kun kokeen luokissa on jo ilmoittautumisia, omia luokkia ei voi ottaa käyttöön eikä niitä voi
   poistaa vaihtamalla koetyyppiä. Ilmoittautumisiksi lasketaan myös perutut ja maksamattomat;
   jos tallennus torjutaan niiden takia, Koekalenteri kertoo, mistä luokista on kyse,
+- **{t:event.retrieveType}**: pidetäänkö koe tai koulutus riistoilla vai dameilla. Tieto näkyy
+  ilmoittautujille kokeen tiedoissa. NOME-B-kokeelle se on pakollinen. Epäviralliselle kokeelle ja
+  koulutukselle sen voi jättää kohtaan *{t:event.retrieveTypes.unspecified}*, jolloin ilmoittautujille
+  ei näytetä mitään. Muilla virallisilla kokeilla valintaa ei ole. Kun NOME-B-koe vaihdetaan
+  epäviralliseksi, valinta tyhjenee ja sen voi tehdä uudelleen,
 - **tuomarit ja luokat, joita kukin arvostelee**,
 - **{t:event.kcIdSectionTitle}**: koe liitetään Kennelliiton kokeeseen, jotta tulokset voi tallentaa,
 - **yhteystiedot** — mitkä vastaavan koetoimitsijan ja koesihteerin tiedot ilmoittautuja saa nähdä.

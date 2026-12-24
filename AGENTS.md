@@ -139,7 +139,9 @@ and say which part of the aim the change serves when it adds something new.
   `reg.class` holds the label, since the stored templates print `{{reg.class}}`.
 - These stay on the trial's own `eventType`: who may enter (`qualification.ts`, `rules.ts`), everything
   official (`isOfficialEventType`, Kennelliitto, Omakoira, the kcId), the statistics, the event's
-  name and labels, and the B-trial's game-or-dummies and the NOWT's Mock trial choices.
+  name and labels, and the game-or-dummies and the NOWT's Mock trial choices. A B-trial must say game or
+  dummies (`requiresRetrieveType`, which Kennelliitto's results read too) and an unofficial event may
+  (`hasRetrieveTypeChoice`, KOE-1505), whatever format it follows.
 - The field is locked once a post has run a turn or a dog has a result (`isOfficialFormatLocked` in
   `src/lib/results.ts`, read by the event form and PutEvent alike). Before that PutEvent refuses a
   change that gives a trial with entries classes or takes them away (`isClassShapeChange`), moves what
