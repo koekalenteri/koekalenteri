@@ -1820,9 +1820,9 @@ type TeamQuestionOwner = Partial<Pick<JsonDogEvent, 'eventType'>> & {
 
 /**
  * Whether a trial may have its entry form ask for the dog's team (KOE-1761): an unofficial trial may. An
- * official one keeps a question it had `before` under the same type, set when any type could ask. The one
- * rule for the event form, its save and a copy. The save knows an official type by its name; the form also
- * by the type's own `official` mark.
+ * official one keeps a question it had stored `before` the save under the same type, set when any type
+ * could ask. The one rule for the event form, its save and a copy. The save knows an official type by its
+ * name; the form also by the type table's `official` mark.
  */
 export const mayAskTeam = (event: TeamQuestionOwner, before?: TeamQuestionOwner, official?: boolean): boolean =>
   !isOfficialEventType(event.eventType, official) ||

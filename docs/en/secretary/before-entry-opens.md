@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/EventCreatePage.tsx
   - src/pages/admin/EventEditPage.tsx
   - src/pages/admin/OrganizerListPage.tsx
-sourceHash: ba99be
+sourceHash: fec17b
 ---
 
 Once a trial has been created in the calendar, the secretary's job before entry opens is to make
@@ -68,7 +68,8 @@ required is in place. Go through the sections and check in particular:
 - **{t:event.teamCompetition}**: tick this when an unofficial trial is a team competition, before entry
   opens. The entry form then asks for the dog's team, and the teams are put together after entry
   ([Teams](/docs/secretary/after-entry-closes)). The choice goes when the trial's type changes to an
-  official one,
+  official one. An official trial that already asked for the team keeps the choice until it is taken
+  off, and it cannot be turned on again after the save,
 - **{t:event.retrieveType}**: whether the trial or training is held with game or with dummies.
   Entrants see it in the trial's details. A NOME-B trial has to say it. An unofficial trial or a
   training can leave it at *{t:event.retrieveTypes.unspecified}*, and entrants are then shown nothing.

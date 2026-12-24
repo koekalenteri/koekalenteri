@@ -8,7 +8,6 @@ import type {
   EventType,
   Language,
   Organizer,
-  Patch,
   Person,
   RegistrationClass,
   RetrieveType,
@@ -19,7 +18,7 @@ import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Grid from '@mui/material/Grid'
 import TextField from '@mui/material/TextField'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocalState } from '@/hooks/useLocalState'
 import { addDays, daysBetween } from '@/lib/day'
@@ -37,11 +36,9 @@ import {
   isDetaultEntryStartDate,
   isMockTrialClass,
   isOfficialEventType,
-  mayAskTeam,
   OFFICIAL_EVENT_TYPES,
   ownClassCodes,
   requiresRetrieveType,
-  withoutTeamQuestion,
 } from '@/lib/event'
 import { enteredClassCodes } from '@/lib/eventClass'
 import { hasOwnExerciseScoring } from '@/lib/exerciseScoring'
@@ -51,6 +48,8 @@ import DateRange from '@/pages/components/DateRange'
 import { getRuleDate } from '@/rules'
 import { OFFICIAL_FORMATS } from '@/types'
 import RetrieveTypeChoice from './basicInfoSection/RetrieveTypeChoice'
+import TeamCompetitionChoice from './basicInfoSection/TeamCompetitionChoice'
+import { teamQuestionOfNewType } from './basicInfoSection/teamQuestion'
 import { getTypeClasses } from './classes'
 import EventProperty from './components/EventProperty'
 import { withTrialDays } from './components/ownClassRows'
@@ -173,10 +172,6 @@ function BasicInfoSection({
     },
     [event, eventEndDay, eventStartDay, onChange]
   )
-  // The event as the form opened: an official trial that asked for the team then may still have the question
-  // taken off, and put back before the save (KOE-1761).
-  const [opened] = useState(event)
-  const asksTeam = !!event.teamCompetition?.askAtEntry
   const handleTypeChange = useCallback(
     ({ eventType }: Partial<DogEvent>) => {
       // Only a NOWT can be a Mock trial (KOE-308); a trial that changes format drops the mark.
@@ -191,11 +186,9 @@ function BasicInfoSection({
         official && (event.judges.length === 0 || !event.judges[0].official)
           ? [{ id: 0, name: '', official: true }, ...event.judges]
           : event.judges
-      const retrieveType = retrieveTypeOfNewType(
-        event,
-        eventType,
-        !!eventType && !!officialEventTypes?.includes(eventType)
-      )
+      // The type table's mark, which `selectedEventType` does not have yet for the type just picked.
+      const markedOfficial = !!eventType && !!officialEventTypes?.includes(eventType)
+      const retrieveType = retrieveTypeOfNewType(event, eventType, markedOfficial)
       // Another type is another trial: the official type it follows is chosen anew (KOE-1718).
       onChange?.({
         classes,
@@ -208,10 +201,10 @@ function BasicInfoSection({
         // The exercises' own scoring is a trial's that follows NOWT, and the format is chosen anew (KOE-1736).
         ...(event.exerciseScoring ? { exerciseScoring: null } : {}),
         // An official trial does not ask for the team at entry (KOE-1761).
-        ...(asksTeam && !mayAskTeam({ eventType }, opened) ? teamQuestionPatch(event.teamCompetition, false) : {}),
+        ...teamQuestionOfNewType(event.teamCompetition, eventType, markedOfficial),
       })
     },
-    [asksTeam, event, eventTypeClasses, officialEventTypes, onChange, opened]
+    [event, eventTypeClasses, officialEventTypes, onChange]
   )
   // An unofficial trial may follow an official type (KOE-1718), and then runs by its format. Any
   // unofficial trial may also run classes of its own (KOE-674), whatever format it follows. Its classes
@@ -248,13 +241,6 @@ function BasicInfoSection({
     [changesShape, event, eventTypeClasses, onChange]
   )
   const officialFormatHelperText = officialFormatGuidance(officialFormatLocked, hasEntries, t)
-  // Shown where the question is on too: a type marked official in the type table alone keeps it (`mayAskTeam`).
-  const showsTeamCompetition = asksTeam || (!!event.eventType && mayAskTeam(event, opened, selectedEventType?.official))
-  const handleTeamCompetitionChange = useCallback(
-    (_e: ChangeEvent<HTMLInputElement>, checked: boolean) =>
-      onChange?.(teamQuestionPatch(event.teamCompetition, checked)),
-    [event.teamCompetition, onChange]
-  )
   const handleMockTrialChange = useCallback(
     (_e: ChangeEvent<HTMLInputElement>, checked: boolean) => {
       // A Mock trial runs AVO and VOI only (KOE-308): marking the trial one drops its ALO classes.
@@ -347,23 +333,13 @@ function BasicInfoSection({
             </Grid>
           </Grid>
         ) : null}
-        {showsTeamCompetition ? (
-          <Grid container spacing={1}>
-            <Grid sx={{ width: 600 }}>
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={asksTeam}
-                    disabled={disabled}
-                    name="teamCompetition"
-                    onChange={handleTeamCompetitionChange}
-                  />
-                }
-                label={t('event.teamCompetition')}
-              />
-            </Grid>
-          </Grid>
-        ) : null}
+        <TeamCompetitionChoice
+          disabled={disabled}
+          eventType={event.eventType}
+          official={selectedEventType?.official}
+          onChange={onChange}
+          teamCompetition={event.teamCompetition}
+        />
         {hasMockTrialChoice(event.eventType) ? (
           <Grid container spacing={1}>
             <Grid sx={{ width: 600 }}>
@@ -515,18 +491,6 @@ function keptClasses(event: Pick<BasicInfoEvent, 'classes' | 'ownClasses'>, type
     return event.classes.filter((c) => own.includes(c.class))
   }
   return event.classes.filter((c) => isRegistrationClass(c.class) && typeClasses.includes(c.class))
-}
-
-/**
- * The change that has the entry form ask for the team or not (KOE-1761), the other settings of the
- * competition kept: the form merges it into them, so the question goes as a null.
- */
-function teamQuestionPatch(
-  teamCompetition: BasicInfoEvent['teamCompetition'],
-  asks: boolean
-): Pick<Patch<DogEvent>, 'teamCompetition'> {
-  if (asks) return { teamCompetition: { askAtEntry: true } }
-  return { teamCompetition: withoutTeamQuestion(teamCompetition ?? {}) ? { askAtEntry: null } : null }
 }
 
 /** What the official type choice says under it: why it is locked, or which types it still offers. */

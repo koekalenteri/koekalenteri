@@ -69,7 +69,8 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
 - **{t:event.teamCompetition}**: rastita valinta, kun epävirallinen koe on joukkuekilpailu, jo ennen
   ilmoittautumisen alkua. Silloin ilmoittautumislomake kysyy koiran joukkuetta, ja joukkueet kootaan
   ilmoittautumisen jälkeen ([Joukkueet](/docs/secretary/after-entry-closes)). Kun kokeen
-  tyyppi vaihtuu viralliseksi, valinta poistuu,
+  tyyppi vaihtuu viralliseksi, valinta poistuu. Virallisella kokeella, joka jo ennestään kysyi
+  joukkuetta, valinta säilyy, kunnes sen ottaa pois, eikä sitä voi tallennuksen jälkeen enää palauttaa,
 - **{t:event.retrieveType}**: pidetäänkö koe tai koulutus riistoilla vai dameilla. Tieto näkyy
   ilmoittautujille kokeen tiedoissa. NOME-B-kokeelle se on pakollinen. Epäviralliselle kokeelle ja
   koulutukselle sen voi jättää kohtaan *{t:event.retrieveTypes.unspecified}*, jolloin ilmoittautujille

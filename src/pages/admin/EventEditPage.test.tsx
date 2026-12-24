@@ -243,7 +243,7 @@ describe('EventEditPage', () => {
   // KOE-1761: the box taken off is gone once the server has merged the save (PutEvent, `patchMerge`), and
   // the settings of the teams page stay.
   it.each<[string, DogEvent['teamCompetition'], unknown]>([
-    ['alone', { askAtEntry: true }, expect.not.objectContaining({ teamCompetition: expect.anything() })],
+    ['alone', { askAtEntry: true }, expect.toSatisfy((event: object) => !('teamCompetition' in event))],
     [
       'beside another setting',
       { askAtEntry: true, litters: true },
@@ -260,8 +260,10 @@ describe('EventEditPage', () => {
     vi.mocked(putEvent).mockImplementationOnce(async (request) => patchMerge(stored, request))
     const { user } = await renderEditPage(stored)
 
-    await user.click(screen.getByRole('checkbox', { name: 'event.teamCompetition' }))
+    const box = screen.getByRole('checkbox', { name: 'event.teamCompetition' })
+    await user.click(box)
     await flushPromises()
+    expect(box).not.toBeChecked()
     await user.click(screen.getByRole('button', { name: 'save' }))
     await flushPromises()
 

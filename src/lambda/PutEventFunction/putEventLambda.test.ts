@@ -1812,7 +1812,7 @@ describe('putEventLambda', () => {
 
     // The form shows no such choice, so a save that turns it on comes from a page loaded before KOE-1761.
     it.each<[string, Record<string, unknown>, unknown]>([
-      ['no settings at all', { askAtEntry: true }, expect.not.objectContaining({ teamCompetition: expect.anything() })],
+      ['no settings at all', { askAtEntry: true }, expect.toSatisfy((event: object) => !('teamCompetition' in event))],
       [
         'the other settings',
         { askAtEntry: true, litters: true },
@@ -2873,7 +2873,7 @@ describe('putEventLambda', () => {
         expect(patchEventMock).toHaveBeenCalledWith(
           'existing',
           stored,
-          expect.not.objectContaining({ teamCompetition: expect.anything() })
+          expect.toSatisfy((event: object) => !('teamCompetition' in event))
         )
       })
 
