@@ -404,8 +404,11 @@ describe('environment', () => {
 describe('service policies', () => {
   const { functions } = templateTables(template)
 
-  /** The services whose actions are compared with the SDK commands the walk finds; the others' are not yet. */
-  const COMPARED_SERVICES = new Set(['ses', 'ssm'])
+  /**
+   * The services whose actions are compared with the SDK commands the walk finds; the others' are not
+   * yet. An action on every service (`*`) covers these two, and no code sends it.
+   */
+  const COMPARED_SERVICES = new Set(['*', 'ses', 'ssm'])
 
   // CreateTemplate and UpdateTemplate take no resource type in the Service Authorization Reference,
   // so `*` is the only resource they can have.
@@ -419,7 +422,7 @@ describe('service policies', () => {
   const arn = (service: string, resource: string) =>
     `!Sub arn:\${AWS::Partition}:${service}:\${AWS::Region}:\${AWS::AccountId}:${resource}`
 
-  /** IAM matches actions without regard to case; the templates write `ses:sendTemplatedEmail`. */
+  /** IAM matches actions without regard to case; seed-email-templates.yaml writes `ses:createTemplate`. */
   const comparedActions = (actions: string[]) =>
     actions.map((action) => action.toLowerCase()).filter((action) => COMPARED_SERVICES.has(action.split(':')[0]))
 
@@ -512,5 +515,12 @@ describe('service policies', () => {
 
     expect(senders.length).toBeGreaterThan(0)
     expect(differing).toEqual([])
+  })
+
+  // The bounces and complaints reach SesNotification only from the configuration set the mail is sent with.
+  it('takes the SES events from the configuration set the senders use', () => {
+    const [destination] = resourcesOfType('AWS::SES::ConfigurationSetEventDestination')
+
+    expect(/^ {6}ConfigurationSetName: (.+)$/m.exec(destination)?.[1]).toBe(CONFIG.emailConfigurationSet)
   })
 })

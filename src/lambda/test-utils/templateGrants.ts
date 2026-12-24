@@ -2,7 +2,8 @@
  * Which DynamoDB tables each function in the built SAM template may use, from its `Policies`
  * (KOE-1492): the SAM policy templates, inline statements with `dynamodb:` actions, and `!Ref`s to
  * managed policies (`WebSocketPolicy`, `AuthorizePolicy`). Anything else that names DynamoDB is an
- * error, so a new policy shape is classified before it is trusted.
+ * error, so a new policy shape is classified before it is trusted, and so is a SAM policy template
+ * that is not one of those listed here.
  *
  * Every statement of an inline or managed policy is also kept as written, its actions and resources,
  * for the checks on the other services (KOE-1617). A statement that is not Allow is an error.
@@ -144,6 +145,9 @@ const POLICY_TEMPLATES: Record<string, Action[]> = {
   DynamoDBWritePolicy: ['BatchWriteItem', 'PutItem', 'UpdateItem'],
 }
 
+/** The SAM policy templates the functions use that grant no table and none of the services template.test.ts compares. */
+const OTHER_POLICY_TEMPLATES = new Set(['CloudWatchPutMetricPolicy', 'S3FullAccessPolicy', 'S3ReadPolicy'])
+
 const grantManagedPolicy = (
   grants: FunctionGrants,
   reference: string,
@@ -192,10 +196,9 @@ const grantPolicy = (
     grantManagedPolicy(grants, stringField(policy, 'Ref') ?? '', resources, tables, where)
   } else if (name in POLICY_TEMPLATES) {
     grantPolicyTemplate(grants, policy, name, tables, where)
-  } else if (name.includes('DynamoDB') || !name.endsWith('Policy')) {
+  } else if (!OTHER_POLICY_TEMPLATES.has(name)) {
     throw new Error(`${where}: ${name} is not a policy this check understands`)
   }
-  // Any other SAM policy template (CloudWatchPutMetricPolicy, S3ReadPolicy, ...) grants no table.
 }
 
 /** Every function in the built template with what its policies grant and its environment, and the Globals' variables. */

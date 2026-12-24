@@ -1019,6 +1019,25 @@ export default async () => {
 import { getSSMParams } from '../lib/secrets'
 export default async (name: string) => getSSMParams([name])
 `,
+  ParametersLet: `${COMMON}
+import { getSSMParams } from '../lib/secrets'
+let reassignable = 'SECRET'
+export default async () => getSSMParams([reassignable])
+`,
+  ParametersOtherConfigBinding: `${COMMON}
+import { getSSMParams } from '../lib/secrets'
+const { userTable } = CONFIG
+export default async () => getSSMParams([\`\${userTable}-SECRET\`])
+`,
+  ParametersOtherConfigKey: `${COMMON}
+import { getSSMParams } from '../lib/secrets'
+export default async () => getSSMParams([\`\${CONFIG.userTable}-SECRET\`])
+`,
+  ParametersOtherStackName: `${COMMON}
+import { getSSMParams } from '../lib/secrets'
+const other = { stackName: 'other' }
+export default async () => getSSMParams([\`\${other.stackName}-SECRET\`])
+`,
   ParametersOtherSubstitution: `${COMMON}
 import { getSSMParams } from '../lib/secrets'
 export default async () => getSSMParams([\`\${String(Date.now())}-SECRET\`])
@@ -1539,6 +1558,18 @@ describe('createLambdaUseAnalyzer', () => {
   it.each([
     ['a name it cannot read', 'ParametersComputed', /cannot tell which SSM parameter name names/],
     ['a substitution that is not the stack', 'ParametersOtherSubstitution', /cannot tell which SSM parameter String/],
+    ['another CONFIG key', 'ParametersOtherConfigKey', /cannot tell which SSM parameter CONFIG\.userTable names/],
+    [
+      'another key destructured from CONFIG',
+      'ParametersOtherConfigBinding',
+      /cannot tell which SSM parameter userTable names/,
+    ],
+    [
+      "another object's stackName",
+      'ParametersOtherStackName',
+      /cannot tell which SSM parameter other\.stackName names/,
+    ],
+    ['a name that can be reassigned', 'ParametersLet', /cannot tell which SSM parameter reassignable names/],
     ['a spread', 'ParametersSpread', /cannot tell which SSM parameter \.\.\.names names/],
     ['a list that is not written out', 'ParametersVariable', /cannot tell which SSM parameter getSSMParams\(names\)/],
   ])('refuses an SSM parameter read through %s', (_, name, message) => {

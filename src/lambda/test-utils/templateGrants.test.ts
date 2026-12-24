@@ -128,6 +128,21 @@ describe('templateTables', () => {
     ],
     ['a policy that is not a SAM template', '        - Foo: bar', /Foo is not a policy/],
     [
+      'an SSM policy template',
+      "        - SSMParameterReadPolicy:\n            ParameterName: '*'",
+      /SSMParameterReadPolicy is not a policy/,
+    ],
+    [
+      'an SES policy template',
+      '        - SESCrudPolicy:\n            IdentityName: example.com',
+      /SESCrudPolicy is not a policy/,
+    ],
+    [
+      'an SES policy template without parameters',
+      '        - SESEmailTemplateCrudPolicy: {}',
+      /SESEmailTemplateCrudPolicy is not a policy/,
+    ],
+    [
       'a statement over every resource',
       '        - Statement:\n            - Effect: Allow\n              Action: dynamodb:GetItem\n              Resource: "*"',
       /not a table ARN/,

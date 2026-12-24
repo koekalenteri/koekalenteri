@@ -445,9 +445,9 @@ and say which part of the aim the change serves when it adds something new.
   one it stores or returns first is not followed; the module's header lists what it does not model.
   It fails on a table the code uses without a policy for that action, naming the function, the
   action, the table (or the index, for a query on one) and the call chain, like this one from PutEvent with its registration read policy taken out:
-  `PutEventFunction Query on EventRegistrationTable without a policy: src/lambda/lib/registration.ts:617
-  (putEventLambda > findKcGuidLock > getRegistrationsByEventId)`. It also fails on an excess grant,
-  a read or write class on a table the code never touches (`PutJudgeFunction may read JudgeTable but
+  `PutEventFunction Query on EventRegistrationTable without a policy:
+  src/lambda/lib/repositories/registrationRepository.ts:43 (putEventLambda > findKcGuidLock >
+  readEventRegistrations)`. It also fails on an excess grant, a read or write class on a table the code never touches (`PutJudgeFunction may read JudgeTable but
   never does`): fix the template, not the test. Note that SAM's `DynamoDBWritePolicy` has no
   DeleteItem and no ConditionCheckItem; a delete or a transaction condition needs
   `DynamoDBCrudPolicy`, and the excess test accepts the crud grant's read class on such a table
@@ -468,15 +468,17 @@ and say which part of the aim the change serves when it adds something new.
   `src/lambda/lib/secrets.ts` (KOE-1617). The test fails on an SES or SSM action the code sends
   without a grant or a grant it never sends, on an SSM parameter read without a grant or granted and
   never read, and on any function statement with `Resource: '*'` but PutEmailTemplate's and
-  SeedEmailTemplates' `ses:CreateTemplate` and `ses:UpdateTemplate`, which take no resource type. A
-  function that reaches a secrets reader carries its policy from
+  SeedEmailTemplates' `ses:CreateTemplate` and `ses:UpdateTemplate`, which take no resource type. It
+  refuses a SAM policy template it does not know (`SSMParameterReadPolicy`, `SESCrudPolicy`): write
+  the statement out, or add one that grants no table, SES or SSM to `OTHER_POLICY_TEMPLATES` in
+  `templateGrants.ts`. A function that reaches a secrets reader carries its policy from
   `template/policies/parameter-policies.yaml` (`KLAPIParametersPolicy`,
   `KLIntegraatioParametersPolicy`, `PaytrailParametersPolicy`); a new parameter goes into the
   reader's policy. A function that sends email carries `- !Ref SendEmailPolicy`
   (`template/policies/send-email-policy.yaml`), whose resources must be the ones `email.ts` sends
   with: `CONFIG.emailFrom` and its domain, `sesTemplateName` (`src/lib/emailTemplate.ts`) and
-  `CONFIG.emailConfigurationSet`. The test reads resources as written, so they stay in the short
-  form `!Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/<name>` and `!Sub
+  `CONFIG.emailConfigurationSet`, the set whose events `ses-notification.yaml` takes. The test
+  reads resources as written, so they stay in the short form `!Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/<name>` and `!Sub
   arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/<identity>` (likewise
   `template/<name>`, `configuration-set/<name>`); `arn:aws:` or the long `Fn::Sub` form fails it.
   The walk refuses a `getSSMParams` call whose list it cannot read (a computed name, a spread, a
