@@ -632,7 +632,7 @@ export interface TeamCompetition {
    * longer has, and a copy moves them with the trial's days.
    */
   days?: DayKey[]
-  /** The entry form asks for the dog's team (KOE-1721). */
+  /** The entry form asks for the dog's team (KOE-1721), set on the event form of an unofficial trial (KOE-1761). */
   askAtEntry?: boolean
   /**
    * The teams are litter teams (KOE-1727): the teams page suggests a team for each litter, named after

@@ -82,9 +82,9 @@ const withSuggestion = (teams: EventTeam[], { name, registrationIds }: TeamSugge
  * The teams of a team competition (KOE-1714), on a page of their own like the posts: any event can run
  * one, and its first team is what turns it on. A team is made of its first dog, or of a suggestion, and
  * any team can be removed (KOE-1763). The competition's settings are set here too, before any team is
- * made: whether the entry form asks for the dog's team (KOE-1721), the series, and each team's series;
- * the standings are worked out series by series (KOE-1720). The names given at entry are suggested as
- * teams. The page edits a draft of its own (KOE-1700), so the secretary saves or cancels the teams as
+ * made: litter teams (KOE-1727), the counted days (KOE-1726), the series, and each team's series; the
+ * standings are worked out series by series (KOE-1720). Whether the entry form asks for the dog's team is
+ * set on the event form (KOE-1761); the names given there are suggested as teams (KOE-1721). The page edits a draft of its own (KOE-1700), so the secretary saves or cancels the teams as
  * one.
  */
 export default function EventTeamsPage() {

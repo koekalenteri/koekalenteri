@@ -239,6 +239,25 @@ describe('the official type an unofficial trial follows (KOE-1718)', () => {
     official: false,
   }
 
+  it('says the trial is a team competition (KOE-1761)', async () => {
+    const screen = await render(
+      <TestProvider initializeState={({ set }) => set(idTokenAtom, 'id-token')}>
+        <Frame>
+          <BasicInfoSection
+            event={{ ...event, officialFormat: undefined, teamCompetition: { askAtEntry: true } }}
+            eventTypeClasses={EVENT_TYPE_CLASSES}
+            eventTypes={['WT-harjoitus']}
+            open
+            selectedEventType={selectedEventType}
+          />
+        </Frame>
+      </TestProvider>
+    )
+
+    await expect.element(screen.getByRole('checkbox', { name: 'Joukkuekilpailu' })).toBeChecked()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot('basic-info-section-team-competition')
+  })
+
   it.each([
     ['basic-info-section-official-format', false],
     ['basic-info-section-official-format-locked', true],

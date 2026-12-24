@@ -17,11 +17,13 @@ import {
   isSameResultsPublished,
   isStartNumbersAvailable,
   isStartNumbersAvailableForClass,
+  mayAskTeam,
   moveClasslessKey,
   OFFICIAL_EVENT_TYPES,
   ownClassCodes,
   placesFollowingDays,
   uniqueClasses,
+  withoutTeamQuestion,
 } from '../../lib/event'
 import { isEventClass, ownClassErrors } from '../../lib/eventClass'
 import { effectiveExerciseScoring, exerciseScoringErrors } from '../../lib/exerciseScoring'
@@ -239,6 +241,18 @@ const settleTeamCompetition = (
 ) => {
   if (!restsOnTeamGround(item) || !data.teamCompetition) return
   const settings = teamDaysFollowingDays(existing, data)
+  if (settings) data.teamCompetition = settings
+  else delete data.teamCompetition
+}
+
+/**
+ * The question for the dog's team at entry (KOE-1721) is an unofficial trial's (`mayAskTeam`, KOE-1761), on
+ * the merged event and on every save. The trial's type is the secretary's to change, so the question an
+ * official trial may not ask is dropped, not refused, and the other settings stay.
+ */
+const settleTeamQuestion = (data: JsonConfirmedEvent, existing: JsonConfirmedEvent | undefined) => {
+  if (!data.teamCompetition?.askAtEntry || mayAskTeam(data, existing)) return
+  const settings = withoutTeamQuestion(data.teamCompetition)
   if (settings) data.teamCompetition = settings
   else delete data.teamCompetition
 }
@@ -737,6 +751,7 @@ const putEventLambda = lambda('putEvent', async (event) => {
   settleDayData(data, item, existing)
   checkMergedEvent(data, item, !!existing)
   settleTeamCompetition(data, item, existing)
+  settleTeamQuestion(data, existing)
   settleExerciseScoring(data, item, existing)
   settleRetrieveType(data)
 

@@ -300,6 +300,90 @@ describe('BasicInfoSection', () => {
     })
   })
 
+  // KOE-1761: a team trial is said to be one where the trial is made, not on the teams page.
+  describe('the team competition of an unofficial trial (KOE-1761)', () => {
+    const unofficial: PartialEvent = {
+      classes: [],
+      endDate: newEventStartDate,
+      eventType: 'Harjoitus',
+      judges: [],
+      startDate: newEventStartDate,
+    }
+    const box = () => screen.queryByRole('checkbox', { name: 'event.teamCompetition' })
+    const renderBox = (event: PartialEvent, props: Partial<Props> = {}) => {
+      const onChange = vi.fn()
+      return { ...renderComponent({ event, onChange, open: true, ...props }), onChange }
+    }
+
+    it('is off until the secretary ticks it, which has the entry form ask for the team', async () => {
+      const { onChange, user } = renderBox(unofficial)
+
+      expect(box()).not.toBeChecked()
+      await user.click(screen.getByRole('checkbox', { name: 'event.teamCompetition' }))
+
+      expect(onChange).toHaveBeenCalledWith({ teamCompetition: { askAtEntry: true } })
+    })
+
+    it.each<[string, PartialEvent['teamCompetition'], unknown]>([
+      ['the only setting', { askAtEntry: true }, null],
+      ['one of several settings', { askAtEntry: true, litters: true }, { askAtEntry: null }],
+    ])('takes off %s and nothing else', async (_name, teamCompetition, sent) => {
+      const { onChange, user } = renderBox({ ...unofficial, teamCompetition })
+
+      expect(box()).toBeChecked()
+      await user.click(screen.getByRole('checkbox', { name: 'event.teamCompetition' }))
+
+      expect(onChange).toHaveBeenCalledWith({ teamCompetition: sent })
+    })
+
+    it.each<[string, PartialEvent]>([
+      ['an official trial', { ...unofficial, eventType: 'NOME-B' }],
+      [
+        'an official trial with other team settings',
+        { ...unofficial, eventType: 'NOWT', teamCompetition: { litters: true } },
+      ],
+      ['an event with no type yet', { ...unofficial, eventType: undefined }],
+    ])('is not offered for %s', (_name, event) => {
+      renderBox(event)
+
+      expect(box()).not.toBeInTheDocument()
+    })
+
+    it('stays in view on an official trial that asks for the team, also once taken off', () => {
+      const asking = { ...unofficial, eventType: 'NOWT', teamCompetition: { askAtEntry: true } }
+      const { rerender } = renderBox(asking)
+      expect(box()).toBeChecked()
+
+      rerender(
+        <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
+          <Provider initializeState={({ set }) => set(idTokenAtom, 'id-token')}>
+            <BasicInfoSection event={{ ...asking, teamCompetition: undefined }} open />
+          </Provider>
+        </LocalizationProvider>
+      )
+
+      expect(box()).not.toBeChecked()
+    })
+
+    it.each<[string, string, object]>([
+      ['goes when the trial becomes an official one', 'NOWT', { teamCompetition: { askAtEntry: null } }],
+      ['stays when the trial changes to another unofficial type', 'Koulutus', {}],
+    ])('%s', async (_name, eventType, sent) => {
+      const { onChange, user } = renderBox(
+        { ...unofficial, teamCompetition: { askAtEntry: true, litters: true } },
+        { eventTypes: ['Harjoitus', 'Koulutus', 'NOWT'] }
+      )
+
+      await user.click(screen.getByRole('combobox', { name: 'event.eventType' }))
+      await user.click(screen.getByRole('option', { name: eventType }))
+
+      expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ eventType, ...sent }))
+      if (!('teamCompetition' in sent)) {
+        expect(onChange).toHaveBeenCalledWith(expect.not.objectContaining({ teamCompetition: expect.anything() }))
+      }
+    })
+  })
+
   it('should render', () => {
     const testEvent: PartialEvent = {
       classes: [],

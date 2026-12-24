@@ -10,29 +10,14 @@ import {
   seedEvent,
   seedOrganizer,
   seedStaffUser,
+  seedUnofficialType,
   TABLES,
+  UNOFFICIAL_TYPE,
 } from '../fixtures/db'
 import { issue } from '../fixtures/issue'
 import { EventFormPage } from '../pages/EventFormPage'
 import { PaymentPage } from '../pages/PaymentPage'
 import { RegistrationPage } from '../pages/RegistrationPage'
-
-/** An unofficial event type the form offers, as the Kennel Club's list never holds one. */
-const UNOFFICIAL_TYPE = 'E2E-harjoitus'
-
-const seedUnofficialType = () => {
-  const now = new Date().toISOString()
-  return putItem(TABLES.eventType, {
-    active: true,
-    createdAt: now,
-    createdBy: 'e2e',
-    description: { en: 'E2E training', fi: 'E2E-harjoitus', sv: 'E2E-övning' },
-    eventType: UNOFFICIAL_TYPE,
-    modifiedAt: now,
-    modifiedBy: 'e2e',
-    official: false,
-  })
-}
 
 /**
  * An unofficial trial that runs a class of its own (KOE-674): a derby's one class, coded DRB and named

@@ -1790,6 +1790,84 @@ describe('putEventLambda', () => {
     expect(saveEventMock).not.toHaveBeenCalled()
   })
 
+  // KOE-1761: the event form offers the question for the dog's team to an unofficial trial alone.
+  describe('the question for the team at entry (KOE-1761)', () => {
+    const practice: JsonDogEvent = { ...mockEvent, eventType: 'Talvinome' }
+    const patch = async (stored: JsonDogEvent, body: Record<string, unknown>) => {
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...body }, { method: 'PATCH' }))
+    }
+
+    it('is stored for an unofficial trial', async () => {
+      const res = await patch(practice, { teamCompetition: { askAtEntry: true } })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ teamCompetition: { askAtEntry: true } })
+      )
+    })
+
+    // The form shows no such choice, so a save that turns it on comes from a page loaded before KOE-1761.
+    it.each<[string, Record<string, unknown>, unknown]>([
+      ['no settings at all', { askAtEntry: true }, expect.not.objectContaining({ teamCompetition: expect.anything() })],
+      [
+        'the other settings',
+        { askAtEntry: true, litters: true },
+        expect.objectContaining({ teamCompetition: { litters: true } }),
+      ],
+    ])('is left out of an official trial that did not ask before, with %s stored', async (_name, sent, stored) => {
+      const res = await patch({ ...mockEvent, eventType: 'NOWT' }, { teamCompetition: sent })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith('existing', expect.anything(), stored)
+    })
+
+    it.each([
+      ['left out of an official one', 'NOWT', undefined],
+      ['stored for an unofficial one', 'Talvinome', { askAtEntry: true }],
+    ])('is %s when the trial is created', async (_name, eventType, teamCompetition) => {
+      signIn(mockSecretary)
+      const { id: _id, ...created } = mockEvent
+
+      const res = await putEventLambda(
+        constructAPIGwEvent({ ...created, eventType, teamCompetition: { askAtEntry: true } })
+      )
+
+      expect(res.statusCode).toEqual(200)
+      expect(JSON.parse(res.body).teamCompetition).toEqual(teamCompetition)
+    })
+
+    it('stays on an official trial that asked before, whose other settings change', async () => {
+      const stored: JsonDogEvent = { ...mockEvent, eventType: 'NOWT', teamCompetition: { askAtEntry: true } }
+
+      const res = await patch(stored, { teamCompetition: { askAtEntry: true, litters: true } })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ teamCompetition: { askAtEntry: true, litters: true } })
+      )
+    })
+
+    // The type is the secretary's to change: the save is not refused, and the other settings stay.
+    it('goes when the trial becomes an official one, also by a save that leaves it out', async () => {
+      const stored: JsonDogEvent = { ...practice, teamCompetition: { askAtEntry: true, litters: true } }
+
+      const res = await patch(stored, { eventType: 'NOWT' })
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ eventType: 'NOWT', teamCompetition: { litters: true } })
+      )
+    })
+  })
+
   // KOE-1736: an exercise's own maximum and half points, only for an unofficial trial following NOWT.
   describe('the exercise scoring of an unofficial trial (KOE-1736)', () => {
     const hankinome: JsonDogEvent = { ...mockEvent, eventType: 'Hankinome', officialFormat: 'NOWT' }

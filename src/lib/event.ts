@@ -1813,6 +1813,29 @@ export const shiftTeamDays = (teamCompetition: TeamCompetition, days: number): T
     ? { ...teamCompetition, days: teamCompetition.days.map((day) => addDays(day, days)) }
     : teamCompetition
 
+/** What the rule of the question for the team reads of an event: its type and whether it asks. */
+type TeamQuestionOwner = Partial<Pick<JsonDogEvent, 'eventType'>> & {
+  teamCompetition?: Pick<TeamCompetition, 'askAtEntry'> | null
+}
+
+/**
+ * Whether a trial may have its entry form ask for the dog's team (KOE-1761): an unofficial trial may. An
+ * official one keeps a question it had `before` under the same type, set when any type could ask. The one
+ * rule for the event form, its save and a copy. The save knows an official type by its name; the form also
+ * by the type's own `official` mark.
+ */
+export const mayAskTeam = (event: TeamQuestionOwner, before?: TeamQuestionOwner, official?: boolean): boolean =>
+  !isOfficialEventType(event.eventType, official) ||
+  (!!before?.teamCompetition?.askAtEntry && before.eventType === event.eventType)
+
+/** The competition's settings without the question for the team; none where it was the only one. */
+export const withoutTeamQuestion = <T extends Pick<TeamCompetition, 'askAtEntry'>>(
+  teamCompetition: T
+): Omit<T, 'askAtEntry'> | undefined => {
+  const { askAtEntry: _askAtEntry, ...rest } = teamCompetition
+  return Object.keys(rest).length ? rest : undefined
+}
+
 /**
  * The posts moved `days` calendar days, as a copy moves its days (KOE-1563) and an event save moves the
  * posts with the trial's start (KOE-1741). A post whose day is not a day key has no day to move to and
@@ -1924,6 +1947,8 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
   if (event.placesPerDay) copy.placesPerDay = shiftPlacesPerDay(event.placesPerDay, shift)
   // The days a team competition counts move with their days (KOE-1726).
   if (event.teamCompetition) copy.teamCompetition = shiftTeamDays(event.teamCompetition, shift)
+  // The save of an official copy would drop the question for the team, so the form never shows it on (KOE-1761).
+  if (copy.teamCompetition && !mayAskTeam(copy)) copy.teamCompetition = withoutTeamQuestion(copy.teamCompetition)
 
   const newDates = newEventDates(now)
   copy.startDate = newDates.startDate

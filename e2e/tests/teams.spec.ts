@@ -1,8 +1,17 @@
 import { expect, test } from '@playwright/test'
 import { registerThroughApi } from '../fixtures/api'
 import { signInAs } from '../fixtures/auth'
-import { readEventsOf, seedDog, seedEvent, seedOrganizer, seedStaffUser } from '../fixtures/db'
+import {
+  readEventsOf,
+  seedDog,
+  seedEvent,
+  seedOrganizer,
+  seedStaffUser,
+  seedUnofficialType,
+  UNOFFICIAL_TYPE,
+} from '../fixtures/db'
 import { issue } from '../fixtures/issue'
+import { EventFormPage } from '../pages/EventFormPage'
 import { RegistrationPage } from '../pages/RegistrationPage'
 
 const TEAM = 'Kultaiset E2E'
@@ -11,25 +20,27 @@ const TEAM = 'Kultaiset E2E'
 const teamsPage = (id: string) => `/admin/event/teams/${id}`
 
 test('a team named at entry is suggested on the teams page, made a team and marked the first team', {
-  annotation: [issue('KOE-1721'), issue('KOE-1759')],
+  annotation: [issue('KOE-1721'), issue('KOE-1759'), issue('KOE-1761')],
   tag: ['@secretary', '@public'],
 }, async ({ browser, context, page }) => {
+  await seedUnofficialType()
   const organizer = await seedOrganizer()
   const secretary = await seedStaffUser({ roles: { [organizer.id]: 'secretary' } })
   // Ready on confirmation, so the entries reach the secretary's list without a payment step.
   const event = await seedEvent({
     classes: [],
-    eventType: 'NOU',
+    eventType: UNOFFICIAL_TYPE,
     organizer: { id: organizer.id, name: organizer.name },
     paymentTime: 'confirmation',
   })
 
-  // The secretary has the entry form ask for the team before any team is made.
+  // The secretary says on the event form that the trial is a team competition, before any team is made.
   await signInAs(context, secretary)
-  await page.goto(teamsPage(event.id))
-  await page.getByRole('checkbox', { name: 'Kysy joukkuetta ilmoittautumisessa' }).check()
-  await page.getByRole('button', { name: 'Tallenna' }).click()
-  await expect(page.getByText('Joukkueet tallennettu')).toBeVisible()
+  const eventForm = new EventFormPage(page)
+  await eventForm.gotoEdit(event.id)
+  await eventForm.setTeamCompetition()
+  await eventForm.save.click()
+  await expect(page.getByText('Tapahtuma on julkaistu')).toBeVisible()
   expect(await readEventsOf(organizer.id)).toMatchObject([{ teamCompetition: { askAtEntry: true } }])
 
   // A participant, not signed in, names the team; another dog of the team is entered with the name
@@ -45,7 +56,7 @@ test('a team named at entry is suggested on the teams page, made a team and mark
   await form.fillTeam(TEAM)
   await form.acceptTerms()
   await participant.getByRole('button', { name: 'Vahvista ilmoittautuminen' }).click()
-  await expect(participant).not.toHaveURL(new RegExp(`/event/NOU/${event.id}$`))
+  await expect(participant).not.toHaveURL(new RegExp(`/event/${UNOFFICIAL_TYPE}/${event.id}$`))
   const [stored] = await readEventsOf(organizer.id)
   const other = await registerThroughApi(stored, second, owner, { teamEntry: { name: ` ${TEAM.toLowerCase()} ` } })
 
