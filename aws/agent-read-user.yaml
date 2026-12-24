@@ -168,11 +168,11 @@ Resources:
               - cloudformation:DescribeEvents
               - cloudformation:DescribeStackEvents
               - cloudformation:DescribeStackResourceDrifts
-              - cognito-idp:AdminGetUser
+              - cognito-idp:AdminGet*
+              - cognito-idp:AdminList*
               - cognito-idp:DescribeIdentityProvider
               - cognito-idp:DescribeUserPoolClient
-              - cognito-idp:ListUsers
-              - cognito-idp:ListUsersInGroup
+              - cognito-idp:List*
               - kms:Decrypt
               - lambda:GetFunction
               - lambda:GetFunctionConfiguration

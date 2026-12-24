@@ -77,10 +77,81 @@ describe('the agents’ read-only user', () => {
     expect(listField(denied, 'NotResource')).toEqual(logs)
   })
 
+  // Written out, since a deny that loses an action, or gains a condition, refuses less without a word.
+  it('is refused these actions whatever else is attached to it', () => {
+    const denied = statements.filter(({ Effect }) => Effect === 'Deny')
+
+    expect(denied.map((item) => [item.Sid, listField(item, 'Action')])).toEqual([
+      [
+        'NeverOtherLogs',
+        ['logs:FilterLogEvents', 'logs:GetLogEvents', 'logs:StartLiveTail', 'logs:StartQuery', 'logs:Unmask'],
+      ],
+      [
+        'NeverOtherData',
+        [
+          'dynamodb:BatchGetItem',
+          'dynamodb:ExportTableToPointInTime',
+          'dynamodb:GetItem',
+          'dynamodb:GetRecords',
+          'dynamodb:PartiQLSelect',
+          'dynamodb:Query',
+          'dynamodb:ReadDataForReplication',
+          'dynamodb:Scan',
+        ],
+      ],
+      [
+        'Never',
+        [
+          'cloudformation:DescribeChangeSet',
+          'cloudformation:DescribeEvents',
+          'cloudformation:DescribeStackEvents',
+          'cloudformation:DescribeStackResourceDrifts',
+          'cognito-idp:AdminGet*',
+          'cognito-idp:AdminList*',
+          'cognito-idp:DescribeIdentityProvider',
+          'cognito-idp:DescribeUserPoolClient',
+          'cognito-idp:List*',
+          'kms:Decrypt',
+          'lambda:GetFunction',
+          'lambda:GetFunctionConfiguration',
+          'lambda:InvokeFunction',
+          'lambda:ListFunctions',
+          'lambda:ListVersionsByFunction',
+          'logs:DescribeQueries',
+          's3:GetObject',
+          's3:GetObjectVersion',
+          'secretsmanager:BatchGetSecretValue',
+          'secretsmanager:GetSecretValue',
+          'ssm:GetParameter',
+          'ssm:GetParameterHistory',
+          'ssm:GetParameters',
+          'ssm:GetParametersByPath',
+          'sts:AssumeRole',
+        ],
+      ],
+    ])
+    expect(denied.filter((item) => 'Condition' in item)).toEqual([])
+    expect(listField(statement('Never'), 'Resource')).toEqual(['*'])
+  })
+
+  it('has this policy and the sign-in only, and no access key', () => {
+    expect(listField(recordField(recordField(resources, 'AgentUser'), 'Properties'), 'ManagedPolicyArns')).toEqual([
+      'arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess',
+      { Ref: 'AgentReadPolicy' },
+    ])
+    expect(
+      Object.values(resources)
+        .filter(isRecord)
+        .map((resource) => resource.Type)
+    ).toEqual(['AWS::IAM::User', 'AWS::IAM::ManagedPolicy'])
+  })
+
   it('is allowed nothing but reading', () => {
     const allowed = statements.filter(({ Effect }) => Effect === 'Allow').flatMap((item) => listField(item, 'Action'))
+    const refused = listField(statement('Never'), 'Action')
 
     expect(allowed.length).toBeGreaterThan(0)
+    expect(allowed.filter((action) => refused.includes(action) || String(action).startsWith('sts:'))).toEqual([])
     expect(
       allowed.filter(
         (action) => !/:(BatchGet|Describe|Filter|Get|List|Query$|Scan$|StartQuery$|StopQuery$)/i.test(String(action))
