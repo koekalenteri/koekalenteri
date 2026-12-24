@@ -7,6 +7,7 @@ import type {
   PartialEvent,
   PaymentEvent,
   SectionSlice,
+  TrialClassesEvent,
 } from './eventForm/types'
 import Cancel from '@mui/icons-material/Cancel'
 import Save from '@mui/icons-material/Save'
@@ -48,6 +49,7 @@ import {
 } from '../state'
 import AdditionalInfoSection from './eventForm/AdditionalInfoSection'
 import BasicInfoSection from './eventForm/BasicInfoSection'
+import ClassesSection from './eventForm/ClassesSection'
 import ContactInfoSection from './eventForm/ContactInfoSection'
 import EntrySection from './eventForm/EntrySection'
 import HeadquartersSection from './eventForm/HeadquartersSection'
@@ -126,6 +128,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
   const [errors, setErrors] = useState(event ? validateEvent(event, { enteredClasses, judges: activeJudges }) : [])
   const [open, setOpen] = useState<{ [key: string]: boolean | undefined }>({
     basic: true,
+    classes: md,
     contact: md,
     entry: md,
     hq: md,
@@ -220,6 +223,28 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       event.placesPerDay,
       event.retrieveType,
       event.secretary,
+      event.startDate,
+    ]
+  )
+  const classesEvent = useMemo(
+    (): SectionSlice<TrialClassesEvent> => ({
+      classes: event.classes,
+      endDate: event.endDate,
+      entries: event.entries,
+      eventType: event.eventType,
+      mockTrial: event.mockTrial,
+      officialFormat: event.officialFormat,
+      ownClasses: event.ownClasses,
+      startDate: event.startDate,
+    }),
+    [
+      event.classes,
+      event.endDate,
+      event.entries,
+      event.eventType,
+      event.mockTrial,
+      event.officialFormat,
+      event.ownClasses,
       event.startDate,
     ]
   )
@@ -350,6 +375,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
           }
         : {
             basic: false,
+            classes: false,
             contact: false,
             entry: false,
             hq: false,
@@ -369,6 +395,10 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     [handleChange]
   )
   const handleBasicOpenChange = useCallback((value: boolean) => handleOpenChange('basic', value), [handleOpenChange])
+  const handleClassesOpenChange = useCallback(
+    (value: boolean) => handleOpenChange('classes', value),
+    [handleOpenChange]
+  )
   const handleJudgesOpenChange = useCallback((value: boolean) => handleOpenChange('judges', value), [handleOpenChange])
   const handleKcIdOpenChange = useCallback((value: boolean) => handleOpenChange('kcId', value), [handleOpenChange])
   const handleEntryOpenChange = useCallback((value: boolean) => handleOpenChange('entry', value), [handleOpenChange])
@@ -388,7 +418,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     const helperTexts: { [Property in keyof PartialEvent]?: string } = {}
     for (const error of errors) {
       // classesGroups is shown per class in the entry section, which is the only place it can be
-      // fixed. The class picker in basic info has no groups to select, so leave it out of there.
+      // fixed. The class picker in the classes section has no groups to select, so leave it out of there.
       if (error.key === 'classesGroups') continue
       helperTexts[error.opts.field] = t(`validation.event.${error.key}`, error.opts)
       errorStates[error.opts.field] = true
@@ -449,6 +479,19 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
           open={open.basic}
           organizers={organizers}
           secretaries={secretaries}
+          selectedEventType={selectedEventType}
+        />
+        <ClassesSection
+          disabled={allDisabled}
+          enteredClasses={enteredClasses}
+          errorStates={errorStates}
+          event={classesEvent}
+          eventTypeClasses={eventTypeClasses}
+          fields={fields}
+          helperTexts={helperTexts}
+          onChange={handleChange}
+          onOpenChange={handleClassesOpenChange}
+          open={open.classes}
           selectedEventType={selectedEventType}
         />
         <KcIdSection

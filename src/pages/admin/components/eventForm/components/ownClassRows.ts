@@ -1,4 +1,4 @@
-import type { DayKey, EventClass, OwnClass } from '@/types'
+import type { DayKey, DeepPartial, EventClass, OwnClass } from '@/types'
 import { nanoid } from 'nanoid'
 
 /**
@@ -121,7 +121,7 @@ const nextStep = (rows: readonly Row[], codes: readonly string[]): Step | undefi
 /** On a trial of one day, the trial's day for each row in place whose code is its alone and has none. */
 const withTrialDay = (
   classes: EventClass[],
-  rows: readonly Row[],
+  rows: readonly Pick<Row, 'dayCode'>[],
   codes: readonly string[],
   trial: TrialDays
 ): EventClass[] => {
@@ -132,6 +132,24 @@ const withTrialDay = (
       : []
   )
   return [...classes, ...added]
+}
+
+/**
+ * The class days with the trial's day for each own class that has none, on a trial of one day: what the
+ * rows get as their codes are typed, for a trial that becomes one day long.
+ */
+export const withTrialDays = (
+  classes: EventClass[],
+  ownClasses: readonly DeepPartial<OwnClass>[] | null | undefined,
+  trial: TrialDays
+): EventClass[] => {
+  const codes = ownClasses?.map(({ code }) => code ?? '') ?? []
+  return withTrialDay(
+    classes,
+    codes.map((dayCode) => ({ dayCode })),
+    codes,
+    trial
+  )
 }
 
 /** A ring of rows each waiting on the next, starting from any of `wanting`; none where a wait ends. */
@@ -181,6 +199,31 @@ export const addRow = (state: OwnClassRows): OwnClassRows => ({
   ownClasses: [...state.ownClasses, { code: '', name: {} }],
   rows: [...state.rows, rowOf('')],
 })
+
+/**
+ * A row's days changed to `days`: a day it keeps stays as it is, with its judge, places and entries, and
+ * no other row's day is touched. A row without days of its own yet, its code missing or another row's,
+ * takes none.
+ */
+export const setRowDays = (state: OwnClassRows, at: number, days: readonly DayKey[]): OwnClassRows => {
+  const { dayCode } = state.rows[at]
+  if (!dayCode) return state
+  const has = (day: DayKey) => state.classes.some(({ class: code, date }) => code === dayCode && date === day)
+  return {
+    ...state,
+    classes: [
+      ...state.classes.filter(({ class: code, date }) => code !== dayCode || days.includes(date)),
+      ...days.filter((day) => !has(day)).map((date) => ({ class: dayCode, date })),
+    ],
+  }
+}
+
+/**
+ * The days of a class no row lists removed. As after any change of the rows, a trial of one day gives its
+ * day to a class still without one.
+ */
+export const removeLooseClass = (state: OwnClassRows, code: string, trial: TrialDays): OwnClassRows =>
+  reconciled({ ...state, classes: state.classes.filter((eventClass) => eventClass.class !== code) }, trial)
 
 /** Two rows trade places in the list, each with its days. */
 export const swapRows = (state: OwnClassRows, at: number, other: number): OwnClassRows => {

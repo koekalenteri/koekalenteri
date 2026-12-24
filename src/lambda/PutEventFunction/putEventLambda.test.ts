@@ -13,6 +13,7 @@ import type {
 } from '../../types'
 import { vi } from 'vitest'
 import { jsonRegistrationsToEventWithParticipantsInvited } from '../../__mockData__/registrations'
+import { getChanges } from '../../lib/utils'
 import { legacyDayValue } from '../../test-utils/finnishDays'
 import koemuotoNOWT from '../lib/KLIntegraatio-fixtures/koemuoto-NOWT.json'
 import { constructAPIGwEvent } from '../test-utils/helpers'
@@ -1953,6 +1954,21 @@ describe('putEventLambda', () => {
         errors: expect.arrayContaining([error]),
       })
       expect(patchEventMock).not.toHaveBeenCalled()
+    })
+
+    // The patch the event form saves when a day is taken off a class's row (KOE-1768).
+    it('stores the event without a class day taken off an own class', async () => {
+      const stored: JsonDogEvent = { ...own, classes: [...own.classes, { class: 'DERBY', date: '2025-06-02' }] }
+      const edited: JsonDogEvent = { ...stored, classes: own.classes }
+
+      const res = await patch(stored, JSON.parse(JSON.stringify(getChanges(stored, edited))))
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith(
+        'existing',
+        expect.anything(),
+        expect.objectContaining({ classes: own.classes })
+      )
     })
 
     it('refuses own classes that are not a list of named codes', async () => {
