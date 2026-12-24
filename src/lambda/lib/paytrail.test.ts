@@ -75,13 +75,6 @@ describe('paytrail', () => {
     })
   })
 
-  it('preserves the edit token in payment redirect URLs', () => {
-    expect(createPaymentRedirectUrls('https://some-origin', 'edit token')).toEqual({
-      cancel: 'https://some-origin/p/cancel?editToken=edit%20token',
-      success: 'https://some-origin/p/success?editToken=edit%20token',
-    })
-  })
-
   it('createRefundCallbackUrls', () => {
     expect(createRefundCallbackUrls('some-host')).toEqual({
       cancel: 'https://some-host/refund/cancel',
@@ -126,7 +119,7 @@ describe('paytrail', () => {
     it('sends the callback and redirect urls for the given host and origin', async () => {
       respondOnce({ json: async () => ({}), ok: true, status: 201 })
 
-      await client.createPayment({ ...payment, editToken: 'edit token' })
+      await client.createPayment(payment)
 
       expect(JSON.parse(requestInit().body as string)).toMatchObject({
         amount: 4500,
@@ -136,8 +129,8 @@ describe('paytrail', () => {
         },
         currency: 'EUR',
         redirectUrls: {
-          cancel: 'https://example.com/p/cancel?editToken=edit%20token',
-          success: 'https://example.com/p/success?editToken=edit%20token',
+          cancel: 'https://example.com/p/cancel',
+          success: 'https://example.com/p/success',
         },
       })
     })

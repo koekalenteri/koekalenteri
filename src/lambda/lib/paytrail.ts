@@ -73,16 +73,8 @@ const createCallbackUrls = (baseUrl: string): CallbackUrl => ({
   success: `${baseUrl}/success`,
 })
 
-export const createPaymentRedirectUrls = (origin: string, editToken?: string): CallbackUrl => {
-  const redirectUrls = createCallbackUrls(`${origin}/p`)
-  if (!editToken) return redirectUrls
-
-  const token = encodeURIComponent(editToken)
-  return {
-    cancel: `${redirectUrls.cancel}?editToken=${token}`,
-    success: `${redirectUrls.success}?editToken=${token}`,
-  }
-}
+/** Where the payer returns. Carries no edit token: the client gets it from PaymentVerify (KOE-1625). */
+export const createPaymentRedirectUrls = (origin: string): CallbackUrl => createCallbackUrls(`${origin}/p`)
 
 export const createPaymentCallbackUrls = (host: string): CallbackUrl => createCallbackUrls(`https://${host}/payment`)
 
@@ -96,7 +88,6 @@ type CreatePaymentParams = {
   stamp: string
   items: PaymentItem[]
   customer: PaymentCustomer
-  editToken?: string
   language: 'FI' | 'EN' | 'SV'
 }
 
@@ -211,7 +202,6 @@ export class PaytrailClient {
     stamp,
     items,
     customer,
-    editToken,
     language,
   }: CreatePaymentParams): Promise<CreatePaymentResponse | undefined> {
     const body: CreatePaymentRequest = {
@@ -221,7 +211,7 @@ export class PaytrailClient {
       customer,
       items,
       language,
-      redirectUrls: createPaymentRedirectUrls(origin, editToken),
+      redirectUrls: createPaymentRedirectUrls(origin),
       reference,
       stamp,
     }

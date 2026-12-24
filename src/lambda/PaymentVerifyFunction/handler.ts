@@ -22,6 +22,9 @@ import { getRegistration, getRegistrationEditToken } from '../lib/registration'
 const paymentVerifyLambda = lambda('paymentVerify', async (event) => {
   const params: Partial<PaytrailCallbackParams> = parseJSONWithFallback(event.body)
   const { eventId, registrationId, transactionId, status: paymentStatus } = parseParams(params)
+  // Known only once the return is verified and its registration read. The return address does not carry
+  // it, so a step that fails after that still answers with it (KOE-1625).
+  let editToken: string | undefined
 
   try {
     await verifyParams(params)
@@ -35,7 +38,7 @@ const paymentVerifyLambda = lambda('paymentVerify', async (event) => {
 
     const status = paymentStatus === 'fail' ? 'error' : 'ok'
     const registration = await getRegistration(eventId, registrationId)
-    const editToken = getRegistrationEditToken(registration)
+    editToken = getRegistrationEditToken(registration)
 
     if (status === 'error') {
       // Settled through the same step the provider's cancel callback uses: whichever of the two
@@ -55,7 +58,10 @@ const paymentVerifyLambda = lambda('paymentVerify', async (event) => {
     // A refusal is an answer about this return, so the client must not read it as "try again later"
     // and leave the payer waiting; anything else may still resolve itself (KOE-1484).
     const status = e instanceof CallbackRefusedError ? 'refused' : 'error'
-    return response<VerifyPaymentResponse>(200, { eventId, paymentStatus, registrationId, status }, event)
+    const answer: VerifyPaymentResponse = { eventId, paymentStatus, registrationId, status }
+    // Nothing about a refused return is verified, so its answer never carries the token.
+    if (status === 'error' && editToken) answer.editToken = editToken
+    return response<VerifyPaymentResponse>(200, answer, event)
   }
 })
 

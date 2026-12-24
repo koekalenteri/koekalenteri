@@ -1,4 +1,10 @@
-import { getStorageKeysStartingWith, languageStorageKey, readStoredLanguage } from './storage'
+import {
+  getStorageKeysStartingWith,
+  keepPaymentEditToken,
+  languageStorageKey,
+  readPaymentEditToken,
+  readStoredLanguage,
+} from './storage'
 
 describe('storageCleaners', () => {
   beforeAll(() => {
@@ -49,5 +55,30 @@ describe('readStoredLanguage', () => {
     })
 
     expect(readStoredLanguage()).toBe('fi')
+  })
+})
+
+describe('the edit token kept over a payment', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    sessionStorage.clear()
+  })
+
+  it('is read back for the same event and registration only', () => {
+    keepPaymentEditToken('event-1', 'registration-1', 'edit-token')
+
+    expect(readPaymentEditToken('event-1', 'registration-1')).toBe('edit-token')
+    expect(readPaymentEditToken('event-2', 'registration-1')).toBeUndefined()
+    expect(readPaymentEditToken('event-1', 'registration-2')).toBeUndefined()
+  })
+
+  it('is left out when the session storage throws', () => {
+    const blocked = () => {
+      throw new DOMException('blocked', 'SecurityError')
+    }
+    vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked })
+
+    expect(() => keepPaymentEditToken('event-1', 'registration-1', 'edit-token')).not.toThrow()
+    expect(readPaymentEditToken('event-1', 'registration-1')).toBeUndefined()
   })
 })

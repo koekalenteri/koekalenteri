@@ -45,7 +45,9 @@ Jos maksettavaa on, maksurivin vieressä on painike **{t:registration.cta.pay}**
 euromerkki, jonka nimi on *{t:registration.actions.pay}*. Kumpikin vie Paytrailin maksusivulle.
 Kun palaat maksusta, sivu ilmoittaa *{t:registration.notifications.paymentVerifying}* ja tila
 päivittyy itsestään hetken kuluttua. Jos maksun paluuta ei voida varmentaa, sivu ilmoittaa
-*{t:registration.notifications.paymentNotConfirmed}* ja palaa maksutavan valintaan.
+*{t:registration.notifications.paymentNotConfirmed}* ja palaa maksutavan valintaan. Jos paluu
+aukesi tällöin toiseen välilehteen tai selaimeen kuin mistä lähdit maksamaan, sivu kertoo, ettei
+ilmoittautumista löydy: palaa välilehteen, jossa aloitit maksamisen.
 
 Koemaksun voi maksaa vielä viikon ajan kokeen viimeisen päivän jälkeen, vaikka luokkasi olisi jo
 arvosteltu: painike **{t:registration.cta.pay}**, koiran rivin euromerkki ja maksulinkki toimivat

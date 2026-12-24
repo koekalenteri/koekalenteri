@@ -6,13 +6,20 @@ import './ProviderButton.css'
 
 interface Props {
   readonly provider: Provider
+  /** Called as the payer leaves for the provider's page. */
+  readonly onLeave: () => void
 }
 
-export const ProviderButton = ({ provider }: Props) => {
+export const ProviderButton = ({ onLeave, provider }: Props) => {
   const [submitting, setSubmitting] = useState(false)
 
+  const handleSubmit = () => {
+    setSubmitting(true)
+    onLeave()
+  }
+
   return (
-    <form method="POST" action={provider.url} onSubmit={() => setSubmitting(true)}>
+    <form method="POST" action={provider.url} onSubmit={handleSubmit}>
       {provider.parameters.map(({ name, value }) => (
         <ParameterInput key={provider.id + name} name={name} value={value} />
       ))}

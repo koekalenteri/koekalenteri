@@ -3,7 +3,7 @@ import type { CreatePaymentResponse, EventState, PublicConfirmedEvent, Registrat
 import { ThemeProvider } from '@mui/material'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
-import { act, render, screen } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import i18n from 'i18next'
 import { createStore, Provider } from 'jotai'
 import { Suspense } from 'react'
@@ -11,10 +11,12 @@ import { MemoryRouter, useParams } from 'react-router'
 import { paymentPictureWith } from '../__mockData__/paymentPicture'
 import { unpaidRegistrationWithStaticDatesAndClass } from '../__mockData__/registrations'
 import mockResponse from '../api/__mocks__/paymentCreate.response.json'
+import { APIError } from '../api/http'
 import { createPayment } from '../api/payment'
+import { getRegistration } from '../api/registration'
 import theme from '../assets/Theme'
 import { locales } from '../i18n'
-import { languageStorageKey } from '../lib/client/storage'
+import { languageStorageKey, readPaymentEditToken } from '../lib/client/storage'
 import { Path } from '../routeConfig'
 import { describeWithTranslations } from '../test-utils/language'
 import { DataMemoryRouter, flushPromises } from '../test-utils/utils'
@@ -222,6 +224,40 @@ describe('PaymentPage', () => {
     expect(screen.queryByText('paymentPage.choosePaymentMethod')).toBeNull()
   })
 
+  // A return in another browser knows no edit token, and the API then answers 404 (KOE-1625).
+  it('says the registration was not found when it is opened without its edit token', async () => {
+    mockCreatePayment.mockResolvedValueOnce({ response: undefined, status: 404 })
+    vi.mocked(getRegistration).mockRejectedValueOnce(new APIError(new Response(null, { status: 404 }), ''))
+    const ids = { eventId: testRegistration.eventId, id: 'registration-without-token' }
+    mockUseParams.mockImplementation(() => ({ id: ids.eventId, registrationId: ids.id }))
+
+    const path = Path.payment(ids)
+    render(
+      <ThemeProvider theme={theme}>
+        <Provider>
+          <Suspense fallback={<div>loading...</div>}>
+            <DataMemoryRouter
+              initialEntries={[path]}
+              routes={[
+                {
+                  element: <PaymentPage />,
+                  hydrateFallbackElement: <LoadingIndicator />,
+                  loader,
+                  path: 'p/:id/:registrationId',
+                },
+              ]}
+            />
+          </Suspense>
+        </Provider>
+      </ThemeProvider>
+    )
+    await flushPromises()
+
+    expect(mockCreatePayment).toHaveBeenCalledWith(ids.eventId, ids.id, undefined, undefined, expect.any(AbortSignal))
+    expect(screen.getByText('paymentPage.registrationNotFound registrationId')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+
   describe('PaymentPageWithData', () => {
     it('shows the page in the registration language over the stored one (KOE-1508)', async () => {
       localStorage.setItem(languageStorageKey, JSON.stringify('fi'))
@@ -384,6 +420,56 @@ describe('PaymentPage', () => {
       await flushPromises()
 
       expect(container).toHaveTextContent('paymentPage.choosePaymentMethod')
+    })
+
+    describe('leaving for the provider (KOE-1625)', () => {
+      const registration = { ...testRegistration, editToken: 'edit-token' }
+
+      /** Presses a payment method; answers whether its form went on to the provider. */
+      const choosePaymentMethod = async () => {
+        render(
+          <Provider>
+            <MemoryRouter>
+              <PaymentPageWithData
+                registrationId={registration.id}
+                event={asPaymentEvent({ cost: 50, id: 'test-id' })}
+                registration={registration}
+                response={mockResponse as CreatePaymentResponse}
+              />
+            </MemoryRouter>
+          </Provider>
+        )
+        await flushPromises()
+        const button = screen.getByRole('button', { name: 'Mastercard' })
+        const form = button.closest('form')
+        if (!form) throw new Error('the payment method has no form')
+
+        const submit = createEvent.submit(form)
+        fireEvent(form, submit)
+        expect(button).toBeDisabled()
+        return !submit.defaultPrevented
+      }
+
+      afterEach(() => {
+        vi.unstubAllGlobals()
+      })
+
+      it('keeps the edit token for the return', async () => {
+        await expect(choosePaymentMethod()).resolves.toBe(true)
+
+        expect(readPaymentEditToken(registration.eventId, registration.id)).toBe('edit-token')
+      })
+
+      it('goes on to the provider when the session storage throws', async () => {
+        const blocked = vi.fn(() => {
+          throw new DOMException('blocked', 'SecurityError')
+        })
+        vi.stubGlobal('sessionStorage', { clear: () => {}, getItem: blocked, setItem: blocked })
+
+        await expect(choosePaymentMethod()).resolves.toBe(true)
+
+        expect(blocked).toHaveBeenCalledWith(expect.stringMatching(/^paymentEditToken/), 'edit-token')
+      })
     })
 
     it('should show error message when response.groups is not available', async () => {

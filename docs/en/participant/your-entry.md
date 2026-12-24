@@ -12,7 +12,7 @@ covers:
   - src/pages/components/RegistrationEventInfo.tsx
   - src/pages/components/RegistrationForm.tsx
   - src/lib/registration.ts
-sourceHash: 20e887
+sourceHash: 13b2be
 ---
 
 The link in your confirmation email opens your entry's own page, headed **{t:entryList}**. The
@@ -47,7 +47,8 @@ the dog's row a euro sign named *{t:registration.actions.pay}*. Both take you to
 page. When you return from the payment, the page says *{t:registration.notifications.paymentVerifying}*
 and the status updates by itself in a moment. If the return from the payment cannot be verified, the
 page says *{t:registration.notifications.paymentNotConfirmed}* and goes back to the choice of payment
-method.
+method. If that return opened in another tab or browser than the one you left to pay in, the page says
+the entry cannot be found: go back to the tab where you started the payment.
 
 The fee can still be paid for a week after the trial's last day, even if your class has already
 been judged: the **{t:registration.cta.pay}** button, the euro sign on the dog's row and the
