@@ -106,10 +106,12 @@ no stack runs a version that was deployed with the boundary and still uses it. U
 ## The agents' read-only user
 
 `agent-read-user.yaml` is the user `koekalenteri-agent`, which agents read the account with. It reads
-the stacks' configuration, metrics and alarms, the functions' logs of all three stages, and the trial
-data of dev. It cannot change anything, and it is refused the tables of test and prod, the dev tables
-that hold contact details, parameter and secret values, the functions' environment variables and the
-files in the buckets. Deploy it by hand with administrator credentials, as a stack of its own:
+the configuration, metrics and alarms of all three stacks, and the function logs and the trial data of
+dev, with the contact details that dev's events and entries hold. It cannot change anything, and it is
+refused the tables and function logs of test and prod (the functions log the rows they write), dev's
+user, user link, judge, official and email suppression tables, parameter and secret values, the
+functions' environment variables, the stack events, which carry them too, and the files in the buckets.
+Deploy it by hand with administrator credentials, as a stack of its own:
 
 ```sh
 aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-agent-read \
