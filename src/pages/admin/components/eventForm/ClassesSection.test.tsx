@@ -271,6 +271,7 @@ describe('ClassesSection', () => {
 
         await user.click(screen.getByRole('button', { name: 'event.ownClasses.add' }))
         expect(daysField(2)).toBeDisabled()
+        expect(screen.getByText('event.ownClasses.errors.noClassDay')).toBeInTheDocument()
 
         await user.type(codeField(2), 'YKS')
         expect(daysField(2)).toBeEnabled()
