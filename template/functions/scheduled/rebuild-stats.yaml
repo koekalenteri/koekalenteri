@@ -20,6 +20,8 @@
         NightlyRebuildV2:
           Type: ScheduleV2
           Properties:
+            # The role SAM generates for the schedule does not take the Globals' boundary (KOE-1612).
+            PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/koekalenteri-stack-boundary
             # Named after the stack, because SAM otherwise derives the name from the logical IDs
             # alone (RebuildStatsFunction + NightlyRebuildV2) and EventBridge Scheduler names are
             # unique per account and region. Unnamed, the first environment to deploy claims the

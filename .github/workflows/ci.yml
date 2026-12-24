@@ -74,6 +74,7 @@ jobs:
               - 'src/lib/**'
               - 'src/types/**'
               - 'template/**'
+              - 'aws/**'
               - 'package-lock.json'
               - 'package.json'
               - 'tsconfig.json'
@@ -323,7 +324,7 @@ jobs:
       - name: Install packages
         if: steps.cache.outputs.cache-hit != 'true'
         run: npm ci
-      # No build: the one test that reads dist, src/lambda/template.test.ts, builds the template itself.
+      # No build: the tests that read dist/template.yaml build it (src/lambda/test-utils/builtTemplate.ts).
       - name: Test
         run: npm run test-backend -- --coverage
       - name: Rename coverage

@@ -198,6 +198,11 @@ describe('templateTables', () => {
       /is not one this check reads/,
     ],
     [
+      'a statement behind a condition',
+      '        - Statement:\n            - !If\n              - IsProdStage\n              - Effect: Allow\n                Action: dynamodb:GetItem\n                Resource: !GetAtt UserTable.Arn\n              - !Ref AWS::NoValue',
+      /not Allow/,
+    ],
+    [
       'a resource that is not a table',
       '        - Statement:\n            - Effect: Allow\n              Action: dynamodb:GetItem\n              Resource: !GetAtt AuthorizePolicy.Arn',
       /AuthorizePolicy is not a table/,

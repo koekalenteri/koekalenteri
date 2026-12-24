@@ -10,7 +10,7 @@
  * it leaves out (`NotAction`, `NotResource`) or that allows an action on every service (`*`) is an error.
  */
 import type { Action } from './dynamoActions'
-import { parse } from 'yaml'
+import { isRecord, isStringArray, listField, parseTemplate, recordField, stringField } from './cloudFormation'
 import { indexKey, READ_ACTIONS, tableOfKey, WRITE_ACTIONS } from './dynamoActions'
 
 /** One statement of a function's inline or managed policy: its actions and resources as written, an intrinsic as its source text (`!Sub arn:...`). */
@@ -37,50 +37,6 @@ interface TemplateTables {
   /** Every variable the Globals set, for every function. */
   globalVariables: Set<string>
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === 'string')
-
-const stringField = (record: Record<string, unknown>, key: string): string | undefined => {
-  const value = record[key]
-  return typeof value === 'string' ? value : undefined
-}
-
-const recordField = (record: Record<string, unknown>, key: string): Record<string, unknown> => {
-  const value = record[key]
-  return isRecord(value) ? value : {}
-}
-
-const listField = (record: Record<string, unknown>, key: string): unknown[] => {
-  const value = record[key]
-  if (Array.isArray(value)) return value
-  return value === undefined ? [] : [value]
-}
-
-/**
- * The intrinsics the templates use. Scalars keep their tag as a one-key object; the list forms become
- * plain lists. A similar list lives in scripts/lib/tables.mjs and e2e/server/routes.mjs; it is not
- * imported from there because the lambda tsconfig has no allowJs, so lint-backend could not type it.
- */
-const intrinsicTags = [
-  'Ref',
-  'Sub',
-  'GetAtt',
-  'Join',
-  'Select',
-  'Split',
-  'If',
-  'Equals',
-  'Not',
-  'And',
-  'Condition',
-].flatMap((name) => [
-  { collection: 'seq' as const, identify: () => false, tag: `!${name}` },
-  { identify: () => false, resolve: (value: string) => ({ [name]: value }), tag: `!${name}` },
-])
 
 const actionsOf = (actions: string[], where: string): Action[] =>
   actions.map((action) => {
@@ -142,7 +98,7 @@ const grantStatements = (grants: FunctionGrants, statements: unknown[], tables: 
  * out: nothing here sends PartiQL). Note that the write template has no DeleteItem and no
  * ConditionCheckItem: a delete or a transaction condition needs the crud template.
  */
-const POLICY_TEMPLATES: Record<string, Action[]> = {
+export const POLICY_TEMPLATES: Record<string, Action[]> = {
   DynamoDBCrudPolicy: [...READ_ACTIONS, ...WRITE_ACTIONS],
   DynamoDBReadPolicy: [...READ_ACTIONS],
   DynamoDBWritePolicy: ['BatchWriteItem', 'PutItem', 'UpdateItem'],
@@ -206,8 +162,7 @@ const grantPolicy = (
 
 /** Every function in the built template with what its policies grant and its environment, and the Globals' variables. */
 export const templateTables = (templateText: string): TemplateTables => {
-  const parsed: unknown = parse(templateText, { customTags: intrinsicTags })
-  if (!isRecord(parsed)) throw new Error('template is not a map')
+  const parsed = parseTemplate(templateText)
   const resources = recordField(parsed, 'Resources')
   const tables = new Set(
     Object.entries(resources)
