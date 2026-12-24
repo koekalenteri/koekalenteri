@@ -41,7 +41,7 @@ const valuesOf = ({ stationId, index, points, zeroFault, recalled, judge, update
   updatedAt,
   ...(zeroFault ? { zeroFault } : {}),
   ...(recalled ? { recalled } : {}),
-  ...(judge ? { judge: judge.name } : {}),
+  ...(judge ? { judge: judge.id } : {}),
 })
 
 /**

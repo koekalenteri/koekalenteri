@@ -127,8 +127,9 @@ const refundCreateLambda = lambda('refundCreate', async (event) => {
         user: user.name,
       })
       // Paytrail's own words, marked as Paytrail's: the dialog puts them in the secretary's language
-      // and tells them from this API's own errors, which also answer `{ error }` (KOE-1511).
-      throw httpError(error.status, paytrailRefusalBody(error.error))
+      // and tells them from this API's own errors, which also answer `{ error }` (KOE-1511). Answered
+      // rather than thrown: a rejection is logged with its text, and Paytrail's may quote the payer.
+      return response(error.status, paytrailRefusalBody(error.error), event)
     }
 
     throw error

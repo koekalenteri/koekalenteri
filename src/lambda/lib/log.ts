@@ -33,11 +33,34 @@ export const hashIdentity = (identity: string): string =>
   createHash('sha256').update(identity.trim().toLowerCase()).digest('hex').slice(0, 16)
 
 /**
- * An Error does not survive JSON.stringify — it serializes to `{}`, message, stack and all. Unpack
- * it wherever it appears in the fields, nested ones included.
+ * An email address, back to the last character an unquoted one cannot hold. Its domain has a dot, so a
+ * package scope (`node_modules/@scope/`) is none.
  */
-const replacer = (_key: string, value: unknown) =>
-  value instanceof Error ? { message: value.message, name: value.name, stack: value.stack } : value
+const EMAIL = /[^\s"<>,:;@]{1,64}@[^\s/"'<>(),:;@.]{1,63}\.[^\s/"'<>(),:;@]{1,255}/g
+
+/** The piece of the text, a few characters either side of the error, that `JSON.parse` quotes in its message. */
+const JSON_EXCERPT = /(?:\.\.\.)?".{0,60}?"(?:\.\.\.)? is not valid JSON/gs
+
+/**
+ * The text without what a message we do not write ourselves may quote: SES names the addresses it
+ * refuses, and `JSON.parse` quotes the body it could not read (KOE-1769). A safety net under the rule
+ * that no call passes personal data: it knows no names or phone numbers.
+ */
+const withoutQuotedData = (text: string) => {
+  // Few strings hold either mark, and looking for it costs far less than running the pattern.
+  const masked = text.includes('@') ? text.replaceAll(EMAIL, '[email]') : text
+  return masked.includes(' is not valid JSON') ? masked.replaceAll(JSON_EXCERPT, '[text] is not valid JSON') : masked
+}
+
+/**
+ * An Error does not survive JSON.stringify — it serializes to `{}`, message, stack and all. Unpack
+ * it wherever it appears in the fields, nested ones included; its message and stack then come through
+ * here as strings.
+ */
+const replacer = (_key: string, value: unknown) => {
+  if (value instanceof Error) return { message: value.message, name: value.name, stack: value.stack }
+  return typeof value === 'string' ? withoutQuotedData(value) : value
+}
 
 const writers: Record<LogLevel, (line: string) => void> = {
   debug: (line) => console.debug(line),

@@ -14,7 +14,7 @@ import { formatDate } from '../../i18n/dates'
 import { getFixedT } from '../../i18n/lambda'
 import { getCostSegmentName, getCostSegmentNameOptions } from '../../lib/cost'
 import { calendarDayOf, TIME_ZONE } from '../../lib/day'
-import { getNestedChanges } from '../../lib/diff'
+import { getChangedTopLevelKeys } from '../../lib/diff'
 import { getRegistrationOwners, getSelectedAdditionalCosts, resolveOwnerSelection } from '../../lib/registration'
 import { logger } from './log'
 
@@ -227,7 +227,7 @@ export const getRegistrationChanges = (
   event: AuditedEvent
 ): Pick<JsonAuditRecord, 'changes' | 'messageKey'> | undefined => {
   const t = getFixedT('fi')
-  logger.debug('audit changes', { changes: getNestedChanges(existing, data) })
+  logger.debug('audit changes', { changedKeys: getChangedTopLevelKeys(existing, data) })
 
   const changes: AuditedChange[] = []
   for (const { field, labelKey, lines } of AUDITED_FIELDS) {

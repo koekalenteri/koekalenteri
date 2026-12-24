@@ -7,7 +7,12 @@ const setEventBody = (event: { body: string | null }, body: unknown) => {
   event.body = JSON.stringify(body)
 }
 
-const mockLambda = vi.fn((_name, fn) => answerRejections(fn, mockResponse))
+/** The handler as given to the wrapper: what it rejects with, the wrapper logs. */
+let unwrapped: (event: unknown) => Promise<unknown>
+const mockLambda = vi.fn((_name, fn) => {
+  unwrapped = fn
+  return answerRejections(fn, mockResponse)
+})
 const mockResponse = vi.fn()
 const mockAuthorizeWithMemberOf = vi.fn()
 const mockGetApiHost = vi.fn()
@@ -263,7 +268,7 @@ describe('refundCreateLambda', () => {
     expect(mockCreateSettledRefundTransaction).not.toHaveBeenCalled()
   })
 
-  it('audits a Paytrail refusal and rejects with its words', async () => {
+  it('audits a Paytrail refusal and answers with its words', async () => {
     const paytrailMessage =
       'API refund failed and provider does not support email refunds. Provider message: Revert failed'
     const paytrailError = JSON.stringify({ message: paytrailMessage, status: 'error' })
@@ -273,8 +278,8 @@ describe('refundCreateLambda', () => {
       messageParams: { error: paytrailMessage, status: 400 },
     })
 
-    // Thrown as httpError and answered by the wrapper (answerRejections here) with the body as written.
-    await refundCreateLambda(event)
+    // Not thrown: the wrapper would log the text.
+    await expect(unwrapped(event)).resolves.toBeUndefined()
     expect(mockResponse).toHaveBeenCalledWith(400, { error: paytrailError, provider: 'paytrail' }, event)
 
     expect(mockAudit).toHaveBeenCalledWith({

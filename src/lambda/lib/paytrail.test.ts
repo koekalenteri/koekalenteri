@@ -1,4 +1,5 @@
 import type { PaymentCustomer, PaytrailCallbackParams, PaytrailConfig } from '../types/paytrail'
+import { loggedLines } from '../test-utils/logs'
 import {
   calculateHmac,
   createPaymentCallbackUrls,
@@ -196,6 +197,31 @@ describe('paytrail', () => {
 
       expect(error).toBeInstanceOf(PaytrailError)
       expect(error).toMatchObject({ error: '{"message":"Invalid stamp"}', status: 400 })
+    })
+
+    // The request carries the payer's name, email and phone, and the answer may quote them.
+    it('logs the size of a refusal, not its text', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const refusal = '{"message":"customer.phone +358401110003 is not valid"}'
+      respondOnce({ ok: false, status: 400, text: async () => refusal })
+
+      await expect(client.createPayment(payment)).rejects.toMatchObject({ error: refusal })
+
+      expect(loggedLines(errorSpy)).toEqual([
+        { bytes: refusal.length, level: 'error', message: 'Paytrail request was not ok', method: 'POST', status: 400 },
+      ])
+    })
+
+    it('names the transaction of a refusal, and leaves the text out of the error message', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      respondOnce({ ok: false, status: 404, text: async () => 'refused' })
+
+      await expect(client.getPayment('transaction-1')).rejects.toMatchObject({
+        error: 'refused',
+        message: 'Paytrail request failed with 404',
+      })
+
+      expect(loggedLines(errorSpy)).toEqual([expect.objectContaining({ bytes: 7, transactionId: 'transaction-1' })])
     })
 
     it('throws PaytrailError 500 when the request never got through', async () => {

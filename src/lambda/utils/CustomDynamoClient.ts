@@ -27,7 +27,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb'
-import { logger } from '../lib/log'
+import { hashIdentity, logger } from '../lib/log'
 
 /**
  * A client reaches only the table it was built on (KOE-1415). `table: never` turns a stray table
@@ -92,6 +92,41 @@ export type UpdateCondition = {
  * EventTable -> event-table
  **/
 const fromSamLocalTable = (table: string) => table.replaceAll(/([a-zA-Z])(?=[A-Z])/g, '$1-').toLowerCase()
+
+/**
+ * The key fields of each table and its indexes that a log line shows as they are, by the table's name
+ * in the template: ids, days and codes, never a person's contact details. Any other key field is
+ * hashed, or left out of a put's `key`, so `EmailSuppressionTable` and the user table's email index
+ * show no address (KOE-1769). `template.test.ts` fails on a table that is not here.
+ */
+export const PLAIN_LOG_KEYS: Record<string, string[]> = {
+  AuditTable: ['auditKey', 'timestamp'],
+  DataVersionTable: ['collection', 'scope'],
+  DogTable: ['regNo'],
+  EmailSuppressionTable: [],
+  EmailTemplatesTable: ['id'],
+  EventRegistrationTable: ['eventId', 'id'],
+  // The dogs and handlers in the keys are hashes already (participationIdentifiers in lib/stats/stats.ts).
+  EventStatsTable: ['PK', 'SK'],
+  EventTable: ['id', 'season', 'startDate', 'eventType', 'updatedAt', 'entryEndDate', 'organizerId'],
+  EventTypeTable: ['eventType'],
+  JudgeTable: ['id'],
+  LocationTable: ['id'],
+  OfficialTable: ['id'],
+  OrganizerTable: ['id'],
+  TransactionTable: ['transactionId', 'reference'],
+  UserLinkTable: ['cognitoUser'],
+  UserTable: ['id'],
+  WsConnectionsTable: ['connectionId', 'audience', 'sourceBucket'],
+}
+
+const plainKeysByPrefix = Object.entries(PLAIN_LOG_KEYS).map(
+  ([table, keys]) => [`${fromSamLocalTable(table)}-`, new Set(keys)] as const
+)
+
+/** A deployed table is named by its template name and the stack: `event-table-v3-koekalenteri-dev`. */
+const plainKeysOf = (table: string): ReadonlySet<string> =>
+  plainKeysByPrefix.find(([prefix]) => `${table}-`.startsWith(prefix))?.[1] ?? new Set()
 
 /**
  * Sanitizes a string into a valid DynamoDB ExpressionAttributeNames key suffix.
@@ -203,12 +238,83 @@ const denormalizeSets = <T extends object>(item: T): T => {
   return item
 }
 
-const logDb = (operation: string, payload: unknown) => {
-  // The operation stays the message, so a CloudWatch filter on it still works (e.g. "DB.batchWrite").
-  // The payload is a field: JSON keeps it whole, where the default object logging collapsed nested
-  // arrays and objects into `[Object]`.
-  logger.info(operation, { payload })
+/** Key values: every key field in the template is a string or a number. */
+type LoggedKey = Record<string, number | string | undefined>
+
+/** The parameters of the SDK commands that a log line is made from. */
+interface LoggedParams {
+  ConditionExpression?: string
+  ExclusiveStartKey?: LoggedKey
+  ExpressionAttributeNames?: Record<string, string>
+  ExpressionAttributeValues?: LoggedKey
+  FilterExpression?: string
+  IndexName?: string
+  Item?: Record<string, unknown>
+  Key?: LoggedKey
+  KeyConditionExpression?: string
+  Limit?: number
+  TableName?: string
+  UpdateExpression?: string
 }
+
+/** A key as a log line shows it: a field not known to be plain in the table is hashed. */
+const describeKey = (table: string, key: LoggedKey) => {
+  const plain = plainKeysOf(table)
+  return Object.fromEntries(
+    Object.entries(key).map(([name, value]) => [
+      name,
+      value === undefined || plain.has(name) ? value : hashIdentity(String(value)),
+    ])
+  )
+}
+
+/** The key values a request names: its key, the plain key fields of the row it puts, or a query's equalities. */
+const requestedKey = (table: string, params: LoggedParams, keyCondition: string | undefined) => {
+  if (params.Key) return describeKey(table, params.Key)
+  if (params.Item) {
+    const plain = plainKeysOf(table)
+    return Object.fromEntries(Object.entries(params.Item).filter(([name]) => plain.has(name)))
+  }
+  if (!keyCondition) return undefined
+  const equalities = keyCondition.split(' AND ').flatMap((part) => {
+    const equality = /^(\w+) = (:\w+)$/.exec(part)
+    return equality ? [equality] : []
+  })
+  return describeKey(
+    table,
+    Object.fromEntries(equalities.map(([, name, value]) => [name, params.ExpressionAttributeValues?.[value]]))
+  )
+}
+
+/**
+ * What a log line says of a request: the table, the key and the names of the fields, never a row's
+ * values (KOE-1769). The line is picked together here, so a parameter not named below is not logged.
+ * An expression is logged as text, its aliases as the names they stand for: DynamoDB's syntax has no
+ * literals, so the text holds names and placeholders, and the values stay in
+ * ExpressionAttributeValues.
+ */
+const describeRequest = (params: LoggedParams) => {
+  const table = params.TableName ?? ''
+  const named = (expression: string | undefined) =>
+    expression?.replaceAll(/#\w+/g, (alias) => params.ExpressionAttributeNames?.[alias] ?? alias)
+  const keyCondition = named(params.KeyConditionExpression)
+
+  return {
+    condition: named(params.ConditionExpression),
+    fields: params.Item && Object.keys(params.Item),
+    filter: named(params.FilterExpression),
+    index: params.IndexName,
+    key: requestedKey(table, params, keyCondition),
+    keyCondition,
+    limit: params.Limit,
+    startKey: params.ExclusiveStartKey && describeKey(table, params.ExclusiveStartKey),
+    table,
+    update: named(params.UpdateExpression),
+  }
+}
+
+/** The operation is the message, so a CloudWatch filter on it works (e.g. "DB.batchWrite"). */
+const logDb = (operation: string, params: LoggedParams) => logger.info(operation, describeRequest(params))
 
 /** The caller's filter, narrowed to the rows that are not soft-deleted. */
 const liveRowsFilter = (filter?: string) =>
@@ -323,7 +429,8 @@ export default class CustomDynamoClient {
 
       for (let attempt = 0; attempt < 3 && requestItems; attempt++) {
         const params: BatchGetCommandInput = { RequestItems: requestItems }
-        logDb('DB.batchGet', params)
+        const requested = requestItems[tableName]?.Keys ?? []
+        logger.info('DB.batchGet', { keys: requested.map((key) => describeKey(tableName, key)), table: tableName })
         const data = await this.docClient.send(new BatchGetCommand(params))
         items.push(...((data.Responses?.[tableName] ?? []) as T[]).map(denormalizeSets))
         requestItems = Object.keys(data.UnprocessedKeys ?? {}).length ? data.UnprocessedKeys : undefined
@@ -588,7 +695,7 @@ export default class CustomDynamoClient {
       await this.docClient.send(new DeleteCommand(params))
       return true
     } catch (error) {
-      logger.error('error deleting item', { error, key })
+      logger.error('error deleting item', { error, ...describeRequest(params) })
       return false
     }
   }
@@ -610,7 +717,11 @@ export default class CustomDynamoClient {
         Update: withNormalizedTable(item.Update),
       }
     })
-    logDb('DB.documentTransaction', transactItems)
+    logger.info('DB.documentTransaction', {
+      writes: transactItems.flatMap((item) =>
+        Object.entries(item).flatMap(([type, params]) => (params ? [{ type, ...describeRequest(params) }] : []))
+      ),
+    })
     return this.docClient.send(new TransactWriteCommand({ TransactItems: transactItems }))
   }
 }

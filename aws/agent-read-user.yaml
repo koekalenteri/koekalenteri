@@ -96,7 +96,8 @@ Resources:
             Effect: Allow
             Action: s3:ListBucket
             Resource: arn:aws:s3:::koekalenteri-dev-bucket-logs
-          # Only dev: the functions log the rows they write, to the tables refused below too.
+          # Only dev. The lines name a row's key and fields, not its values; those from before KOE-1769 hold
+          # whole rows, of the tables refused below too, until their retention ends.
           - Sid: DevFunctionLogs
             Effect: Allow
             Action:

@@ -1229,7 +1229,7 @@ describe('CustomDynamoClient', () => {
 
     it('returns false when there is an error', async () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementationOnce(() => {})
-      const client = new CustomDynamoClient('TestTable')
+      const client = new CustomDynamoClient('JudgeTable')
       const error = new Error('Failed to delete')
       mockSend.mockRejectedValueOnce(error)
 

@@ -61,8 +61,8 @@ export class PaytrailError extends Error {
   error: string | undefined
 
   constructor(status: number, error: string | undefined) {
-    const message = `${status} ${error}`
-    super(message)
+    // The message goes to the log when nobody answers the error; Paytrail's text stays in `error`.
+    super(`Paytrail request failed with ${status}`)
     this.status = status
     this.error = error
   }
@@ -176,7 +176,13 @@ export class PaytrailClient {
         }
         if (!json) {
           error = await res.text()
-          logger.error('Paytrail request was not ok', { error, method, status })
+          // Size only: the request carries the payer's name, email and phone, and the answer may quote them.
+          logger.error('Paytrail request was not ok', {
+            bytes: Buffer.byteLength(error),
+            method,
+            status,
+            transactionId,
+          })
         }
       } catch (error_) {
         logger.error('Paytrail response could not be read', { error: error_, method, status })
