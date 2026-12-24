@@ -9,16 +9,6 @@ belong. Jira holds the individual needs; this page says what they add up to.
 **One volunteer secretary can run a trial from publishing it to handing over its results, with
 Koekalenteri as the only tool, whatever the discipline and whether the trial is official or not.**
 
-When two pieces of work compete, the order of whose work gets easier is:
-
-1. the trial secretary,
-2. the participant,
-3. the people of the trial day: post and class secretaries, judges, spectators,
-4. the club and the breed organisations.
-
-A participant's need goes first when meeting it also saves the secretary work: an entry that is right
-from the start is one the secretary does not have to correct.
-
 ## Goals
 
 ### 1. A trial's format is described, not coded
@@ -107,9 +97,8 @@ These hold for every change and need no goal of their own to justify the work:
 3. **The trial day view**, with receiving the dogs at the venue.
 4. **The first format from outside the retriever trials**, which shows whether the definition holds.
 
-These four are the large steps that others build on. All other work, for the secretary as well as the
-participant, goes on beside them in the order of whose work gets easier, and fixes and security wait
-for none of it. Only the next step is designed in detail. A later one stays a line here until its turn.
+These four are the large steps that others build on. All other work goes on
+beside them and waits for none of them. Only the next step is designed in detail. A later one stays a line here until its turn.
 
 ## Changing this page
 
