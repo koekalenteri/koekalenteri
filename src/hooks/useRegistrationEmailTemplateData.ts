@@ -16,7 +16,6 @@ export const useRegistrationEmailTemplateData = (
   }
 
   return getRegistrationEmailTemplateData(registration, event, '', context, text, t, {
-    editToken: registration.editToken,
     paymentBalance: getPaymentBalance(event, registration),
   })
 }

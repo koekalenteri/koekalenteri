@@ -19,20 +19,4 @@ describe('useRegistrationEmailTemplateData', () => {
 
     expect(result.current).toMatchObject({ reg: { class: 'Derby-luokka' } })
   })
-
-  // The secretary can follow the preview's links, and no entry opens without its token (KOE-1626).
-  it("gives the preview's links the entry's edit token", () => {
-    const registration: Registration = { ...registrationWithStaticDatesAndClass, editToken: 'edit-token' }
-    const path = `/${registration.eventId}/${registration.id}/access/edit-token`
-
-    const { result } = renderHook(() =>
-      useRegistrationEmailTemplateData(registration, eventWithStaticDatesAndClass, '', 'text')
-    )
-
-    expect(result.current).toMatchObject({
-      invitationLink: `/r${path}/invitation`,
-      link: `/r${path}`,
-      paymentLink: `/p${path}`,
-    })
-  })
 })
