@@ -1,6 +1,7 @@
 import type { JsonDog, JsonRegistration, PatchOperation } from '../../types'
 import { vi } from 'vitest'
 import { ADMIN_PROTECTED_REGISTRATION_FIELDS, REGISTRATION_MONEY_FIELDS } from '../../lib/registration'
+import { CONFIG } from '../config'
 import { httpError, LambdaError } from '../lib/lambda'
 import { constructPartialAPIGwEvent } from '../test-utils/helpers'
 
@@ -863,6 +864,35 @@ describe('putAdminRegistrationLambda', () => {
 
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body)).not.toHaveProperty('emailDeliveryStatus')
+  })
+
+  it('links to the configured frontend address when the request origin differs', async () => {
+    const headers = { origin: 'https://other.example' }
+    mockClaimNewRegistrationPostProcessing.mockResolvedValueOnce({
+      registration: { ...newRegistrationBody, id: 'new-reg', state: 'ready' },
+      release: async () => undefined,
+      token: 'test-token',
+    })
+
+    const edited = await putAdminRegistrationLambda({ ...notesEdit, headers })
+    const created = await putAdminRegistrationLambda({ ...event, body: JSON.stringify(newRegistrationBody), headers })
+
+    expect(edited.statusCode).toBe(200)
+    expect(created.statusCode).toBe(200)
+    expect(mockSendTemplatedMail).toHaveBeenCalledTimes(2)
+    for (const id of ['reg456', 'new-reg']) {
+      expect(mockSendTemplatedMail).toHaveBeenCalledWith(
+        'registration',
+        'fi',
+        CONFIG.emailFrom,
+        ['handler@example.com', 'owner@example.com'],
+        expect.objectContaining({
+          link: expect.stringContaining(`${CONFIG.frontendURL}/r/event123/${id}/access/`),
+          paymentLink: expect.stringContaining(`${CONFIG.frontendURL}/p/event123/${id}/access/`),
+        }),
+        expect.any(Array)
+      )
+    }
   })
 
   it('does not send email if handler or owner email is missing', async () => {

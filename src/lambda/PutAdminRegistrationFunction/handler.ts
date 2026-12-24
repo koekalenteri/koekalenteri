@@ -8,7 +8,7 @@ import {
   withoutRegistrationMoney,
 } from '../../lib/registration'
 import { legacyRegistrationDays, rekeyRegistrationDays } from '../../lib/storedDays'
-import { getOrigin } from '../lib/api-gw'
+import { getFrontendOrigin } from '../lib/api-gw'
 import { authorizeWithMemberOf } from '../lib/auth'
 import {
   assertRegistrationEmailsNotSuppressed,
@@ -173,7 +173,7 @@ const putAdminRegistrationLambda = lambda('putAdminRegistration', async (event) 
   const request = parseRegistrationRequest(parseJSONWithFallback(event.body), patchRequest)
   if ('invalid' in request) throw httpError(400, { message: `Bad request: ${request.invalid}` })
 
-  const context = { event, memberOf, origin: getOrigin(event), timestamp: new Date().toISOString(), user }
+  const context = { event, memberOf, origin: getFrontendOrigin(event), timestamp: new Date().toISOString(), user }
   if (request.operationRequest) return updateAdminRegistration(request.operationRequest, context)
   if (patchRequest) throw httpError(400, { message: 'Bad request: PATCH requires patch operations' })
   if (request.registration.id) {

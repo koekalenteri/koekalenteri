@@ -1,6 +1,6 @@
 import type { JsonConfirmedEvent, JsonRegistration, RegistrationMessage } from '../../types'
 import { isEventClass } from '../../lib/eventClass'
-import { getOrigin } from '../lib/api-gw'
+import { getFrontendOrigin } from '../lib/api-gw'
 import { audit } from '../lib/audit'
 import { authorizeWithMemberOf } from '../lib/auth'
 import { getStateFromTemplate, markParticipants } from '../lib/event'
@@ -95,7 +95,7 @@ const notYetSentIds = (registrations: JsonRegistration[], template: Registration
   new Set(registrations.filter((registration) => !registration.messagesSent?.[template]).map(({ id }) => id))
 
 const sendMessagesLambda = lambda('sendMessages', async (event) => {
-  const origin = getOrigin(event)
+  const origin = getFrontendOrigin(event)
 
   const { user, memberOf } = await authorizeWithMemberOf(event)
 
