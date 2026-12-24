@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import type { CollectionResponse, User } from '@/types'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, screen } from '@testing-library/react'
 import { useAtomValue } from 'jotai'
+import { APIError } from '@/api/http'
+import { putUser } from '@/api/user'
 import AppSnackbarProvider from '@/pages/components/AppSnackbarProvider'
 import { idTokenAtom } from '@/pages/state'
 import { TestProvider } from '@/test-utils/AtomProvider'
@@ -87,6 +89,35 @@ describe('useAdminUserActions', () => {
     })
 
     expect(mockGetUsers).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['says that own roles cannot be changed', 403, { error: 'ownRoles' }, 'user.ownRolesRefused'],
+    ['says that adding the user failed', 403, 'Forbidden', 'user.addFailed'],
+    ['says that adding the user failed', 500, { error: 'Internal server error' }, 'user.addFailed'],
+  ])('%s when addUser is refused with %i %j', async (_case, status, body, key) => {
+    expectConsoleOutput(new RegExp(`reportError .*${status}`))
+    vi.mocked(putUser).mockRejectedValueOnce(new APIError(new Response(null, { status }), body))
+
+    const { result } = renderHook(() => useAdminUsers(), { wrapper: wrapper(cached) })
+    await act(async () => {
+      await result.current.addUser({ email: 'a@user.vi', id: '', name: 'Aaro', roles: { org1: 'admin' } }, 'Yhdistys')
+    })
+
+    expect(await screen.findByText(key)).toBeInTheDocument()
+    expect(result.current.users).toEqual(cached)
+  })
+
+  it('leaves a network failure to the message the http client shows', async () => {
+    expectConsoleOutput(/reportError .*offline/)
+    vi.mocked(putUser).mockRejectedValueOnce(new Error('offline'))
+
+    const { result } = renderHook(() => useAdminUsers(), { wrapper: wrapper(cached) })
+    await act(async () => {
+      await result.current.addUser({ email: 'a@user.vi', id: '', name: 'Aaro' }, 'Yhdistys')
+    })
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('asks for the whole list when it has nothing to build on', async () => {

@@ -4,8 +4,10 @@ import { useAtomCallback } from 'jotai/utils'
 import { useSnackbar } from 'notistack'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { APIError, refusalCode } from '@/api/http'
 import { getUsers, putAdmin, putRole, putUser } from '@/api/user'
 import { reportError } from '@/lib/client/error'
+import { errorSnackbarOptions } from '@/lib/client/snackbar'
 import { collectionSince, reconcileCollection } from '@/lib/incremental'
 import { validIdTokenAtom } from '@/pages/state'
 import { adminUsersAtom, adminUsersRefreshedAtAtom } from './atoms'
@@ -78,6 +80,11 @@ export const useAdminUserActions = () => {
         }
       } catch (e) {
         reportError(e)
+        // The http client shows a message of its own for a request that got no answer.
+        if (e instanceof APIError) {
+          const ownRoles = refusalCode(e) === 'ownRoles'
+          enqueueSnackbar(t(ownRoles ? 'user.ownRolesRefused' : 'user.addFailed'), errorSnackbarOptions)
+        }
       }
     },
     refresh,

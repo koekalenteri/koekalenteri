@@ -7,7 +7,7 @@ import { parseJSONWithFallback } from '../lib/json'
 import { httpError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
 import { validateBody } from '../lib/request'
-import { findUserByEmail, setUserRole } from '../lib/user'
+import { setUserRole } from '../lib/user'
 import { publishAdminDataInvalidation } from '../lib/ws/actions'
 
 const userIsAdminFor = (user: JsonUser) =>
@@ -15,13 +15,9 @@ const userIsAdminFor = (user: JsonUser) =>
 
 const canSetRoleFor = (user: JsonUser, orgId: string) => user.admin || user.roles?.[orgId] === 'admin'
 
-/**
- * Whether the address is the user's own: the same one, or one whose stored row is the user's. An old
- * row may lack an address.
- */
-const isOwnEmail = async (user: JsonUser, email: string) =>
-  (!!user.email && normalizeEmail(email) === normalizeEmail(user.email)) ||
-  (await findUserByEmail(email))?.id === user.id
+/** Whether the address is the user's own, compared as the user lookup does. An old row may lack one. */
+const isOwnEmail = (user: JsonUser, email: string) =>
+  !!user.email && normalizeEmail(email) === normalizeEmail(user.email)
 
 const putUserLambda = lambda('putUser', async (event) => {
   const user = await authorize(event)
@@ -41,16 +37,16 @@ const putUserLambda = lambda('putUser', async (event) => {
     }
   }
 
-  const { email, roles } = validateBody(putUserSchema, item)
+  const { email, name, roles } = validateBody(putUserSchema, item)
   const roleChanges = Object.entries(roles ?? {})
 
   // Decided before getAndUpdateUserByEmail, which already writes the name.
-  if (roleChanges.length && (await isOwnEmail(user, email))) {
+  if (roleChanges.length && isOwnEmail(user, email)) {
     logger.warn('trying to set own roles', { roles, userId: user.id })
-    throw httpError(403, 'Forbidden')
+    throw httpError(403, { error: 'ownRoles' })
   }
 
-  let newUser = await getAndUpdateUserByEmail(email, { name: item?.name })
+  let newUser = await getAndUpdateUserByEmail(email, { name: name ?? undefined })
 
   // The origin ends up in the access-granted email as a link, so it must never
   // be taken from the client-controlled Origin header as-is.

@@ -166,8 +166,8 @@ describe('putUserSchema', () => {
     )
   })
 
-  it('rejects roles that are not an object', () => {
-    expect(errorsOf(putUserSchema, { email: 'user@example.com', roles: 'admin' })).toEqual([
+  it.each([['admin'], [['admin']], [[]], [1]])('rejects the roles %j, which are not an object', (roles) => {
+    expect(errorsOf(putUserSchema, { email: 'user@example.com', roles })).toEqual([
       { field: 'roles', message: 'must be an object' },
     ])
   })

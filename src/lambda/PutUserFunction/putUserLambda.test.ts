@@ -17,7 +17,6 @@ const mockAuthorize = vi.fn()
 const mockGetFrontendOrigin = vi.fn()
 const mockGetAndUpdateUserByEmail = vi.fn()
 const mockSetUserRole = vi.fn()
-const mockFindUserByEmail = vi.fn()
 
 vi.doMock('../lib/lambda', async () => ({
   ...(await vi.importActual<typeof import('../lib/lambda')>('../lib/lambda')),
@@ -35,7 +34,6 @@ vi.doMock('../lib/api-gw', () => ({
 }))
 
 vi.doMock('../lib/user', () => ({
-  findUserByEmail: mockFindUserByEmail,
   setUserRole: mockSetUserRole,
 }))
 
@@ -81,9 +79,6 @@ describe('putUserLambda', () => {
         org456: 'admin',
       },
     })
-
-    // Nobody has the address yet
-    mockFindUserByEmail.mockResolvedValue(undefined)
 
     mockGetAndUpdateUserByEmail.mockResolvedValue({
       email: 'test@example.com',
@@ -290,7 +285,6 @@ describe('putUserLambda', () => {
         { errors: [{ field: 'roles.org456', message }], message: `Bad request: roles.org456 ${message}` },
         event
       )
-      expect(mockFindUserByEmail).not.toHaveBeenCalled()
       expectNothingWritten()
     }
   )
@@ -303,6 +297,22 @@ describe('putUserLambda', () => {
     expect(mockResponse).toHaveBeenCalledWith(
       400,
       expect.objectContaining({ message: 'Bad request: email is required' }),
+      event
+    )
+    expectNothingWritten()
+  })
+
+  it.each([
+    ['roles', { roles: ['admin'] }, 'must be an object'],
+    ['name', { name: 1 }, 'must be a string'],
+  ])('returns 400 and writes nothing when %s has the wrong shape', async (field, fields, message) => {
+    setEventBody(event, { email: 'test@example.com', name: 'Test User', ...fields })
+
+    await putUserLambda(event)
+
+    expect(mockResponse).toHaveBeenCalledWith(
+      400,
+      { errors: [{ field, message }], message: `Bad request: ${field} ${message}` },
       event
     )
     expectNothingWritten()
@@ -353,7 +363,7 @@ describe('putUserLambda', () => {
     expect(mockResponse).toHaveBeenCalledWith(200, expect.any(Object), event)
   })
 
-  it('accepts a whole user and ignores what it does not set', async () => {
+  it('accepts a whole user and passes on only the name and the roles', async () => {
     setEventBody(event, {
       admin: true,
       email: 'test@example.com',
@@ -367,7 +377,8 @@ describe('putUserLambda', () => {
     await putUserLambda(event)
 
     expect(mockGetAndUpdateUserByEmail).toHaveBeenCalledWith('test@example.com', { name: 'Test User' })
-    expect(mockResponse).toHaveBeenCalledWith(200, expect.not.objectContaining({ admin: true }), event)
+    expect(mockSetUserRole).toHaveBeenCalledTimes(1)
+    expect(mockResponse).toHaveBeenCalledWith(200, expect.any(Object), event)
   })
 
   describe("the caller's own user", () => {
@@ -392,22 +403,10 @@ describe('putUserLambda', () => {
 
       await putUserLambda(event)
 
-      expect(mockResponse).toHaveBeenCalledWith(403, 'Forbidden', event)
+      expect(mockResponse).toHaveBeenCalledWith(403, { error: 'ownRoles' }, event)
       expect(loggedLines(warnSpy)).toContainEqual(
         expect.objectContaining({ message: 'trying to set own roles', userId: 'user123' })
       )
-      expectNothingWritten()
-    })
-
-    it("returns 403 and writes nothing when the address finds the caller's own row", async () => {
-      mockAuthorize.mockResolvedValueOnce(clubAdmin)
-      mockFindUserByEmail.mockResolvedValueOnce({ ...clubAdmin, email: 'old@example.com' })
-      setEventBody(event, { email: 'old@example.com', name: 'New Name', roles: { org123: 'none' } })
-
-      await putUserLambda(event)
-
-      expect(mockFindUserByEmail).toHaveBeenCalledWith('old@example.com')
-      expect(mockResponse).toHaveBeenCalledWith(403, 'Forbidden', event)
       expectNothingWritten()
     })
 
@@ -421,14 +420,5 @@ describe('putUserLambda', () => {
       expect(mockSetUserRole).not.toHaveBeenCalled()
       expect(mockResponse).toHaveBeenCalledWith(200, expect.any(Object), event)
     })
-  })
-
-  it('sets the roles of another user the address finds', async () => {
-    mockFindUserByEmail.mockResolvedValueOnce({ email: 'test@example.com', id: 'user456', name: 'Test User' })
-
-    await putUserLambda(event)
-
-    expect(mockSetUserRole).toHaveBeenCalledTimes(2)
-    expect(mockResponse).toHaveBeenCalledWith(200, expect.any(Object), event)
   })
 })

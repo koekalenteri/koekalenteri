@@ -42,7 +42,8 @@ Painike **{t:create}** avaa ikkunan **{t:user.createDialog.title}**. Siihen kirj
 *{t:user.createDialog.organization}*, *{t:user.createDialog.role}*,
 *{t:user.createDialog.email}* ja *{t:user.createDialog.name}*. Kun ikkuna tallennetaan, henkilö
 saa sähköpostiin viestin *{t:emailTemplate.access}*, jossa kerrotaan annettu oikeus ja linkki
-Koekalenteriin. Jos osoitteella on jo käyttäjä, uusi rooli lisätään sille.
+Koekalenteriin. Jos osoitteella on jo käyttäjä, uusi rooli lisätään sille. Omalle osoitteelle
+roolia ei voi antaa, ei koekalenterin pääkäyttäjäkään.
 
 ## Roolien muokkaaminen
 

@@ -5,7 +5,7 @@ order: 50
 covers:
   - src/pages/admin/UsersPage.tsx
   - src/pages/admin/usersPage/**
-sourceHash: a021cc
+sourceHash: db4e76
 ---
 
 No accounts are created in the calendar: access is granted to an email address, and its holder
@@ -42,7 +42,8 @@ The **{t:create}** button opens the dialog **{t:user.createDialog.title}**. It t
 *{t:user.createDialog.organization}*, *{t:user.createDialog.role}*,
 *{t:user.createDialog.email}* and *{t:user.createDialog.name}*. When the dialog is saved, the
 person gets the email *{t:emailTemplate.access}*, which names the access granted and links to the
-calendar. If the address already has a user, the new role is added to it.
+calendar. If the address already has a user, the new role is added to it. You cannot give a role to
+your own address, not even as the application administrator.
 
 ## Editing roles
 

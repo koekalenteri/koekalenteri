@@ -1,4 +1,4 @@
-import { record } from 'valibot'
+import { check, pipe, record, unknown } from 'valibot'
 import { USER_ROLES } from '../../types'
 import { maybe, objectOf, oneOf, str } from './common'
 
@@ -12,11 +12,20 @@ export const setRoleSchema = objectOf({
   userId: str,
 })
 
+/** Roles by organization; a null role takes the role away like `none`. */
+const roles = pipe(
+  unknown(),
+  // A record takes an array too, and would read its indexes as organizations.
+  check((value) => !Array.isArray(value), 'must be an object'),
+  record(str, maybe(role), 'must be an object')
+)
+
 /**
- * A user added by address, with the roles by organization; a null role takes the role away like
- * `none`. The client sends a whole user, so the keys not named here are let through and not read.
+ * A user added by address, with a name for a new one. The client sends a whole user, so the keys not
+ * named here are let through and not read.
  */
 export const putUserSchema = objectOf({
   email: str,
-  roles: maybe(record(str, maybe(role), 'must be an object')),
+  name: maybe(str),
+  roles: maybe(roles),
 })
