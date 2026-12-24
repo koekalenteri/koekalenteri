@@ -1,5 +1,6 @@
 import type { EditorView } from '@uiw/react-codemirror'
 import { getLintSource } from './TemplateEditor.lint'
+import { defaultSchema } from './TemplateEditor.schema'
 
 describe('TemplateEditor.lint', () => {
   const schema = {
@@ -33,6 +34,12 @@ describe('TemplateEditor.lint', () => {
     expect(diagnostics).toHaveLength(1)
     expect(diagnostics[0].severity).toBe('warning')
     expect(diagnostics[0].message).toContain('unknownKey')
+  })
+
+  it('knows the team named at entry (KOE-1762)', async () => {
+    const lint = getLintSource(defaultSchema)
+
+    expect(await lint(makeView('{{#if teamName}}{{teamName}}{{/if}}'))).toEqual([])
   })
 
   describe('#each blocks', () => {
