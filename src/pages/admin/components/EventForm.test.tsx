@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import type { DogEvent, Registration } from '@/types'
 import { ThemeProvider } from '@mui/material'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
@@ -10,7 +11,7 @@ import { registrationWithStaticDates } from '@/__mockData__/registrations'
 import { getLocations } from '@/api/location'
 import theme from '@/assets/Theme'
 import { locales } from '@/i18n'
-import { adminEventRegistrationsAtom, adminEventTypesAtom } from '@/pages/admin/state'
+import { adminEventRegistrationsAtom, adminEventTypeClassesAtom, adminEventTypesAtom } from '@/pages/admin/state'
 import { idTokenAtom } from '@/pages/state'
 import { expectConsoleOutput } from '@/test-utils/consoleGuard'
 import {
@@ -32,13 +33,19 @@ vi.mock('@/api/official')
 vi.mock('@/api/organizer')
 vi.mock('@/api/registration')
 
-const renderComponent = (event: DogEvent, onSave?: () => Promise<void>, onCancel?: () => void, onChange?: () => void) =>
-  renderSuspendedWithUserEvents(
+/** The form with `fill` having set what the app's state holds before it renders. */
+const renderForm = (
+  props: ComponentProps<typeof EventForm>,
+  fill?: (store: ReturnType<typeof createStore>) => void
+) => {
+  const store = createStore()
+  fill?.(store)
+  return renderSuspendedWithUserEvents(
     <ThemeProvider theme={theme}>
       <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
-        <Provider>
+        <Provider store={store}>
           <Suspense fallback={<div>loading?...</div>}>
-            <EventForm event={event} canSave onSave={onSave} onCancel={onCancel} onChange={onChange} />
+            <EventForm {...props} />
           </Suspense>
         </Provider>
       </LocalizationProvider>
@@ -46,6 +53,21 @@ const renderComponent = (event: DogEvent, onSave?: () => Promise<void>, onCancel
     undefined,
     { advanceTimers: vi.advanceTimersByTime }
   )
+}
+
+const renderComponent = (event: DogEvent, onSave?: () => Promise<void>, onCancel?: () => void, onChange?: () => void) =>
+  renderForm({ canSave: true, event, onCancel, onChange, onSave })
+
+const eventType = (name: string, official: boolean) => ({
+  active: true,
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  createdBy: 'test',
+  description: { en: name, fi: name, sv: name },
+  eventType: name,
+  modifiedAt: new Date('2026-01-01T00:00:00Z'),
+  modifiedBy: 'test',
+  official,
+})
 
 describe('EventForm', () => {
   beforeAll(() => vi.useFakeTimers())
@@ -129,17 +151,6 @@ describe('EventForm', () => {
       eventType: 'WT-harjoitus',
       ownClasses: [{ code: 'DERBY', name: { fi: 'Derby' } }],
     }
-    const eventType = (name: string, official: boolean) => ({
-      active: true,
-      createdAt: new Date('2026-01-01T00:00:00Z'),
-      createdBy: 'test',
-      description: { en: name, fi: name, sv: name },
-      eventType: name,
-      modifiedAt: new Date('2026-01-01T00:00:00Z'),
-      modifiedBy: 'test',
-      official,
-    })
-
     it('keeps their days when the format the trial follows changes', async () => {
       const changeHandler = vi.fn()
       const { user } = await renderComponent(ownClassEvent, undefined, undefined, changeHandler)
@@ -187,21 +198,9 @@ describe('EventForm', () => {
 
     it('drops the list and the days when the trial becomes an official one', async () => {
       const changeHandler = vi.fn()
-      const store = createStore()
-      void store.set(adminEventTypesAtom, [eventType('WT-harjoitus', false), eventType('NOWT', true)])
-      const { user } = await renderSuspendedWithUserEvents(
-        <ThemeProvider theme={theme}>
-          <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
-            <Provider store={store}>
-              <Suspense fallback={<div>loading?...</div>}>
-                <EventForm event={ownClassEvent} canSave onChange={changeHandler} />
-              </Suspense>
-            </Provider>
-          </LocalizationProvider>
-        </ThemeProvider>,
-        undefined,
-        { advanceTimers: vi.advanceTimersByTime }
-      )
+      const { user } = await renderForm({ canSave: true, event: ownClassEvent, onChange: changeHandler }, (store) => {
+        void store.set(adminEventTypesAtom, [eventType('WT-harjoitus', false), eventType('NOWT', true)])
+      })
       await flushPromises()
 
       await user.click(screen.getByRole('combobox', { name: 'event.eventType' }))
@@ -211,6 +210,97 @@ describe('EventForm', () => {
       // The form drops a field sent as null, as it drops a cleared official format.
       expect(changeHandler).toHaveBeenLastCalledWith(expect.objectContaining({ classes: [], eventType: 'NOWT' }))
       expect(changeHandler).toHaveBeenLastCalledWith(expect.not.objectContaining({ ownClasses: expect.anything() }))
+    })
+  })
+
+  // KOE-1766: the section reads all it needs from the form.
+  describe('the classes section', () => {
+    const unofficialEvent: DogEvent = { ...eventWithEntryNotYetOpen, classes: [], eventType: 'WT-harjoitus' }
+    const picker = () => screen.getByRole('combobox', { name: 'event.classes' })
+    const addOwnClass = () => screen.getByRole('button', { name: 'event.ownClasses.add' })
+
+    type RenderForm = Parameters<typeof renderForm>
+    const renderOpened = async (event: DogEvent, props?: Partial<RenderForm[0]>, fill?: RenderForm[1]) => {
+      const { user } = await renderForm({ canSave: true, event, ...props }, fill)
+      await flushPromises()
+      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await flushPromises()
+      return user
+    }
+    const offered = async (user: Awaited<ReturnType<typeof renderOpened>>) => {
+      await user.click(picker())
+      return [...new Set(screen.getAllByRole('option').map((option) => option.textContent))]
+    }
+
+    it("offers an official trial its type's classes", async () => {
+      const user = await renderOpened({ ...unofficialEvent, eventType: 'NOWT SM' })
+      expect(await offered(user)).toEqual(['VOI'])
+    })
+
+    it('offers a Mock trial no ALO', async () => {
+      const user = await renderOpened({ ...unofficialEvent, eventType: 'NOWT', mockTrial: true })
+      expect(await offered(user)).toEqual(['AVO', 'VOI'])
+    })
+
+    // NOWT and the unofficial trials run the same classes today, so the two are told apart here.
+    it('offers a trial following NOWT its classes', async () => {
+      const user = await renderOpened({ ...unofficialEvent, officialFormat: 'NOWT' }, undefined, (store) =>
+        store.set(adminEventTypeClassesAtom, { NOWT: ['AVO'], unofficialEvents: ['ALO', 'AVO', 'VOI'] })
+      )
+      expect(await offered(user)).toEqual(['AVO'])
+    })
+
+    it('shows what the validation says of the classes', async () => {
+      await renderOpened({ ...unofficialEvent, eventType: 'NOME-B', state: 'confirmed' })
+
+      expect(picker()).toBeRequired()
+      // An empty required input is invalid to the browser by itself; this is the error of the form.
+      expect(picker()).toHaveAttribute('aria-invalid', 'true')
+      expect(picker()).toHaveAccessibleDescription(/^validation\.event\.classes/)
+    })
+
+    it('cannot be edited on a form that cannot', async () => {
+      await renderOpened(unofficialEvent, { disabled: true })
+      expect(picker()).toBeDisabled()
+    })
+
+    it('offers own classes to an unofficial trial without entries', async () => {
+      await renderOpened(unofficialEvent)
+      expect(addOwnClass()).toBeEnabled()
+    })
+
+    it('offers no own classes once a registration is in a class, cancelled ones too', async () => {
+      await renderOpened(unofficialEvent, undefined, (store) => {
+        store.set(idTokenAtom, TEST_ID_TOKEN)
+        store.set(adminEventRegistrationsAtom(unofficialEvent.id), [
+          { ...registrationWithStaticDates, cancelled: true, class: 'ALO' },
+        ])
+      })
+      expect(addOwnClass()).toBeDisabled()
+    })
+
+    it('offers no own classes once the event counts entries', async () => {
+      await renderOpened({ ...unofficialEvent, entries: 2 })
+      expect(addOwnClass()).toBeDisabled()
+    })
+
+    it('offers no own classes to a type the type table has as official', async () => {
+      await renderOpened(unofficialEvent, undefined, (store) => {
+        void store.set(adminEventTypesAtom, [eventType(unofficialEvent.eventType, true)])
+      })
+      expect(picker()).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'event.ownClasses.add' })).not.toBeInTheDocument()
+    })
+
+    it('folds on a narrow screen when another section is opened', async () => {
+      const user = await renderOpened(unofficialEvent)
+      const field = picker()
+      expect(field).toBeVisible()
+
+      await user.click(screen.getByRole('button', { name: 'judges' }))
+      await flushPromises()
+
+      expect(field).not.toBeVisible()
     })
   })
 

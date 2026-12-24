@@ -109,7 +109,7 @@ function ClassesSection({
               enteredClasses={enteredClasses}
               hasEntries={eventHasEntries(event)}
               onChange={({ classes, ownClasses }) => handleClassesChange(classes, { ownClasses })}
-              warning={hasOwnClasses ? warning : undefined}
+              warning={warning}
             />
           </Grid>
         )}

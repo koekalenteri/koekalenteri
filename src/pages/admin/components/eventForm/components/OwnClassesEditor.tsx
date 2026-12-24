@@ -181,7 +181,10 @@ export default function OwnClassesEditor({ event, disabled, enteredClasses, hasE
         </Typography>
         {ownClasses.map((item, at) => {
           const entered = registered.has(item.code)
-          const reasons = errorsOf(item.code)
+          // A trial of one day has no day to choose: the class gets it with its code.
+          const reasons = errorsOf(item.code).filter(
+            (kind) => kind !== 'noClassDay' || !!item.code || trialDays.length > 0
+          )
           return (
             <Stack key={rows[at]?.id ?? item.code} spacing={0.5}>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', flexWrap: 'wrap', pt: 1 }}>

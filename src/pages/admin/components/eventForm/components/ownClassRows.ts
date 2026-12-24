@@ -121,7 +121,7 @@ const nextStep = (rows: readonly Row[], codes: readonly string[]): Step | undefi
 /** On a trial of one day, the trial's day for each row in place whose code is its alone and has none. */
 const withTrialDay = (
   classes: EventClass[],
-  rows: readonly Row[],
+  rows: readonly Pick<Row, 'dayCode'>[],
   codes: readonly string[],
   trial: TrialDays
 ): EventClass[] => {
@@ -144,7 +144,12 @@ export const withTrialDays = (
   trial: TrialDays
 ): EventClass[] => {
   const codes = ownClasses?.map(({ code }) => code ?? '') ?? []
-  return withTrialDay(classes, initialRows(codes.map((code) => ({ code, name: {} }))), codes, trial)
+  return withTrialDay(
+    classes,
+    codes.map((dayCode) => ({ dayCode })),
+    codes,
+    trial
+  )
 }
 
 /** A ring of rows each waiting on the next, starting from any of `wanting`; none where a wait ends. */
@@ -213,7 +218,10 @@ export const setRowDays = (state: OwnClassRows, at: number, days: readonly DayKe
   }
 }
 
-/** The days of a class no row lists removed; a row that waited for its code may then take it. */
+/**
+ * The days of a class no row lists removed. As after any change of the rows, a trial of one day gives its
+ * day to a class still without one.
+ */
 export const removeLooseClass = (state: OwnClassRows, code: string, trial: TrialDays): OwnClassRows =>
   reconciled({ ...state, classes: state.classes.filter((eventClass) => eventClass.class !== code) }, trial)
 

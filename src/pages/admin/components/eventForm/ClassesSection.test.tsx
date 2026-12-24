@@ -117,6 +117,18 @@ describe('ClassesSection', () => {
       expect(screen.getByRole('button', { name: 'event.ownClasses.add' })).toBeInTheDocument()
     })
 
+    // The Kennel Club's types come from its own list, which can be ahead of the ones the code knows.
+    it('offers no own classes to a type only the type table knows as official', () => {
+      renderComponent({
+        event: unofficial,
+        eventTypeClasses: EVENT_TYPE_CLASSES,
+        open: true,
+        selectedEventType: { ...harjoitus, official: true },
+      })
+      expect(officialClasses()).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'event.ownClasses.add' })).not.toBeInTheDocument()
+    })
+
     it('offers no own classes to an official trial', () => {
       renderComponent({ event: { ...unofficial, eventType: 'NOME-B' }, open: true })
       expect(screen.queryByRole('button', { name: 'event.ownClasses.add' })).not.toBeInTheDocument()
@@ -136,6 +148,16 @@ describe('ClassesSection', () => {
           ownClasses: [{ code: 'DERBY', name: { fi: 'Derby' } }],
         })
       )
+    })
+
+    // The day comes with the code, and there is no field to choose it in.
+    it('asks for no day of a class without a code on a one-day trial', async () => {
+      const { user } = renderEditing(unofficial)
+
+      await user.click(screen.getByRole('button', { name: 'event.ownClasses.add' }))
+
+      expect(screen.getByText('event.ownClasses.errors.badCode')).toBeInTheDocument()
+      expect(screen.queryByText('event.ownClasses.errors.noClassDay')).not.toBeInTheDocument()
     })
 
     it('leaves the day of a class on a longer trial to be chosen, and says so', async () => {
@@ -485,6 +507,58 @@ describe('ClassesSection', () => {
       )
     })
 
+    // A class entries were made in is wrong twice, as a day and as the entries' class: one button is enough.
+    it('keeps the days of a class not in the list that a cancelled entry holds', () => {
+      renderComponent({
+        enteredClasses: ['VET'],
+        event: { ...derby, classes: [...derby.classes, { class: 'VET', date: newEventStartDate }] },
+        open: true,
+        selectedEventType: harjoitus,
+      })
+
+      expect(screen.getByText('event.ownClasses.errors.registered: VET')).toBeInTheDocument()
+      const [derbyRemove, ...vetRemoves] = screen.getAllByRole('button', { name: 'event.ownClasses.remove code' })
+      expect(derbyRemove).toBeEnabled()
+      expect(vetRemoves).toHaveLength(1)
+      expect(vetRemoves[0]).toBeDisabled()
+    })
+
+    it('changes nothing on a form that cannot be edited', () => {
+      renderComponent({
+        disabled: true,
+        event: {
+          ...twoDays,
+          classes: twoDays.classes.slice(0, 1).concat({ class: 'OLD', date: secondDay }),
+          ownClasses: derby.ownClasses,
+        },
+        open: true,
+        selectedEventType: harjoitus,
+      })
+
+      expect(daysField()).toBeDisabled()
+      const removes = screen.getAllByRole('button', { name: 'event.ownClasses.remove code' })
+      expect(removes).toHaveLength(2)
+      for (const remove of removes) expect(remove).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'event.ownClasses.add' })).toBeDisabled()
+    })
+
+    it('does not tell what adding one would do on a form that cannot be edited', () => {
+      renderComponent({ disabled: true, event: unofficial, open: true, selectedEventType: harjoitus })
+
+      expect(screen.getByRole('button', { name: 'event.ownClasses.add' })).toBeDisabled()
+      expect(screen.queryByText('event.ownClasses.removesOfficial')).not.toBeInTheDocument()
+    })
+
+    it('adds no own classes while the trial has entries its class days do not show', () => {
+      renderComponent({
+        event: { ...unofficial, classes: [], entries: 2 },
+        open: true,
+        selectedEventType: harjoitus,
+      })
+
+      expect(screen.getByRole('button', { name: 'event.ownClasses.add' })).toBeDisabled()
+    })
+
     // The save reads the registrations; the form knows the entries by the class days' counts.
     it('adds no own classes while the official classes have entries, and says why', () => {
       renderComponent({
@@ -507,6 +581,18 @@ describe('ClassesSection', () => {
       expect(codeField()).toBeDisabled()
       expect(screen.getByRole('button', { name: 'event.ownClasses.remove code' })).toBeDisabled()
     })
+  })
+
+  it('offers a Mock trial no ALO', async () => {
+    const { user } = renderComponent({
+      event: { ...unofficial, classes: [], eventType: 'NOWT', mockTrial: true },
+      eventTypeClasses: EVENT_TYPE_CLASSES,
+      open: true,
+    })
+
+    await user.click(screen.getByRole('combobox', { name: 'event.classes' }))
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['AVO', 'VOI'])
   })
 
   describe('a day of the trial without a class (KOE-1756)', () => {
