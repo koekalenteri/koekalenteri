@@ -4,8 +4,8 @@ import theme from '@/assets/Theme'
 import { MessagePreview } from './MessagePreview'
 
 /** Wrapper the screenshot is taken of: a fixed width and an opaque background keep captures stable. */
-const preview = (html: string) => (
-  <div data-testid="visual-root" style={{ background: '#fff', padding: 16, width: 600 }}>
+const preview = (html: string, width = 600) => (
+  <div data-testid="visual-root" style={{ background: '#fff', padding: 16, width }}>
     <ThemeProvider theme={theme}>
       <MessagePreview html={html} />
     </ThemeProvider>
@@ -29,21 +29,55 @@ it('shows the email in the app font, as tall as it is', async () => {
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('message-preview')
 })
 
-it('grows and shrinks with its content, never needing to scroll', async () => {
+/** Whether the frame has loaded the text and is exactly as tall as its content. */
+const fits = (frame: HTMLIFrameElement, text: string) => {
+  const root = frame.contentDocument?.documentElement
+  return root?.textContent?.includes(text) && Math.ceil(root.getBoundingClientRect().height) === frame.clientHeight
+}
+
+it('grows and shrinks with its content, never collapsing between the two', async () => {
   const screen = await render(preview('<p>x</p>'))
   const frame = frameOf(screen.getByTitle('Esikatselu').element())
-  const fits = (text: string) => {
-    const root = frame.contentDocument?.documentElement
-    return root?.textContent?.includes(text) && root.scrollHeight === frame.clientHeight
-  }
-  await expect.poll(() => fits('x')).toBe(true)
+  await expect.poll(() => fits(frame, 'x')).toBe(true)
   const short = frame.clientHeight
+  const heights: string[] = []
+  const styles = new MutationObserver(() => heights.push(frame.style.height))
+  styles.observe(frame, { attributeFilter: ['style'] })
 
   await screen.rerender(preview('<p>pitkä</p>'.repeat(30)))
-  await expect.poll(() => fits('pitkä')).toBe(true)
+  await expect.poll(() => fits(frame, 'pitkä')).toBe(true)
   expect(frame.clientHeight).toBeGreaterThan(short * 10)
 
   await screen.rerender(preview('<p>lyhyt</p>'))
-  await expect.poll(() => fits('lyhyt')).toBe(true)
+  await expect.poll(() => fits(frame, 'lyhyt')).toBe(true)
   expect(frame.clientHeight).toBe(short)
+
+  styles.disconnect()
+  expect(heights).toHaveLength(2)
+})
+
+it('lets content wider than the frame be scrolled sideways', async () => {
+  const screen = await render(preview('<div style="width: 900px">leveä</div>'))
+  const frame = frameOf(screen.getByTitle('Esikatselu').element())
+  await expect.poll(() => fits(frame, 'leveä')).toBe(true)
+  const body = frame.contentDocument?.body
+  body?.scrollTo({ left: 300 })
+  expect(body?.scrollLeft).toBe(300)
+})
+
+it('follows its content when the width changes', async () => {
+  const text = 'Ilmoittautumisesi on vastaanotettu. '.repeat(40)
+  const screen = await render(preview(text, 900))
+  const frame = frameOf(screen.getByTitle('Esikatselu').element())
+  await expect.poll(() => fits(frame, 'vastaanotettu')).toBe(true)
+  const wide = frame.clientHeight
+
+  await screen.rerender(preview(text, 400))
+  await expect.poll(() => frame.clientWidth).toBe(400)
+  await expect.poll(() => fits(frame, 'vastaanotettu')).toBe(true)
+  expect(frame.clientHeight).toBeGreaterThan(wide * 1.5)
+
+  await screen.rerender(preview(text, 900))
+  await expect.poll(() => frame.clientHeight).toBe(wide)
+  expect(fits(frame, 'vastaanotettu')).toBe(true)
 })
