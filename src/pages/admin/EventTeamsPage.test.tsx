@@ -1044,7 +1044,7 @@ describe('EventTeamsPage', () => {
     })
   })
 
-  // KOE-1721: the question at entry, the teams suggested from the names given, and the first-team mark
+  // KOE-1721: the teams suggested from the names given, and the first-team mark
   // the secretary sets on a team (KOE-1722, KOE-1759).
   describe('teams named at entry', () => {
     const expectSaved = (fields: object) =>
@@ -1059,36 +1059,12 @@ describe('EventTeamsPage', () => {
     ]
     const primaryBox = (team: HTMLElement) => within(team).getByRole('checkbox', { name: 'teams.primary' })
 
-    it('asks for the team at entry once the secretary says so, before any team is made', async () => {
-      vi.mocked(putEvent).mockResolvedValue(eventWithStations)
-      const { user } = await renderPage()
+    it('has no question for the team, which the event form asks (KOE-1761)', async () => {
+      await renderPage()
       await flushPromises()
 
-      await user.click(screen.getByRole('checkbox', { name: 'teams.askAtEntry' }))
-      await user.click(screen.getByRole('button', { name: 'save' }))
-      await flushPromises()
-
-      expectSaved({ teamCompetition: { askAtEntry: true } })
-    })
-
-    it('stores no question once it is taken back', async () => {
-      vi.mocked(putEvent).mockResolvedValue(eventWithStations)
-      const { user } = await renderPage({
-        ...eventWithStations,
-        teamCompetition: { askAtEntry: true },
-      })
-      await flushPromises()
-
-      await user.click(screen.getByRole('checkbox', { name: 'teams.askAtEntry' }))
-      await user.click(screen.getByRole('button', { name: 'save' }))
-      await flushPromises()
-
-      expect(putEvent).toHaveBeenLastCalledWith(
-        expect.not.objectContaining({ teamCompetition: expect.anything() }),
-        TEST_ID_TOKEN,
-        undefined,
-        undefined
-      )
+      expect(screen.getByRole('checkbox', { name: 'teams.litters' })).toBeInTheDocument()
+      expect(screen.getAllByRole('checkbox')).toHaveLength(1)
     })
 
     it('suggests a team from the names given at entry, and makes it the team it suggests', async () => {
@@ -1224,13 +1200,6 @@ describe('EventTeamsPage', () => {
     const dayBoxes = () => within(screen.getByRole('group', { name: 'teams.countedDays' })).getAllByRole('checkbox')
 
     it.each([
-      [
-        'the question at entry',
-        { ...eventWithStations, teamCompetition: { askAtEntry: true, litters: true } },
-        () => screen.getByRole('checkbox', { name: 'teams.askAtEntry' }),
-        { askAtEntry: null, litters: true },
-        { litters: true },
-      ],
       [
         'litter teams',
         { ...eventWithStations, teamCompetition: { askAtEntry: true, litters: true } },

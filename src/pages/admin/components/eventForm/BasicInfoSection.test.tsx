@@ -300,6 +300,123 @@ describe('BasicInfoSection', () => {
     })
   })
 
+  // KOE-1761: a team trial is said to be one where the trial is made, not on the teams page.
+  describe('the team competition of an unofficial trial (KOE-1761)', () => {
+    const unofficial: PartialEvent = {
+      classes: [],
+      endDate: newEventStartDate,
+      eventType: 'Harjoitus',
+      judges: [],
+      startDate: newEventStartDate,
+    }
+    const box = () => screen.queryByRole('checkbox', { name: 'event.teamCompetition' })
+    const renderBox = (event: PartialEvent, props: Partial<Props> = {}) => {
+      const onChange = vi.fn()
+      return { ...renderComponent({ event, onChange, open: true, ...props }), onChange }
+    }
+
+    it('is off until the secretary ticks it, which has the entry form ask for the team', async () => {
+      const { onChange, user } = renderBox(unofficial)
+
+      expect(box()).not.toBeChecked()
+      await user.click(screen.getByRole('checkbox', { name: 'event.teamCompetition' }))
+
+      expect(onChange).toHaveBeenCalledWith({ teamCompetition: { askAtEntry: true } })
+    })
+
+    it.each<[string, PartialEvent['teamCompetition'], unknown]>([
+      ['the only setting', { askAtEntry: true }, null],
+      ['one of several settings', { askAtEntry: true, litters: true }, { askAtEntry: null }],
+    ])('takes off %s and nothing else', async (_name, teamCompetition, sent) => {
+      const { onChange, user } = renderBox({ ...unofficial, teamCompetition })
+
+      expect(box()).toBeChecked()
+      await user.click(screen.getByRole('checkbox', { name: 'event.teamCompetition' }))
+
+      expect(onChange).toHaveBeenCalledWith({ teamCompetition: sent })
+    })
+
+    const marked: EventType = {
+      createdAt: new Date(),
+      createdBy: 'test',
+      description: { en: 'Vepe', fi: 'Vepe', sv: 'Vepe' },
+      eventType: 'Vepe',
+      modifiedAt: new Date(),
+      modifiedBy: 'test',
+      official: true,
+    }
+
+    it.each<[string, PartialEvent, Partial<Props>]>([
+      ['an official trial', { ...unofficial, eventType: 'NOME-B' }, {}],
+      [
+        'an official trial with other team settings',
+        { ...unofficial, eventType: 'NOWT', teamCompetition: { litters: true } },
+        {},
+      ],
+      [
+        'a trial whose type only the type table marks official',
+        { ...unofficial, eventType: 'Vepe' },
+        { selectedEventType: marked },
+      ],
+      ['an event with no type yet', { ...unofficial, eventType: undefined }, {}],
+    ])('is not offered for %s', (_name, event, props) => {
+      renderBox(event, props)
+
+      expect(box()).not.toBeInTheDocument()
+    })
+
+    it.each<[string, string, Partial<Props>]>([
+      ['an official trial', 'NOWT', {}],
+      ['a trial whose type only the type table marks official', 'Vepe', { selectedEventType: marked }],
+    ])('can be taken off %s that asks for the team', async (_name, eventType, props) => {
+      const { onChange, user } = renderBox({ ...unofficial, eventType, teamCompetition: { askAtEntry: true } }, props)
+
+      expect(box()).toBeChecked()
+      await user.click(screen.getByRole('checkbox', { name: 'event.teamCompetition' }))
+
+      expect(onChange).toHaveBeenCalledWith({ teamCompetition: null })
+    })
+
+    it('cannot be changed on a form that cannot be edited', () => {
+      renderBox(unofficial, { disabled: true })
+
+      expect(box()).toBeDisabled()
+    })
+
+    describe('when the type changes', () => {
+      const changeType = async (eventType: string) => {
+        const { onChange, user } = renderBox(
+          { ...unofficial, teamCompetition: { askAtEntry: true, litters: true } },
+          { eventTypes: ['Harjoitus', 'Koulutus', 'NOWT', 'Vepe'], officialEventTypes: ['NOWT', 'Vepe'] }
+        )
+        await user.click(screen.getByRole('combobox', { name: 'event.eventType' }))
+        await user.click(screen.getByRole('option', { name: eventType }))
+        return onChange
+      }
+
+      it.each([
+        ['an official one', 'NOWT'],
+        ['one only the type table marks official', 'Vepe'],
+      ])('is taken off for %s', async (_name, eventType) => {
+        expect(await changeType(eventType)).toHaveBeenCalledWith(
+          expect.objectContaining({ eventType, teamCompetition: { askAtEntry: null } })
+        )
+      })
+
+      it('stays for another unofficial one', async () => {
+        // The whole change, so that a null for the team competition would show.
+        expect(await changeType('Koulutus')).toHaveBeenCalledWith({
+          classes: [],
+          eventType: 'Koulutus',
+          judges: [],
+          mockTrial: null,
+          officialFormat: null,
+          retrieveType: null,
+        })
+      })
+    })
+  })
+
   it('should render', () => {
     const testEvent: PartialEvent = {
       classes: [],

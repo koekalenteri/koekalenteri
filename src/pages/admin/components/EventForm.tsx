@@ -201,6 +201,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       retrieveType: event.retrieveType,
       secretary: event.secretary,
       startDate: event.startDate,
+      teamCompetition: event.teamCompetition,
     }),
     [
       event.classes,
@@ -229,6 +230,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
       event.retrieveType,
       event.secretary,
       event.startDate,
+      event.teamCompetition,
     ]
   )
   const classesEvent = useMemo(

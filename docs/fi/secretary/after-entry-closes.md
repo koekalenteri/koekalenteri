@@ -234,11 +234,12 @@ tulos myöhemmin korjataan niin, ettei tasapisteitä enää ole, valinnalla ei o
 
 ### Joukkue ilmoittautumisessa
 
-Jos ilmoittautujien halutaan kertovan koiransa joukkue, rastita paneelin *{t:teams.settings}*
-kohdasta *{t:teams.entry}* valinta **{t:teams.askAtEntry}** ja tallenna ennen ilmoittautumisen
-alkua. Silloin ilmoittautumislomakkeella on osio, johon ilmoittautuja kirjoittaa joukkueen nimen
-([Ilmoittautuminen](/docs/participant/entering)). Kun valinnan poistaa, lomake ei enää kysy
-joukkuetta, mutta jo ilmoitetut nimet säilyvät.
+Epävirallisen kokeen ilmoittautujat kertovat koiransa joukkueen, kun kokeen lomakkeella on
+rastitettu **{t:event.teamCompetition}**
+([Ennen ilmoittautumisajan alkua](/docs/secretary/before-entry-opens)). Silloin
+ilmoittautumislomakkeella on osio, johon ilmoittautuja kirjoittaa joukkueen nimen
+([Ilmoittautuminen](/docs/participant/entering)). Joukkueet voi koota tällä sivulla myös ilman
+valintaa. Kun valinnan poistaa, lomake ei enää kysy joukkuetta, mutta jo ilmoitetut nimet säilyvät.
 
 Ilmoitetuista nimistä sivulla on paneeli *{t:teams.suggestions}*, jossa on yksi ehdotus kutakin
 nimeä kohden. Nimet, jotka eroavat vain isoilta ja pieniltä kirjaimilta tai väleiltä, ovat sama
@@ -252,7 +253,7 @@ tallentaa voi vasta, kun ylimääräiset koirat on siirretty muihin joukkueisiin
 koiria ja ykkösjoukkueen merkintää voi sen jälkeen muuttaa kuten muidenkin joukkueiden, ja
 muutokset tallennetaan painikkeella **{t:save}**.
 
-!shot[EventTeamsPage/teams-suggestions] Kysymys ilmoittautumisessa on päällä, ja kahdella kirjoitusasulla ilmoitettu Kultaiset Noutajat on yksi ehdotus
+!shot[EventTeamsPage/teams-suggestions] Ilmoittautujat ovat kertoneet joukkueen, ja kahdella kirjoitusasulla ilmoitettu Kultaiset Noutajat on yksi ehdotus
 
 ### Koko joukkueen siirto
 

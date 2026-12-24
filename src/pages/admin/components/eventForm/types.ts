@@ -78,6 +78,7 @@ export type BasicInfoEvent = Pick<
   | 'retrieveType'
   | 'secretary'
   | 'startDate'
+  | 'teamCompetition'
 >
 
 export type PaymentEvent = Pick<PartialEvent, 'cost' | 'costMember' | 'entryStartDate' | 'paymentTime'>

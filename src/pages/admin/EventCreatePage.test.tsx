@@ -234,7 +234,7 @@ describe('EventEditPage', () => {
       eventType: 'NOU',
       places: 30,
       placesPerDay: { [first]: 10, [second]: 20 },
-      teamCompetition: { askAtEntry: true, days: [second] },
+      teamCompetition: { days: [second], litters: true },
     }
     const copy = copyDogEvent(source)
     const start = addDays(copy.startDate, 7)
@@ -250,7 +250,7 @@ describe('EventEditPage', () => {
         ],
         placesPerDay: { [start]: 10, [next]: 20 },
         startDate: start,
-        teamCompetition: { askAtEntry: true, days: [next] },
+        teamCompetition: { days: [next], litters: true },
       }),
       expect.anything(),
       undefined,

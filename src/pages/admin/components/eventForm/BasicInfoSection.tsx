@@ -48,6 +48,8 @@ import DateRange from '@/pages/components/DateRange'
 import { getRuleDate } from '@/rules'
 import { OFFICIAL_FORMATS } from '@/types'
 import RetrieveTypeChoice from './basicInfoSection/RetrieveTypeChoice'
+import TeamCompetitionChoice from './basicInfoSection/TeamCompetitionChoice'
+import { teamQuestionOfNewType } from './basicInfoSection/teamQuestion'
 import { getTypeClasses } from './classes'
 import EventProperty from './components/EventProperty'
 import { withTrialDays } from './components/ownClassRows'
@@ -184,11 +186,9 @@ function BasicInfoSection({
         official && (event.judges.length === 0 || !event.judges[0].official)
           ? [{ id: 0, name: '', official: true }, ...event.judges]
           : event.judges
-      const retrieveType = retrieveTypeOfNewType(
-        event,
-        eventType,
-        !!eventType && !!officialEventTypes?.includes(eventType)
-      )
+      // The type table's mark, which `selectedEventType` does not have yet for the type just picked.
+      const markedOfficial = !!eventType && !!officialEventTypes?.includes(eventType)
+      const retrieveType = retrieveTypeOfNewType(event, eventType, markedOfficial)
       // Another type is another trial: the official type it follows is chosen anew (KOE-1718).
       onChange?.({
         classes,
@@ -200,6 +200,8 @@ function BasicInfoSection({
         ...(dropsOwnClasses ? { ownClasses: null } : {}),
         // The exercises' own scoring is a trial's that follows NOWT, and the format is chosen anew (KOE-1736).
         ...(event.exerciseScoring ? { exerciseScoring: null } : {}),
+        // An official trial does not ask for the team at entry (KOE-1761).
+        ...teamQuestionOfNewType(event.teamCompetition, eventType, markedOfficial),
       })
     },
     [event, eventTypeClasses, officialEventTypes, onChange]
@@ -331,6 +333,13 @@ function BasicInfoSection({
             </Grid>
           </Grid>
         ) : null}
+        <TeamCompetitionChoice
+          disabled={disabled}
+          eventType={event.eventType}
+          official={selectedEventType?.official}
+          onChange={onChange}
+          teamCompetition={event.teamCompetition}
+        />
         {hasMockTrialChoice(event.eventType) ? (
           <Grid container spacing={1}>
             <Grid sx={{ width: 600 }}>

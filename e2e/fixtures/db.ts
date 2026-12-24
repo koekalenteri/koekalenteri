@@ -47,6 +47,24 @@ export const seedEvent = async (overrides: Partial<JsonConfirmedEvent> = {}): Pr
   return event
 }
 
+/** An unofficial event type the form offers, as the Kennel Club's list never holds one. */
+export const UNOFFICIAL_TYPE = 'E2E-harjoitus'
+
+/** The type as the event type table holds it, for a test that picks it or edits its trial on the form. */
+export const seedUnofficialType = () => {
+  const now = new Date().toISOString()
+  return putItem(TABLES.eventType, {
+    active: true,
+    createdAt: now,
+    createdBy: 'e2e',
+    description: { en: 'E2E training', fi: 'E2E-harjoitus', sv: 'E2E-övning' },
+    eventType: UNOFFICIAL_TYPE,
+    modifiedAt: now,
+    modifiedBy: 'e2e',
+    official: false,
+  })
+}
+
 /** An organizer with a Paytrail sub-merchant, which PaymentCreate requires before it starts a payment. */
 export const seedOrganizer = async (overrides: Partial<Organizer> = {}): Promise<Organizer> => {
   const id = uniqueId('org')

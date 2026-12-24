@@ -12,6 +12,7 @@ import { eventWithStaticDates } from '../../__mockData__/events'
 import { putEvent } from '../../api/event'
 import theme from '../../assets/Theme'
 import { locales } from '../../i18n'
+import { patchMerge } from '../../lib/utils'
 import { Path } from '../../routeConfig'
 import { DataMemoryRouter, flushPromises, renderSuspended, TEST_ID_TOKEN } from '../../test-utils/utils'
 import AppSnackbarProvider from '../components/AppSnackbarProvider'
@@ -237,6 +238,38 @@ describe('EventEditPage', () => {
         undefined
       )
     })
+  })
+
+  // KOE-1761: the box taken off is gone once the server has merged the save (PutEvent, `patchMerge`), and
+  // the settings of the teams page stay.
+  it.each<[string, DogEvent['teamCompetition'], unknown]>([
+    ['alone', { askAtEntry: true }, expect.toSatisfy((event: object) => !('teamCompetition' in event))],
+    [
+      'beside another setting',
+      { askAtEntry: true, litters: true },
+      expect.objectContaining({ teamCompetition: { litters: true } }),
+    ],
+  ])('saves a team competition taken off, %s', async (_name, teamCompetition, kept) => {
+    const stored: DogEvent = {
+      ...eventWithStaticDates,
+      eventType: 'TEST1',
+      paymentTime: 'registration',
+      state: 'draft',
+      teamCompetition,
+    }
+    vi.mocked(putEvent).mockImplementationOnce(async (request) => patchMerge(stored, request))
+    const { user } = await renderEditPage(stored)
+
+    const box = screen.getByRole('checkbox', { name: 'event.teamCompetition' })
+    await user.click(box)
+    await flushPromises()
+    expect(box).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'save' }))
+    await flushPromises()
+
+    expect(putEvent).toHaveLastResolvedWith(expect.objectContaining({ id: stored.id }))
+    expect(putEvent).toHaveLastResolvedWith(kept)
+    sessionStorage.clear()
   })
 
   // KOE-1752: the day groups and the places per day are the form's own, edited and shown on it, so the

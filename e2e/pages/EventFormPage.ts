@@ -16,6 +16,16 @@ export class EventFormPage {
     await this.page.getByRole('combobox', { name: 'Tyyppi' }).waitFor()
   }
 
+  async gotoEdit(id: string) {
+    await this.page.goto(`/admin/event/edit/${id}`)
+    await this.page.getByRole('combobox', { name: 'Tyyppi' }).waitFor()
+  }
+
+  /** Makes an unofficial trial a team competition, whose entry form asks for the dog's team (KOE-1761). */
+  async setTeamCompetition() {
+    await this.page.getByRole('checkbox', { name: 'Joukkuekilpailu' }).check()
+  }
+
   /** Picks an option of an autocomplete or a select by its label and the option's text. */
   async pick(field: string, option: string) {
     await this.page.getByRole('combobox', { exact: true, name: field }).click()

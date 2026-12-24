@@ -100,6 +100,7 @@ import {
   KENNELLIITTO_LINK_FIELDS,
   localizedEventDescription,
   localizedEventName,
+  mayAskTeam,
   moveClasslessKey,
   newEventDates,
   newEventStartDay,
@@ -116,6 +117,7 @@ import {
   stripInvitationAttachments,
   stripKennelliittoLink,
   uniqueClasses,
+  withoutTeamQuestion,
   withResultsDay,
 } from './event'
 import { legacyDogDay } from './storedDays'
@@ -1314,8 +1316,20 @@ describe('lib/event', () => {
     // The counted days are days of the trial, so they move with it as the classes do.
     it('moves the days a team competition counts with the trial (KOE-1726)', () => {
       const source = eventWithParticipantsInvited
-      const copy = copyNow({ ...source, teamCompetition: { askAtEntry: true, days: [source.endDate] } })
-      expect(copy.teamCompetition).toEqual({ askAtEntry: true, days: [copy.endDate] })
+      const copy = copyNow({ ...source, teamCompetition: { days: [source.endDate], litters: true } })
+      expect(copy.teamCompetition).toEqual({ days: [copy.endDate], litters: true })
+    })
+    // A copy is a new trial: the form offers the question to an unofficial one alone (KOE-1761).
+    it.each([
+      ['keeps the question for the team in an unofficial trial', 'Talvinome', { askAtEntry: true, litters: true }],
+      ['leaves the question for the team out of an official trial', 'NOWT', { litters: true }],
+    ])('%s (KOE-1761)', (_name, eventType, expected) => {
+      const copy = copyNow({
+        ...eventWithParticipantsInvited,
+        eventType,
+        teamCompetition: { askAtEntry: true, litters: true },
+      })
+      expect(copy.teamCompetition).toEqual(expected)
     })
     it('should not carry the link to a Kennelliitto trial (KOE-1534)', () => {
       const copy = copyNow({
@@ -3423,5 +3437,33 @@ describe('adminRegistrationDates', () => {
       { date: day1, time: 'ap' },
       { date: day2, time: 'ap' },
     ])
+  })
+})
+
+describe('the question for the team at entry (KOE-1761)', () => {
+  const asks = { teamCompetition: { askAtEntry: true } }
+
+  it.each<[string, Parameters<typeof mayAskTeam>, boolean]>([
+    ['an unofficial trial', [{ eventType: 'Talvinome' }], true],
+    ['an official trial', [{ eventType: 'NOWT', ...asks }], false],
+    ['a type marked official', [{ eventType: 'Vepe' }, undefined, true], false],
+    ['an official trial that asked before', [{ eventType: 'NOWT' }, { eventType: 'NOWT', ...asks }], true],
+    ['an official trial that did not ask before', [{ eventType: 'NOWT', ...asks }, { eventType: 'NOWT' }], false],
+    [
+      'a trial that asked as another type',
+      [
+        { eventType: 'NOWT', ...asks },
+        { eventType: 'NOU', ...asks },
+      ],
+      false,
+    ],
+  ])('may %s ask', (_name, args, expected) => {
+    expect(mayAskTeam(...args)).toBe(expected)
+  })
+
+  it('is taken off the settings alone, and leaves none where it was the only one', () => {
+    expect(withoutTeamQuestion({ askAtEntry: true, litters: true })).toEqual({ litters: true })
+    expect(withoutTeamQuestion({ askAtEntry: true })).toBeUndefined()
+    expect(withoutTeamQuestion({})).toBeUndefined()
   })
 })
