@@ -69,12 +69,48 @@ describe.each(STAGES)('the roles of koekalenteri-%s', (stage) => {
   })
 })
 
+interface Grant {
+  action: string
+  resource: string
+}
+
+const grantsOf = (statements: PolicyStatement[]): Grant[] =>
+  statements.flatMap(({ actions, resources }) =>
+    actions.flatMap((action) => resources.map((resource) => ({ action, resource })))
+  )
+
+/**
+ * The actions and resource patterns of the statements that no grant needs. What is on every resource
+ * must be granted on every resource.
+ */
+const unneededIn = (statements: PolicyStatement[], grants: Grant[]) => {
+  const isNeeded = (action: string, pattern: string) =>
+    grants.some(
+      (grant) =>
+        coversAction(action, grant.action) &&
+        (pattern === '*' ? grant.resource === '*' : covers(pattern, grant.resource))
+    )
+
+  return statements.flatMap(({ actions, resources }) => [
+    ...actions.filter((action) => !resources.some((on) => isNeeded(action, on))),
+    ...resources.filter((on) => !actions.some((action) => isNeeded(action, on))),
+  ])
+}
+
 /**
  * What the templates no longer grant but a deployed version still uses, prod's included: it stays in
  * the boundary until every stack runs a version without it (aws/README.md). The resource is written as
  * the template granted it, with the account and region below, for one stage or `*`.
  */
-const STILL_DEPLOYED: { action: string; resource: string }[] = []
+const STILL_DEPLOYED: Grant[] = [
+  // v2.2.0 has these on every resource; KOE-1617 dropped the reads of one template or parameter, and
+  // left the other two only on what the functions use. When prod runs a version with it, take the
+  // entries out, and move what the templates still grant from AnyResource to those resources.
+  { action: 'ses:GetTemplate', resource: '*' },
+  { action: 'ses:SendTemplatedEmail', resource: '*' },
+  { action: 'ssm:GetParameter', resource: '*' },
+  { action: 'ssm:GetParameters', resource: '*' },
+]
 
 const TABLES = 'arn:aws:dynamodb:eu-north-1:123456789012:table'
 
@@ -124,26 +160,27 @@ describe('StackBoundary', () => {
   })
 
   // The other direction of the comparison above: a boundary wider than the templates limits nothing.
-  // What is on every resource must be granted on every resource.
   it('has no action or resource the templates do not need', () => {
     const granted = STAGES.flatMap((stage) =>
-      [...templateRoles(stackTemplate, stage).values()].flatMap((role) => role.statements)
-    ).flatMap(({ actions, resources }) =>
-      actions.flatMap((action) => resources.map((resource) => ({ action, resource })))
+      [...templateRoles(stackTemplate, stage).values()].flatMap((role) => grantsOf(role.statements))
     )
-    const grants = [...granted, ...STILL_DEPLOYED]
-    const isNeeded = (action: string, pattern: string) =>
-      grants.some(
-        (grant) =>
-          coversAction(action, grant.action) &&
-          (pattern === '*' ? grant.resource === '*' : covers(pattern, grant.resource))
-      )
-    const unneeded = boundary.flatMap(({ actions, resources }) => [
-      ...actions.filter((action) => !resources.some((on) => isNeeded(action, on))),
-      ...resources.filter((on) => !actions.some((action) => isNeeded(action, on))),
-    ])
 
-    expect(unneeded).toEqual([])
+    expect(unneededIn(boundary, [...granted, ...STILL_DEPLOYED])).toEqual([])
+  })
+
+  it('needs an action on every resource only for a grant on every resource', () => {
+    const action = 'ssm:GetParameters'
+    const onAll = [{ actions: [action], condition: {}, resources: ['*'] }]
+    const parameter = 'arn:aws:ssm:eu-north-1:123456789012:parameter/KL_API_UID'
+
+    expect(unneededIn(onAll, [{ action, resource: parameter }])).toEqual([action, '*'])
+    expect(unneededIn(onAll, [{ action, resource: '*' }])).toEqual([])
+  })
+
+  it('covers what a deployed version still uses', () => {
+    const outsideOf = STILL_DEPLOYED.flatMap(({ action, resource }) => outside(action, resource))
+
+    expect(outsideOf).toEqual([])
   })
 
   it('lets no role hand out rights or take another role', () => {

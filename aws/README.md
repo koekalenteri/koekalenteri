@@ -61,11 +61,12 @@ It is taken into use in this order:
 2. Merge, which deploys dev.
 3. **Before a prod release**, try on dev that the functions can read their encrypted parameters. That
    they can under the boundary is concluded from the documentation, not tried.
-   - Kennelliitto: look up a dog that is not in the calendar yet, more than an hour after the deploy. A
-     running function keeps these parameters for that long.
-   - Paytrail: start a payment with a function started after the deploy. A running function keeps
-     these parameters for as long as it lives, so check in the payment function's log that the request
-     went to a log stream that began, with an `INIT_START` line, after the deploy.
+   - Kennelliitto (`KL_API_UID` and `KL_API_PWD`): look up a dog that is not in the calendar yet, more
+     than an hour after the deploy. A running function keeps these parameters for that long.
+   - Paytrail (`koekalenteri-dev-PAYTRAIL_MERCHANT_ID` and `koekalenteri-dev-PAYTRAIL_SECRET`): start a
+     payment with a function started after the deploy. A running function keeps these parameters for as
+     long as it lives, so check in the payment function's log that the request went to a log stream that
+     began, with an `INIT_START` line, after the deploy.
 4. Let test and prod be deployed in their usual order.
 5. **Once all three have been deployed with it**, and right before requiring it, check that none of
    their roles is left without it. This must print nothing:

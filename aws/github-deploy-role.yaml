@@ -88,9 +88,10 @@ Resources:
                   - !Sub repo:${Repository}:environment:prod
 
   # The permissions boundary of every role in the stacks: the most a role may do, whatever its own
-  # policies grant. It grants nothing by itself. It lists what the stack templates grant, and
-  # src/lambda/stackBoundary.test.ts fails on a grant that is not in it. A change here must be
-  # deployed by hand before the stack that needs it: until then IAM denies the new grant's calls.
+  # policies grant. It grants nothing by itself. It lists what the stack templates grant, with
+  # what a deployed version still uses, and src/lambda/stackBoundary.test.ts fails on a grant that is
+  # not in it. A change here must be deployed by hand before the stack that needs it: until then IAM
+  # denies the new grant's calls.
   # Nothing here may let a role hand out rights: no iam or sts action.
   #
   # The name must match none of the deploy role's StackPolicies patterns, or the deploy could edit its
@@ -166,8 +167,10 @@ Resources:
             Effect: Allow
             Action: rum:PutRumEvents
             Resource: !Sub arn:aws:rum:${AWS::Region}:${AWS::AccountId}:appmonitor/Koekalenteri-koekalenteri-*
-          # What the templates grant on every resource. The log actions are those of the managed
-          # policies AWSLambdaBasicExecutionRole and AmazonAPIGatewayPushToCloudWatchLogs.
+          # What the templates grant on every resource, or did in the version prod runs: the ssm actions,
+          # ses:GetTemplate and ses:SendTemplatedEmail are here for v2.2.0 (STILL_DEPLOYED in the test).
+          # The log actions are those of the managed policies AWSLambdaBasicExecutionRole and
+          # AmazonAPIGatewayPushToCloudWatchLogs.
           - Sid: AnyResource
             Effect: Allow
             Action:
