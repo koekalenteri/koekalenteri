@@ -6,6 +6,7 @@ import { summarizeFieldErrors, validate } from './common'
 import { eventBodySchema } from './event'
 import { paymentCreateSchema, refundCreateSchema } from './payment'
 import { registrationBodySchema } from './registration'
+import { putUserSchema, setRoleSchema } from './user'
 
 /** As the value reaches a lambda: dates are strings and nothing carries a class. */
 const overTheWire = (value: unknown) => JSON.parse(JSON.stringify(value))
@@ -134,5 +135,40 @@ describe('refundCreateSchema', () => {
     [{ amount: 1 }, 'transactionId', 'is required'],
   ])('rejects %j', (body, field, message) => {
     expect(errorsOf(refundCreateSchema, body)).toEqual([{ field, message }])
+  })
+})
+
+describe('setRoleSchema', () => {
+  it.each(['admin', 'secretary', 'none'])('accepts the role %s', (role) => {
+    expect(errorsOf(setRoleSchema, { orgId: 'org1', role, userId: 'user1' })).toEqual([])
+  })
+
+  it.each([['superuser'], ['Admin'], [''], [1], [null], [{}]])('rejects the role %j', (role) => {
+    expect(errorsOf(setRoleSchema, { orgId: 'org1', role, userId: 'user1' })).toEqual([
+      { field: 'role', message: 'must be one of: admin, secretary, none' },
+    ])
+  })
+})
+
+describe('putUserSchema', () => {
+  it.each([[undefined], [null], [{}], [{ org1: 'admin', org2: 'secretary', org3: 'none', org4: null }]])(
+    'accepts the roles %j in a whole user',
+    (roles) => {
+      expect(errorsOf(putUserSchema, { admin: true, email: 'user@example.com', id: '', name: 'User', roles })).toEqual(
+        []
+      )
+    }
+  )
+
+  it('names the organization whose role it rejects', () => {
+    expect(errorsOf(putUserSchema, { email: 'user@example.com', roles: { org1: 'admin', org2: 'superuser' } })).toEqual(
+      [{ field: 'roles.org2', message: 'must be one of: admin, secretary, none' }]
+    )
+  })
+
+  it('rejects roles that are not an object', () => {
+    expect(errorsOf(putUserSchema, { email: 'user@example.com', roles: 'admin' })).toEqual([
+      { field: 'roles', message: 'must be an object' },
+    ])
   })
 })

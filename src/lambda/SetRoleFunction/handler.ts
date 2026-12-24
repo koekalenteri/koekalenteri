@@ -1,10 +1,11 @@
-import type { UserRole } from '../../types'
+import { setRoleSchema } from '../../lib/schema/user'
 import { getFrontendOrigin } from '../lib/api-gw'
 import { authorize } from '../lib/auth'
 import { parseJSONWithFallback } from '../lib/json'
 import { httpError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
 import { readUser } from '../lib/repositories/userRepository'
+import { validateBody } from '../lib/request'
 import { setUserRole } from '../lib/user'
 import { publishAdminDataInvalidation } from '../lib/ws/actions'
 
@@ -17,7 +18,7 @@ const setRoleLambda = lambda('setRole', async (event) => {
   // The origin ends up in the access-granted email as a link, so it must never
   // be taken from the client-controlled Origin header as-is.
   const origin = getFrontendOrigin(event)
-  const item: { userId: string; orgId: string; role: UserRole | 'none' } = parseJSONWithFallback(event.body)
+  const item: { userId?: string; orgId?: string; role?: unknown } = parseJSONWithFallback(event.body)
 
   if (!item?.orgId) {
     throw httpError(400, 'Bad request')
@@ -38,13 +39,14 @@ const setRoleLambda = lambda('setRole', async (event) => {
     throw httpError(403, 'Forbidden')
   }
 
-  const existing = await readUser(item.userId)
+  const { orgId, role, userId } = validateBody(setRoleSchema, item)
+  const existing = await readUser(userId)
 
   if (!existing) {
     throw httpError(404, 'Not found')
   }
 
-  const saved = await setUserRole(existing, item.orgId, item.role, user.name || user.email, origin)
+  const saved = await setUserRole(existing, orgId, role, user.name || user.email, origin)
   await publishAdminDataInvalidation(['users'])
 
   return response(200, saved, event)

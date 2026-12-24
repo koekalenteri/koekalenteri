@@ -302,4 +302,49 @@ describe('setRoleLambda', () => {
       expect.objectContaining({ message: 'user does not have right to set role', targetUserId: 'user456' })
     )
   })
+
+  it.each([['superuser'], [''], [1], [true], [null], [{ admin: true }], [['admin']]])(
+    'returns 400 and writes nothing when the role is %j',
+    async (role) => {
+      setEventBody(event, { orgId: 'org789', role, userId: 'user456' })
+
+      await setRoleLambda(event)
+
+      const message = 'must be one of: admin, secretary, none'
+      expect(mockResponse).toHaveBeenCalledWith(
+        400,
+        { errors: [{ field: 'role', message }], message: `Bad request: role ${message}` },
+        event
+      )
+      expect(mockReadUser).not.toHaveBeenCalled()
+      expect(mockSetUserRole).not.toHaveBeenCalled()
+      expect(mockPublishAdminDataInvalidation).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['role', { orgId: 'org789', userId: 'user456' }],
+    ['userId', { orgId: 'org789', role: 'admin' }],
+  ])('returns 400 when %s is missing', async (field, body) => {
+    setEventBody(event, body)
+
+    await setRoleLambda(event)
+
+    expect(mockResponse).toHaveBeenCalledWith(
+      400,
+      expect.objectContaining({ message: `Bad request: ${field} is required` }),
+      event
+    )
+    expect(mockReadUser).not.toHaveBeenCalled()
+  })
+
+  it('answers 403 rather than 400 for an unknown role from a caller who may not set roles', async () => {
+    mockAuthorize.mockResolvedValueOnce({ admin: false, id: 'user123', name: 'Test User', roles: {} })
+    setEventBody(event, { orgId: 'org789', role: 'superuser', userId: 'user456' })
+
+    await setRoleLambda(event)
+
+    expect(mockResponse).toHaveBeenCalledWith(403, 'Forbidden', event)
+    expect(mockReadUser).not.toHaveBeenCalled()
+  })
 })

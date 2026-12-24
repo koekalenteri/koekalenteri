@@ -86,4 +86,6 @@ export interface UserWithRoles extends User {
 
 export type JsonUser = Omit<User, keyof DbRecord | 'lastSeen'> & JsonDbRecord & { lastSeen?: string }
 
-export type UserRole = 'admin' | 'secretary'
+/** The roles a user can have in an organization. Add a role here and the type follows. */
+export const USER_ROLES = ['admin', 'secretary'] as const
+export type UserRole = (typeof USER_ROLES)[number]
