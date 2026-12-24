@@ -34,8 +34,9 @@ vain, kun kokeen tila on *{t:event.states.draft}*, *{t:event.states.tentative}* 
 ## 1. Tarkasta kokeen tiedot
 
 Valitse koe listasta ja paina **{t:edit}**. Lomake on jaettu osioihin — tapahtuman tiedot,
-Kennelliiton koetunnus, tuomarit, ilmoittautuminen, maksutiedot, keskuspaikan tiedot, yhteystiedot
-ja lisätiedot — ja kunkin osion voi avata ja sulkea otsikostaan.
+luokat, Kennelliiton koetunnus, tuomarit, ilmoittautuminen, maksutiedot, keskuspaikan tiedot,
+yhteystiedot ja lisätiedot — ja kunkin osion voi avata ja sulkea otsikostaan. Osio
+**{t:event.classes}** näkyy, kun koetyyppi on valittu ja kokeessa voi olla luokkia.
 
 !shot[EventForm/event-form-desktop] Kokeen tiedot muokattavana
 
@@ -51,7 +52,7 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
   on valittu luokka; lomake kertoo luokkien alla, miltä päivältä luokka puuttuu. Kun NOME-B:n tai
   sitä noudattelevan kokeen luokille on tallennettu paikat, paikat annetaan luokittain, ja lomake
   kertoo sen paikkojen kohdalla. Päivä, jolla ei ole luokkaa, ei saa paikkoja ennen kuin sille
-  valitaan luokat,
+  valitaan luokat. Sekä viralliset että omat luokat ovat osiossa **{t:event.classes}**,
 - **{t:event.officialFormat}**: epävirallinen koe voi noudatella virallista koetta (NOU, NOME-B,
   NOME-A tai NOWT). Silloin luokat, ilmoittautumisen ajat, koepaikat, varasijalista, suorituspaikat
   ja tulosten syöttö toimivat kuten siinä kokeessa, ja tulos kirjataan sen nimellä, esimerkiksi
@@ -71,11 +72,11 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
   on enintään 10 kirjainta tai numeroa, eikä se voi olla koetyypin nimi. Koodi näkyy linkeissä ja
   ylläpidossa, nimi ilmoittautujille, starttilistalla ja sähköposteissa. Luokat näkyvät kaikkialla
   siinä järjestyksessä, johon ne nuolilla järjestää. Omat luokat korvaavat viralliset luokat:
-  kokeessa ei voi olla molempia. Ensimmäisen oman luokan lisääminen poistaa kohdasta
-  **{t:event.classes}** jo valitut viralliset luokat. Yksipäiväisessä kokeessa
-  luokka saa kokeen päivän heti, kun sillä on koodi; pidemmässä kokeessa luokan päivät valitaan
-  kohdasta **{t:event.classes}**. Luokan rivillä kerrotaan, mitä siinä on korjattavaa ennen
-  tallennusta. Kun luokassa on ilmoittautumisia, sen koodia ei voi muuttaa eikä luokkaa poistaa.
+  kokeessa ei voi olla molempia. Ensimmäisen oman luokan lisääminen poistaa jo valitut viralliset
+  luokat, eikä virallisia luokkia voi valita, ennen kuin omat luokat on poistettu. Yksipäiväisessä
+  kokeessa luokka saa kokeen päivän heti, kun sillä on koodi; pidemmässä kokeessa luokan päivät
+  valitaan sen rivin kohdasta **{t:event.ownClasses.days}**. Luokan rivillä kerrotaan, mitä siinä
+  on korjattavaa ennen tallennusta. Kun luokassa on ilmoittautumisia, sen koodia ei voi muuttaa eikä luokkaa poistaa.
   Poistetun luokan ryhmät poistuvat suorituspaikkasivun suoritusjärjestyksestä luokan mukana.
   Kun kokeen luokissa on jo ilmoittautumisia, omia luokkia ei voi ottaa käyttöön eikä niitä voi
   poistaa vaihtamalla koetyyppiä. Ilmoittautumisiksi lasketaan myös perutut ja maksamattomat;
@@ -84,7 +85,7 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
 - **{t:event.kcIdSectionTitle}**: koe liitetään Kennelliiton kokeeseen, jotta tulokset voi tallentaa,
 - **yhteystiedot** — mitkä vastaavan koetoimitsijan ja koesihteerin tiedot ilmoittautuja saa nähdä.
 
-!shot[BasicInfoSection/basic-info-section-own-classes] Kaksi omaa luokkaa: VET-luokalta puuttuu vielä nimi suomeksi ja päivä
+!shot[ClassesSection/classes-section-own-classes] Kaksi omaa luokkaa: VET-luokalta puuttuu vielä nimi suomeksi ja päivä
 
 Jos lomakkeelta poistuu tallentamatta, se kysyy ensin: **{t:unsavedChanges.stay}** jää lomakkeelle,
 ja **{t:unsavedChanges.leave}** hylkää muutokset. Välilehden sulkemisesta tai uudelleenlataamisesta

@@ -154,6 +154,37 @@ describe('EventForm', () => {
       )
     })
 
+    // KOE-1768: an own class coded ALO showed as a chip among the official classes, as if the trial ran both.
+    it('never shows among the official classes, which cannot be chosen beside them', async () => {
+      const { user } = await renderComponent({
+        ...ownClassEvent,
+        classes: [{ class: 'ALO', date: ownClassEvent.startDate }],
+        ownClasses: [{ code: 'ALO', name: { fi: 'Alo' } }],
+      })
+      await flushPromises()
+
+      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await flushPromises()
+
+      const officialClasses = screen.getByRole('combobox', { name: 'event.classes' })
+      // The chosen classes are chips beside the input.
+      expect(officialClasses.parentElement).not.toHaveTextContent('ALO')
+      expect(officialClasses).toBeDisabled()
+    })
+
+    // KOE-1766: the official and the own classes are in one section of the form.
+    it('are edited in the classes section, beside the official classes', async () => {
+      const { user } = await renderComponent(ownClassEvent)
+      await flushPromises()
+
+      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await flushPromises()
+
+      expect(screen.getByRole('combobox', { name: 'event.classes' })).toBeVisible()
+      expect(screen.getByRole('textbox', { name: 'event.ownClasses.code' })).toBeVisible()
+      expect(screen.getByLabelText('event.name (locale.fi)')).not.toBeVisible()
+    })
+
     it('drops the list and the days when the trial becomes an official one', async () => {
       const changeHandler = vi.fn()
       const store = createStore()

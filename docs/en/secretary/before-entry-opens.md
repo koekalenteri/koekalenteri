@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/EventCreatePage.tsx
   - src/pages/admin/EventEditPage.tsx
   - src/pages/admin/OrganizerListPage.tsx
-sourceHash: 4bcdb5
+sourceHash: 02fb42
 ---
 
 Once a trial has been created in the calendar, the secretary's job before entry opens is to make
@@ -35,8 +35,9 @@ the trial's state is *{t:event.states.draft}*, *{t:event.states.tentative}* or
 ## 1. Check the trial's details
 
 Pick the trial in the list and press **{t:edit}**. The form is divided into sections — event details,
-the Kennel Club's trial id, judges, entry, payment, headquarters, contact details and additional
-information — and each opens and closes from its heading.
+classes, the Kennel Club's trial id, judges, entry, payment, headquarters, contact details and
+additional information — and each opens and closes from its heading. The **{t:event.classes}** section
+shows once the event type is chosen and the trial can have classes.
 
 !shot[EventForm/event-form-desktop] The trial's details open for editing
 
@@ -52,7 +53,7 @@ required is in place. Go through the sections and check in particular:
   days that have a class; the form says under the classes which day has none. Once the classes of a
   NOME-B, or of a trial that follows NOME-B, have saved places, places are given per class, and the
   form says so beside the places. A day without a class takes no places until its classes are
-  chosen,
+  chosen. The official classes and the trial's own are both in the **{t:event.classes}** section,
 - **{t:event.officialFormat}**: an unofficial trial can follow an official one (NOU, NOME-B, NOME-A
   or NOWT). Its classes, entry times, places, reserve list, posts and result entry then work as in
   that trial, and a result is written under its name, for example NOU1. Such a trial asks for no
@@ -70,9 +71,10 @@ required is in place. Go through the sections and check in particular:
   letters or digits, and cannot be the name of an event type. The code shows in links and in the
   administration, the name to entrants, on the start list and in emails. The classes show everywhere
   in the order the arrows put them in. Own classes replace the official classes: a trial cannot have
-  both. Adding the first own class removes the official classes already chosen under
-  **{t:event.classes}**. On a one-day trial a class gets the trial's
-  day as soon as it has a code; on a longer trial its days are chosen under **{t:event.classes}**.
+  both. Adding the first own class removes the official classes already chosen, and none can be
+  chosen until the own classes are removed. On a one-day trial a class gets the trial's day as soon
+  as it has a code; on a longer trial its days are chosen on its row, under
+  **{t:event.ownClasses.days}**.
   A class's row says what to correct before saving. Once a class has entries, its code cannot be
   changed and the class cannot be removed. A class removed takes its groups in the running order
   on the posts page with it. Once the trial's classes have entries, the trial cannot
@@ -82,7 +84,7 @@ required is in place. Go through the sections and check in particular:
 - **{t:event.kcIdSectionTitle}**: the trial is linked to the Kennel Club event so that the results can be saved,
 - **contact details** — which of the chief officer's and the secretary's details entrants may see.
 
-!shot[BasicInfoSection/basic-info-section-own-classes] Two own classes: VET still lacks its Finnish name and its day
+!shot[ClassesSection/classes-section-own-classes] Two own classes: VET still lacks its Finnish name and its day
 
 If you leave the form with unsaved changes, it asks first: **{t:unsavedChanges.stay}** keeps you on
 the form, and **{t:unsavedChanges.leave}** discards the changes. Closing or reloading the tab gets the

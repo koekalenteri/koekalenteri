@@ -44,6 +44,12 @@ export type JudgesEvent = Pick<
   'classes' | 'endDate' | 'eventType' | 'judges' | 'mockTrial' | 'officialFormat' | 'ownClasses' | 'startDate'
 >
 
+/** The trial's classes, official or its own, and what decides which it may run. */
+export type TrialClassesEvent = Pick<
+  PartialEvent,
+  'classes' | 'endDate' | 'entries' | 'eventType' | 'mockTrial' | 'officialFormat' | 'ownClasses' | 'startDate'
+>
+
 export type BasicInfoEvent = Pick<
   PartialEvent,
   | 'classes'

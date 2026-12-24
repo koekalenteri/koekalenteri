@@ -11,9 +11,11 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { eachDay } from '@/lib/day'
 import { enteredClassCodes, ownClassErrors } from '@/lib/eventClass'
+import AutocompleteMulti from '@/pages/components/AutocompleteMulti'
 import { LANGUAGES } from '@/types'
-import { addRow, initialRows, removeRow, renameRow, swapRows } from './ownClassRows'
+import { addRow, initialRows, removeLooseClass, removeRow, renameRow, setRowDays, swapRows } from './ownClassRows'
 
 /** What the editor reads of the event: its type, its days, its class days and its own classes. */
 interface OwnClassesEvent {
@@ -43,6 +45,8 @@ interface Props {
    * leave out: the save reads every registration (KOE-674).
    */
   readonly enteredClasses?: readonly string[]
+  /** Told under the classes: something the save allows but the secretary should know. */
+  readonly warning?: string
   readonly onChange: (change: OwnClassesChange) => void
 }
 
@@ -56,11 +60,11 @@ const changeOf = (classes: EventClass[], ownClasses: OwnClass[]): OwnClassesChan
  * and its place in the list, which is the order every view shows them in. The first one added takes
  * the trial off the official classes, so their days go, and is not offered while entries hold them; a
  * code changed moves its days, and a class removed takes them along, never another row's
- * (`ownClassRows`). Its days are chosen among the classes, except on a trial of one day, where a class
- * gets the day as soon as it has a code. A class entries were made in keeps its code. What the save
+ * (`ownClassRows`). Its days are chosen on its row, except on a trial of one day, where a class gets the
+ * day as soon as it has a code. A class entries were made in keeps its code. What the save
  * would refuse shows on the row, read by the save's own rule (`ownClassErrors`).
  */
-export default function OwnClassesEditor({ event, disabled, enteredClasses, hasEntries, onChange }: Props) {
+export default function OwnClassesEditor({ event, disabled, enteredClasses, hasEntries, onChange, warning }: Props) {
   const { t } = useTranslation()
   const titleId = useId()
   const ownClasses = useMemo(
@@ -102,6 +106,15 @@ export default function OwnClassesEditor({ event, disabled, enteredClasses, hasE
   const swap = (at: number, other: number) => apply(swapRows(state, at, other))
   const remove = (at: number) => apply(removeRow(state, at, event))
 
+  const setDays = (at: number, days: readonly DayKey[]) => apply(setRowDays(state, at, days))
+  const removeLoose = (code: string) => apply(removeLooseClass(state, code, event))
+  // A trial of one day gives its classes the day by itself.
+  const trialDays = event.startDate === event.endDate ? [] : eachDay(event.startDate, event.endDate)
+  const daysOfRow = (at: number) => {
+    const code = rows[at]?.dayCode
+    return trialDays.filter((day) => event.classes.some((c) => c.class === code && c.date === day))
+  }
+
   const setName = (at: number, language: Language, text: string) => {
     const next = ownClasses.map((item, index) => {
       if (index !== at) return item
@@ -109,6 +122,52 @@ export default function OwnClassesEditor({ event, disabled, enteredClasses, hasE
       return { ...item, name: text ? { ...name, [language]: text } : name }
     })
     onChange(changeOf([...event.classes], next))
+  }
+
+  const looseErrors = loose.map((error) => (
+    <Stack key={`${error.kind}-${error.code}`} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+      <Typography variant="caption" sx={{ color: 'error.main' }}>
+        {t(`event.ownClasses.errors.${error.kind}`)}
+        {`: ${error.code}`}
+      </Typography>
+      {error.kind === 'notOwnClass' && (
+        <IconButton
+          aria-label={t('event.ownClasses.remove', { code: error.code })}
+          disabled={disabled || registered.has(error.code)}
+          onClick={() => removeLoose(error.code)}
+          size="small"
+        >
+          <DeleteOutline fontSize="small" />
+        </IconButton>
+      )}
+    </Stack>
+  ))
+  const addButton = (
+    <div>
+      <Button disabled={disabled || addBlocked} onClick={add} size="small" startIcon={<Add />}>
+        {t('event.ownClasses.add')}
+      </Button>
+    </div>
+  )
+
+  // Nothing to explain to a secretary who adds no own classes (KOE-1766): only what adding one would do.
+  if (!ownClasses.length) {
+    return (
+      <Stack spacing={1}>
+        {looseErrors}
+        {addButton}
+        {addBlocked && (
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('event.ownClasses.entered')}
+          </Typography>
+        )}
+        {!addBlocked && !disabled && event.classes.length > 0 && (
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('event.ownClasses.removesOfficial')}
+          </Typography>
+        )}
+      </Stack>
+    )
   }
 
   return (
@@ -169,6 +228,21 @@ export default function OwnClassesEditor({ event, disabled, enteredClasses, hasE
                   <DeleteOutline fontSize="small" />
                 </IconButton>
               </Stack>
+              {trialDays.length > 0 && (
+                <Box sx={{ maxWidth: 600, pt: 0.5 }}>
+                  <AutocompleteMulti
+                    disabled={disabled || !rows[at]?.dayCode}
+                    error={reasons.includes('noClassDay')}
+                    getOptionKey={(date) => date}
+                    getOptionLabel={(date) => t('dateFormat.wdshort', { date })}
+                    label={t('event.ownClasses.days')}
+                    onChange={(_e, days) => setDays(at, days)}
+                    options={trialDays}
+                    size="small"
+                    value={daysOfRow(at)}
+                  />
+                </Box>
+              )}
               {reasons.map((kind) => (
                 <Typography key={kind} variant="caption" sx={{ color: 'error.main' }}>
                   {t(`event.ownClasses.errors.${kind}`)}
@@ -177,22 +251,13 @@ export default function OwnClassesEditor({ event, disabled, enteredClasses, hasE
             </Stack>
           )
         })}
-        {loose.map((error) => (
-          <Typography key={`${error.kind}-${error.code}`} variant="caption" sx={{ color: 'error.main' }}>
-            {t(`event.ownClasses.errors.${error.kind}`)}
-            {`: ${error.code}`}
-          </Typography>
-        ))}
-        <div>
-          <Button disabled={disabled || addBlocked} onClick={add} size="small" startIcon={<Add />}>
-            {t('event.ownClasses.add')}
-          </Button>
-        </div>
-        {addBlocked && (
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {t('event.ownClasses.entered')}
+        {looseErrors}
+        {warning && (
+          <Typography variant="caption" sx={{ color: 'warning.dark' }}>
+            {warning}
           </Typography>
         )}
+        {addButton}
       </Stack>
     </Box>
   )
