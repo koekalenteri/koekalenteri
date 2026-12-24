@@ -170,15 +170,11 @@ export type KLIntKoe = {
 
 /** Koe/Lue takes one of the two. */
 export type KLIntKoeLueParametrit =
-  | { koeGuid: string; koeTunnus?: undefined }
-  | { koeGuid?: undefined; koeTunnus: string }
+  { koeGuid: string; koeTunnus?: undefined } | { koeGuid?: undefined; koeTunnus: string }
 
 /** Koira takes exactly one of the four (KL answers 400 otherwise). */
 export type KLIntKoiraParametrit =
-  | { rekisterinumero: string }
-  | { tunnistusmerkinta: string }
-  | { nimi: string }
-  | { id: number }
+  { rekisterinumero: string } | { tunnistusmerkinta: string } | { nimi: string } | { id: number }
 
 /**
  * The Koira answer, from real Testi2 responses (15.10.2026). A dog KL does not find, and a dead

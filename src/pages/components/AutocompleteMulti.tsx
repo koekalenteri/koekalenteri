@@ -6,13 +6,7 @@ import Checkbox from '@mui/material/Checkbox'
 import TextField from '@mui/material/TextField'
 
 type OmitProps =
-  | 'disableCloseOnSelect'
-  | 'fullWidth'
-  | 'freeSolo'
-  | 'multiple'
-  | 'renderInput'
-  | 'renderOption'
-  | 'renderTags'
+  'disableCloseOnSelect' | 'fullWidth' | 'freeSolo' | 'multiple' | 'renderInput' | 'renderOption' | 'renderTags'
 
 type AutocompleteMultiProps<T> = Omit<AutocompleteProps<T, true, false, false>, OmitProps> & {
   error?: boolean

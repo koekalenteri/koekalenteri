@@ -16,8 +16,7 @@ interface PersistedRegistration {
 }
 
 type RegistrationPersistenceResult =
-  | { conflict: JsonRegistration; kind: 'conflict' }
-  | (PersistedRegistration & { kind: 'saved' })
+  { conflict: JsonRegistration; kind: 'conflict' } | (PersistedRegistration & { kind: 'saved' })
 
 const reconcileRegistrationGroups = async (
   registration: JsonRegistration,

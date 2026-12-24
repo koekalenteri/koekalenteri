@@ -37,8 +37,7 @@ export type Patch<T extends object> = {
 export type PatchPath = Array<string | number>
 
 export type PatchOperation =
-  | { path: PatchPath; type: 'REMOVE' }
-  | { path: PatchPath; type: 'CREATE' | 'CHANGE'; value: unknown }
+  { path: PatchPath; type: 'REMOVE' } | { path: PatchPath; type: 'CREATE' | 'CHANGE'; value: unknown }
 
 export type AtLeastOne<T> = [T, ...T[]]
 
