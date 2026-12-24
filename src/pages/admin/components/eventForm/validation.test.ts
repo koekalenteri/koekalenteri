@@ -290,6 +290,128 @@ describe('validation', () => {
     })
   })
 
+  // KOE-674: the form holds the own classes to the rule the save does (`ownClassErrors`).
+  describe('ownClasses', () => {
+    const derby: PartialEvent = {
+      ...emptyEvent,
+      classes: [{ class: 'DERBY', date: '2099-06-06' }],
+      eventType: 'Harjoitus',
+      ownClasses: [{ code: 'DERBY', name: { fi: 'Derby' } }],
+    }
+
+    it('takes own classes the save takes', () => {
+      expect(validateEventField(derby, 'ownClasses', false)).toBe(false)
+    })
+
+    it('names the own classes the save would refuse', () => {
+      const event: PartialEvent = {
+        ...derby,
+        ownClasses: [
+          { code: 'DERBY', name: { fi: '' } },
+          { code: 'VET', name: { fi: 'Veteraanit' } },
+        ],
+      }
+      expect(validateEventField(event, 'ownClasses', false)).toEqual({
+        key: 'ownClasses',
+        opts: { field: 'ownClasses', length: 2, list: ['DERBY', 'VET'], state: 'confirmed', type: 'Harjoitus' },
+      })
+    })
+  })
+
+  it('holds the own classes to the classes cancelled entries are in, as the save does', () => {
+    const event: PartialEvent = {
+      ...emptyEvent,
+      classes: [{ class: 'YKS', date: '2099-06-06' }],
+      eventType: 'Harjoitus',
+      ownClasses: [{ code: 'YKS', name: { fi: 'Yksilö' } }],
+    }
+    expect(validateEventField(event, 'ownClasses', false, { enteredClasses: ['VET'] })).toEqual({
+      key: 'ownClasses',
+      opts: { field: 'ownClasses', length: 1, list: ['VET'], state: 'confirmed', type: 'Harjoitus' },
+    })
+  })
+
+  describe('an own class without a code', () => {
+    it('keeps the form from saving, named by a placeholder', () => {
+      const event: PartialEvent = {
+        ...emptyEvent,
+        classes: [],
+        eventType: 'Harjoitus',
+        ownClasses: [{ code: '', name: {} }],
+      }
+      expect(validateEventField(event, 'ownClasses', false)).toEqual({
+        key: 'ownClasses',
+        opts: { field: 'ownClasses', length: 1, list: ['?'], state: 'confirmed', type: 'Harjoitus' },
+      })
+    })
+  })
+
+  // KOE-1723: an unofficial trial that follows an official format asks for no judges, neither a count
+  // nor a judge for each class (the user's decision); the official format keeps its rule.
+  describe('the judges of an unofficial trial that follows an official format', () => {
+    const pirkka: PartialEvent = {
+      ...emptyEvent,
+      classes: [
+        { class: 'YKS', date: '2099-06-06' },
+        { class: 'VET', date: '2099-06-06' },
+      ],
+      eventType: 'Pirkka',
+      officialFormat: 'NOWT',
+      ownClasses: [
+        { code: 'YKS', name: { fi: 'Yksilö' } },
+        { code: 'VET', name: { fi: 'Veteraanit' } },
+      ],
+      state: 'confirmed',
+    }
+
+    it.each([
+      ['no judge', []],
+      ['one judge', [{ id: 1, name: 'Yksi' }]],
+    ])('takes %s', (_name, judges) => {
+      expect(validateEventField({ ...pirkka, judges }, 'judges', true)).toBe(false)
+    })
+
+    it('asks for no judge for each class where it follows the B-trial', () => {
+      const judges = [{ id: 1, name: 'Yksi' }]
+      expect(validateEventField({ ...pirkka, judges, officialFormat: 'NOME-B' }, 'judges', true)).toBe(false)
+    })
+
+    it('still asks an official NOWT for two judges', () => {
+      const nowt: PartialEvent = {
+        ...emptyEvent,
+        eventType: 'NOWT',
+        judges: [{ id: 1, name: 'Yksi' }],
+        state: 'confirmed',
+      }
+      expect(validateEventField(nowt, 'judges', true)).toMatchObject({ key: 'judgeCount' })
+    })
+  })
+
+  // KOE-1742: an unofficial trial needs its classes because of the format it follows, not because of its
+  // own type, and the error says so; the official trial's error stays as it was.
+  describe('the classes of an unofficial trial that follows an official format', () => {
+    const followed = (officialFormat: 'NOWT' | 'NOME-B'): PartialEvent => ({
+      ...emptyEvent,
+      classes: [],
+      eventType: 'EPÄVIRALLINEN',
+      officialFormat,
+      state: 'confirmed',
+    })
+
+    it.each(['NOWT', 'NOME-B'] as const)('names %s as the reason', (format) => {
+      const event = followed(format)
+      expect(validateEventField(event, 'classes', !!requiredFields(event).required.classes)).toEqual({
+        key: 'classesFollowed',
+        opts: { field: 'classes', format, state: 'confirmed', type: 'EPÄVIRALLINEN' },
+      })
+    })
+
+    it('asks no classes of an unofficial trial that follows no format', () => {
+      const event: PartialEvent = { ...followed('NOWT'), officialFormat: undefined }
+      expect(validateEventField(event, 'classes', !!requiredFields(event).required.classes)).toBe(false)
+    })
+  })
+
   describe('validateEventField()', () => {
     it('returns validationError for unknown fields when required and empty', () => {
       const event: PartialEvent = { ...emptyEvent, name: '', state: 'draft' }

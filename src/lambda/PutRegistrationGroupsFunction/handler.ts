@@ -1,4 +1,5 @@
 import type { GroupChangeReason } from '../../lib/audit'
+import type { FormatOwner } from '../../lib/event'
 import type {
   EmailTemplateId,
   EventState,
@@ -8,7 +9,7 @@ import type {
   RegistrationGroupMove,
 } from '../../types'
 import { invitationAwaitingPaymentAudit } from '../../lib/audit'
-import { hasSharedReserveList } from '../../lib/event'
+import { formatTypeOf, getEventStateForClass, hasSharedReserveList } from '../../lib/event'
 import { getPaymentPicture } from '../../lib/payment'
 import {
   GROUP_KEY_CANCELLED,
@@ -19,7 +20,7 @@ import {
   REGISTRATION_WRITE_CONCURRENCY,
   shouldSendInvitationAfterPayment,
 } from '../../lib/registration'
-import { applyRegistrationGroupMoves } from '../../lib/registrationGroups'
+import { applyRegistrationGroupMoves, groupMoveError } from '../../lib/registrationGroups'
 import { requestDay } from '../../lib/storedDays'
 import { mapWithConcurrency } from '../../lib/utils'
 import { getOrigin } from '../lib/api-gw'
@@ -67,8 +68,13 @@ const auditSentMessages = async (
   await audit(createSentRegistrationMessagesAudit({ event, failed, ok, registrations, template, user: user.name }))
 }
 
-const updateItems = async (oldItems: JsonRegistration[], moves: RegistrationGroupMove[], user: JsonUser) => {
-  const { invalid, items: updatedItems } = applyRegistrationGroupMoves(oldItems, moves)
+const updateItems = async (
+  event: FormatOwner,
+  oldItems: JsonRegistration[],
+  moves: RegistrationGroupMove[],
+  user: JsonUser
+) => {
+  const { invalid, items: updatedItems } = applyRegistrationGroupMoves(oldItems, moves, event)
   if (invalid.length) {
     throw new LambdaError(409, 'Registration groups have changed. Please refresh and retry.')
   }
@@ -156,6 +162,31 @@ const parseMoves = (json: string | null): RegistrationGroupMove[] => {
   return filtered
 }
 
+/**
+ * Refuses a move the class's state does not allow (`groupMoveError`, KOE-1722): any move once the
+ * class's entries are closed, and a participant sent back to the reserve list once the class is picked
+ * or invited. The class view and the teams page hold their moves to the same rule.
+ */
+const assertGroupMovesAllowed = (
+  event: Parameters<typeof getEventStateForClass>[0] & Parameters<typeof groupMoveError>[0],
+  registrations: readonly JsonRegistration[],
+  moves: readonly RegistrationGroupMove[]
+) => {
+  for (const move of moves) {
+    const registration = registrations.find((item) => item.id === move.id)
+    if (!registration) continue
+    const reason = groupMoveError(
+      event,
+      getEventStateForClass(event, registration.class ?? undefined),
+      getRegistrationGroupKey(registration),
+      move.group.key
+    )
+    if (reason) {
+      throw httpError(409, { error: 'groupMoveRefused', message: 'The class does not allow this move', reason })
+    }
+  }
+}
+
 const putRegistrationGroupsLambda = lambda('putRegistrationGroups', async (event) => {
   const { user, memberOf } = await authorizeWithMemberOf(event)
 
@@ -170,7 +201,7 @@ const putRegistrationGroupsLambda = lambda('putRegistrationGroups', async (event
   const authorizedEvent = await getAuthorizedEvent(user, memberOf, eventId)
   // A WT trial's reserve list is the whole trial's (KOE-912), so raising one dog shifts every class's
   // reserves up and the updated reserve notice can not stay inside the moved dog's class.
-  const sharedReserve = hasSharedReserveList(authorizedEvent.eventType)
+  const sharedReserve = hasSharedReserveList(formatTypeOf(authorizedEvent))
 
   // Keep the read, normalization, writes, and count recalculation on one event
   // snapshot. A concurrent request receives 409 instead of applying stale
@@ -197,9 +228,10 @@ const putRegistrationGroupsLambda = lambda('putRegistrationGroups', async (event
     if (affectedClasses.size > 1) {
       throw new LambdaError(422, 'Registration group moves must belong to one class.')
     }
+    assertGroupMovesAllowed(authorizedEvent, oldItems, moves)
 
     // create a new copy of oldItems, so we can update without touching the original ones
-    updatedItems = await updateItems(oldItems, moves, user)
+    updatedItems = await updateItems(authorizedEvent, oldItems, moves, user)
 
     // update event counts
     confirmedEvent = await updateRegistrations(eventId, updatedItems)

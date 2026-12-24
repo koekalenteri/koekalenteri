@@ -1,6 +1,8 @@
 import type { AuditActor, GroupChangeReason } from '../../lib/audit'
+import type { FormatOwner } from '../../lib/event'
 import type { ResultsParticipant } from '../../lib/publishing'
 import type {
+  ClassKey,
   ConfirmedEventStates,
   DayKey,
   EventClassState,
@@ -13,7 +15,6 @@ import type {
   JsonRegistrationGroupInfo,
   Patch,
   Registration,
-  RegistrationClass,
 } from '../../types'
 import type { EventWorkflowLock } from './repositories/eventRepository'
 import { randomUUID } from 'node:crypto'
@@ -28,7 +29,7 @@ import { legacyEventDay } from '../../lib/storedDays'
 import { mapWithConcurrency } from '../../lib/utils'
 import { isConditionalCheckFailure } from './api-gw'
 import { audit, registrationAuditKey } from './audit'
-import { retryOnConditionFailure } from './conditionalWrite'
+import { RESULTS_WRITE_ATTEMPTS, retryOnConditionFailure } from './conditionalWrite'
 import { httpError, LambdaError } from './lambda'
 import { createPatch } from './patch'
 import { createRegistrationPatches, getReadyRegistrationsByEventId } from './registration'
@@ -395,11 +396,12 @@ export const saveGroup = async (
 
 export const fixRegistrationGroups = async <T extends JsonRegistration>(
   items: T[],
+  event: FormatOwner,
   user: AuditActor,
   save: boolean = true
 ): Promise<T[]> => {
   const previousGroups = new Map(items.map((item) => [item, item.group ? { ...item.group } : undefined]))
-  normalizeRegistrationGroups(items)
+  normalizeRegistrationGroups(items, event)
 
   if (!save) return items
 
@@ -418,6 +420,7 @@ export const fixRegistrationGroups = async <T extends JsonRegistration>(
 /** Repairs and persists the ready-registration ordering under the event lock. */
 export const repairReadyRegistrationGroups = async (
   eventId: string,
+  event: FormatOwner,
   user: AuditActor
 ): Promise<Patch<JsonRegistration>[]> => {
   const releaseGroupsLock = await lockRegistrationGroups(eventId, 8)
@@ -427,7 +430,7 @@ export const repairReadyRegistrationGroups = async (
       ...registration,
       ...(registration.group ? { group: { ...registration.group } } : {}),
     }))
-    const repairedRegistrations = await fixRegistrationGroups(readyRegistrations, user)
+    const repairedRegistrations = await fixRegistrationGroups(readyRegistrations, event, user)
     return createRegistrationPatches(repairedRegistrations, beforeReconciliation)
   } finally {
     await releaseGroupsLock()
@@ -447,12 +450,18 @@ export const linkedEventProjection = (confirmedEvent: JsonConfirmedEvent): JsonL
   location: confirmedEvent.location,
   name: confirmedEvent.name,
   names: confirmedEvent.names,
+  // The link's screens run by the trial's format (KOE-1718), so they are told the type it follows.
+  ...(confirmedEvent.officialFormat ? { officialFormat: confirmedEvent.officialFormat } : {}),
+  // The link's class tabs follow the event's class order, which its own classes set (KOE-674).
+  ...(confirmedEvent.ownClasses?.length ? { ownClasses: confirmedEvent.ownClasses } : {}),
+  // A post link scores the exercises out of the trial's own maximum, in its step (KOE-1736).
+  ...(confirmedEvent.exerciseScoring ? { exerciseScoring: confirmedEvent.exerciseScoring } : {}),
   startDate: confirmedEvent.startDate,
 })
 
 interface ResultsDayPublish {
   /** The class whose day changes; absent for a classless event. */
-  eventClass?: RegistrationClass
+  eventClass?: ClassKey
   /** The day, yyyy-MM-dd. Only this day changes (KOE-1510). */
   date: string
   published: boolean
@@ -497,8 +506,6 @@ const writeResultsDay = async (
   if (!isResultsPublishedState(resultsPublished)) throw new Error('the written row holds no results flag')
   return { ...confirmedEvent, resultsPublished, updatedAt }
 }
-
-const RESULTS_WRITE_ATTEMPTS = 3
 
 /**
  * Publish or hide one day's results on the event record (KOE-1510). The request is a change of one

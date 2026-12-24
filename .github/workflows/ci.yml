@@ -19,6 +19,12 @@ jobs:
       backend: ${{ steps.scope.outputs.backend }}
       e2e: ${{ steps.scope.outputs.e2e }}
       frontend: ${{ steps.scope.outputs.frontend }}
+      # A push the merge queue has already tested skips the tests and the backend build and goes
+      # straight to deploy-dev; tested_run_id is that merge_group run, where sonar finds the coverage
+      # and deploy-dev the backend build.
+      tested: ${{ steps.scope.outputs.tested }}
+      tested_run_id: ${{ steps.merge-queue-run.outputs.run-id }}
+      stack: ${{ steps.stack.outputs.changed || 'true' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,28 +35,28 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             # For PRs, output empty string as base is ignored anyway
-            echo "sha=" >> $GITHUB_OUTPUT
+            echo "sha=" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event_name }}" == "push" ]]; then
             # For direct pushes, use the "before" SHA from the push event
             BEFORE_SHA="${{ github.event.before }}"
             if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" == "0000000000000000000000000000000000000000" ]]; then
               # If this is a new branch, compare with the default branch
-              echo "sha=$(git merge-base origin/${{ github.event.repository.default_branch }} ${{ github.sha }})" >> $GITHUB_OUTPUT
+              echo "sha=$(git merge-base origin/${{ github.event.repository.default_branch }} ${{ github.sha }})" >> "$GITHUB_OUTPUT"
             elif [[ "${{ github.event.forced }}" == "true" ]]; then
               # Force pushes often rewrite an existing commit. Comparing old tip..new tip
               # only shows what changed between the two versions of the commit, not the
               # whole rewritten commit. Use their common ancestor when available.
               if git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null && BASE_SHA=$(git merge-base "$BEFORE_SHA" "${{ github.sha }}" 2>/dev/null); then
-                echo "sha=$BASE_SHA" >> $GITHUB_OUTPUT
+                echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
               else
-                echo "sha=$(git rev-parse ${{ github.sha }}^)" >> $GITHUB_OUTPUT
+                echo "sha=$(git rev-parse ${{ github.sha }}^)" >> "$GITHUB_OUTPUT"
               fi
             else
-              echo "sha=$BEFORE_SHA" >> $GITHUB_OUTPUT
+              echo "sha=$BEFORE_SHA" >> "$GITHUB_OUTPUT"
             fi
           else
             # For other events (like merge_group)
-            echo "sha=$(git merge-base origin/main ${{ github.sha }})" >> $GITHUB_OUTPUT
+            echo "sha=$(git merge-base origin/main ${{ github.sha }})" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: dorny/paths-filter@v4
@@ -113,18 +119,126 @@ jobs:
             )
             core.setOutput('failed', String(previousFailed))
 
+      # The merge queue tests the very commit that lands on main, so a push usually has a successful
+      # merge_group run for its SHA. A push without one (the queue bypassed) is tested here.
+      - name: Find the merge queue run of this commit
+        id: merge-queue-run
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'ci.yml',
+              event: 'merge_group',
+              head_sha: context.sha,
+              status: 'success',
+              per_page: 1,
+            })
+            const run = data.workflow_runs[0]
+            core.info(
+              run
+                ? `Merge queue run ${run.id} tested ${context.sha} successfully`
+                : `No successful merge queue run for ${context.sha}`
+            )
+            core.setOutput('run-id', run ? String(run.id) : '')
+
       - name: Resolve build scope
         id: scope
+        env:
+          PREVIOUS_FAILED: ${{ steps.previous-ci.outputs.failed }}
+          FILTER_BACKEND: ${{ steps.filter.outputs.backend }}
+          FILTER_FRONTEND: ${{ steps.filter.outputs.frontend }}
+          FILTER_E2E: ${{ steps.filter.outputs.e2e }}
+          MERGE_QUEUE_RUN_ID: ${{ steps.merge-queue-run.outputs.run-id }}
         run: |
-          if [[ "${{ steps.previous-ci.outputs.failed }}" == "true" ]]; then
+          if [[ "$PREVIOUS_FAILED" == "true" ]]; then
             echo "Previous main CI run was not successful; building both backend and frontend."
-            echo "backend=true" >> $GITHUB_OUTPUT
-            echo "frontend=true" >> $GITHUB_OUTPUT
-            echo "e2e=true" >> $GITHUB_OUTPUT
+            {
+              echo "backend=true"
+              echo "frontend=true"
+              echo "e2e=true"
+              echo "tested=false"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "backend=${{ steps.filter.outputs.backend }}" >> $GITHUB_OUTPUT
-            echo "frontend=${{ steps.filter.outputs.frontend }}" >> $GITHUB_OUTPUT
-            echo "e2e=${{ steps.filter.outputs.e2e }}" >> $GITHUB_OUTPUT
+            {
+              echo "backend=$FILTER_BACKEND"
+              echo "frontend=$FILTER_FRONTEND"
+              echo "e2e=$FILTER_E2E"
+            } >> "$GITHUB_OUTPUT"
+            # The merge_group run compared against the main it was queued on, so its scope holds
+            # this push's. After a failed main run the scope above is the full one, which the
+            # merge queue did not test, so the tests run here.
+            if [[ -n "$MERGE_QUEUE_RUN_ID" ]]; then
+              echo "Merge queue run $MERGE_QUEUE_RUN_ID tested this commit; skipping the tests."
+              echo "tested=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "tested=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      # Whether deploy-dev's frontend build has to wait for its backend deploy: it does when the
+      # backend deploy may change what the Amplify build reads from the stack (release.yml,
+      # deploy-frontend). The comparison is with the commit dev's stack was last deployed from, not
+      # with the previous push, so the changes of a push whose deploy failed, was cancelled or has
+      # not finished yet still count. Unfinished runs are looked at too: a deploy-backend that
+      # succeeded in a run cancelled afterwards has deployed the stack all the same.
+      - name: Find the commit the dev stack was deployed from
+        id: deployed-stack
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'ci.yml',
+              branch: 'main',
+              event: 'push',
+              per_page: 30,
+            })
+            for (const run of data.workflow_runs) {
+              if (run.id === context.runId) continue
+              const { data: jobs } = await github.rest.actions.listJobsForWorkflowRun({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id,
+              })
+              const job = jobs.jobs.find((j) => j.name === 'deploy-dev / deploy-backend')
+              if (job?.conclusion === 'success') {
+                core.info(`dev stack last deployed by run ${run.id} from ${run.head_sha}`)
+                core.setOutput('sha', run.head_sha)
+                return
+              }
+            }
+            core.info('no successful dev backend deploy among the last 30 runs')
+            core.setOutput('sha', '')
+
+      # The stack paths are everything the Amplify build can read from the stack: the templates
+      # outside template/functions and template/tables (those define functions with their alarms and
+      # log groups, and tables, none of which AmplifyApp or AmplifyBranch references), the scripts
+      # that join them into one template, and release.yml, whose `sam deploy` sets the parameters the
+      # branch variables are built from. With no deployed commit to compare with, the build waits.
+      - name: Resolve whether the stack changes
+        id: stack
+        if: ${{ github.event_name == 'push' }}
+        env:
+          BASE: ${{ steps.deployed-stack.outputs.sha }}
+          HEAD: ${{ github.sha }}
+        run: |
+          paths=(template ':!template/functions' ':!template/tables'
+            scripts/build-template.mjs scripts/lambdaLogGroups.mjs .github/workflows/release.yml)
+          if [[ -z "$BASE" ]] || ! git merge-base --is-ancestor "$BASE" "$HEAD" 2>/dev/null; then
+            echo "No deployed ancestor to compare with; the stack counts as changed."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif changed=$(git diff --name-only "$BASE" "$HEAD" -- "${paths[@]}") && [[ -z "$changed" ]]; then
+            echo "The stack paths are as deployed from $BASE."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "The stack paths changed since $BASE:"
+            echo "$changed"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-node@v7
@@ -144,11 +258,53 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: npm ci
 
+  # The lambda bundles and the template, built once per run: the e2e shards run against them, and
+  # deploy-dev's deploy-backend ships them, so dev gets the very bundles the browser tests ran. A push
+  # the merge queue has already tested builds nothing: deploy-dev takes this artifact from that
+  # merge_group run, the same commit, instead.
+  build-backend:
+    runs-on: ubuntu-latest
+    needs: setup
+    if: ${{ needs.setup.outputs.tested != 'true' && (needs.setup.outputs.backend == 'true' || needs.setup.outputs.frontend == 'true' || needs.setup.outputs.e2e == 'true') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Restore node_modules
+        id: cache-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install packages
+        if: steps.cache-restore.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Build
+        run: npm run build-backend
+      - uses: aws-actions/setup-sam@v3
+        with:
+          use-installer: true
+      - name: Validate SAM template
+        run: sam validate --lint -t dist/template.yaml
+      - name: Upload the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-build
+          # template.yaml and lambda/<Function>/handler.mjs with its source map, which is most of the
+          # size (some 870 MB). Level 1 packs it in a third of the time level 6 takes, for a quarter
+          # more bytes. A day is enough: the push that deploys a merge_group run's build follows it
+          # within minutes.
+          path: dist
+          compression-level: 1
+          retention-days: 1
 
   backend:
     runs-on: ubuntu-latest
     needs: setup
-    if: ${{ needs.setup.outputs.backend == 'true' }}
+    if: ${{ needs.setup.outputs.backend == 'true' && needs.setup.outputs.tested != 'true' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -165,13 +321,7 @@ jobs:
       - name: Install packages
         if: steps.cache.outputs.cache-hit != 'true'
         run: npm ci
-      - name: Build
-        run: npm run build-backend
-      - uses: aws-actions/setup-sam@v3
-        with:
-          use-installer: true
-      - name: Validate SAM template
-        run: sam validate --lint -t dist/template.yaml
+      # No build: the one test that reads dist, src/lambda/template.test.ts, builds the template itself.
       - name: Test
         run: npm run test-backend -- --coverage
       - name: Rename coverage
@@ -197,11 +347,18 @@ jobs:
         with:
           path: coverage/lcov.info
           key: ${{ github.ref_name }}-backend-coverage-${{ github.run_id }}
+      # A merge queue run's cache is under the queue's ref, out of main's reach; the push run that
+      # skips the tests downloads this instead.
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage
+          path: coverage/lcov.info
 
   frontend:
     runs-on: ubuntu-latest
     needs: setup
-    if: ${{ needs.setup.outputs.frontend == 'true' }}
+    if: ${{ needs.setup.outputs.frontend == 'true' && needs.setup.outputs.tested != 'true' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -243,7 +400,7 @@ jobs:
   frontend-test:
     runs-on: ubuntu-latest
     needs: setup
-    if: ${{ needs.setup.outputs.frontend == 'true' }}
+    if: ${{ needs.setup.outputs.frontend == 'true' && needs.setup.outputs.tested != 'true' }}
     strategy:
       matrix:
         shard: [1, 2, 3, 4, 5]
@@ -284,7 +441,7 @@ jobs:
     runs-on: ubuntu-latest
     # Off sonar's path, so it waits for a short job rather than take a runner from one on it.
     needs: [setup, integration]
-    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.frontend == 'true' }}
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.tested != 'true' && needs.setup.outputs.frontend == 'true' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -305,10 +462,14 @@ jobs:
         id: playwright-cache
         uses: actions/cache@v6
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          # The browsers and the .deb files of the system packages they need, both fixed by the
+          # Playwright version, so a lock change that leaves it alone still hits.
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/ms-playwright-debs
+          key: ${{ runner.os }}-playwright-${{ hashFiles('node_modules/playwright-core/package.json') }}
       - name: Install Playwright chromium
-        run: npx playwright install --with-deps chromium
+        run: scripts/install-playwright-chromium.sh
       - name: Test
         run: npm run test-visual -- --run
       - name: Upload screenshot diffs
@@ -327,11 +488,12 @@ jobs:
     # Browser tests of the main paths (KOE-396): the production frontend build against the built
     # lambda bundles, called in-process by e2e/server, with DynamoDB-local as the only container and
     # SES, SSM and Paytrail faked on localhost. Playwright starts and stops the servers itself.
-    # Sharded by test, one worker each. Off sonar's path, so it waits for the frontend job, whose
-    # build it uses, rather than take runners from the jobs on it at the start.
+    # Sharded by test, one worker each. Off sonar's path, so it waits for the frontend and
+    # build-backend jobs, whose builds it uses, rather than take runners from the jobs on it at the
+    # start.
     runs-on: ubuntu-latest
-    needs: [setup, frontend]
-    if: ${{ !cancelled() && needs.setup.result == 'success' && (needs.setup.outputs.frontend == 'true' || needs.setup.outputs.backend == 'true' || needs.setup.outputs.e2e == 'true') }}
+    needs: [setup, frontend, build-backend]
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.build-backend.result == 'success' && needs.setup.outputs.tested != 'true' && (needs.setup.outputs.frontend == 'true' || needs.setup.outputs.backend == 'true' || needs.setup.outputs.e2e == 'true') }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -362,8 +524,11 @@ jobs:
         run: npm ci
       - name: Runner CPU
         run: grep -m1 'model name' /proc/cpuinfo
-      - name: Build backend
-        run: npm run build-backend
+      - name: Download the backend build
+        uses: actions/download-artifact@v8
+        with:
+          name: backend-build
+          path: dist
       - name: Download the frontend build
         if: ${{ needs.frontend.result == 'success' }}
         uses: actions/download-artifact@v8
@@ -380,10 +545,14 @@ jobs:
         id: playwright-cache
         uses: actions/cache@v6
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          # The browsers and the .deb files of the system packages they need, both fixed by the
+          # Playwright version, so a lock change that leaves it alone still hits.
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/ms-playwright-debs
+          key: ${{ runner.os }}-playwright-${{ hashFiles('node_modules/playwright-core/package.json') }}
       - name: Install Playwright chromium
-        run: npx playwright install --with-deps chromium
+        run: scripts/install-playwright-chromium.sh
       - name: Test
         run: npm run test-e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Summarize the tests
@@ -405,7 +574,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     needs: [setup, frontend]
-    if: ${{ !cancelled() && needs.setup.result == 'success' }}
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.tested != 'true' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -444,7 +613,7 @@ jobs:
   # for being out of the change's scope passes; one that failed, was cancelled or never ran fails it.
   tests:
     runs-on: ubuntu-latest
-    needs: [setup, lint, backend, frontend, frontend-test, visual-test, e2e-test, integration]
+    needs: [setup, lint, build-backend, backend, frontend, frontend-test, visual-test, e2e-test, integration]
     if: ${{ always() }}
     steps:
       - name: Check the jobs
@@ -462,7 +631,7 @@ jobs:
     # The runner reads its table names and endpoint from e2e/env.mjs, hence the e2e scope too.
     runs-on: ubuntu-latest
     needs: setup
-    if: ${{ needs.setup.outputs.backend == 'true' || needs.setup.outputs.e2e == 'true' }}
+    if: ${{ needs.setup.outputs.tested != 'true' && (needs.setup.outputs.backend == 'true' || needs.setup.outputs.e2e == 'true') }}
     timeout-minutes: 10
     services:
       dynamodb:
@@ -500,14 +669,14 @@ jobs:
           pattern: frontend-coverage-*
           path: coverage
           merge-multiple: true
-      - name: Cache frotnend coverage reports
+      - name: Cache frontend coverage reports
         uses: actions/cache/save@v6
         with:
           path: coverage
           key: ${{ github.ref_name }}-frontend-coverage-${{ github.run_id }}
 
   deploy-dev:
-    needs: [setup, lint, backend, frontend, frontend-test, integration]
+    needs: [setup, lint, build-backend, backend, frontend, frontend-test, integration]
     if: ${{ always() && !failure() && !cancelled() && github.event_name == 'push' && (needs.setup.outputs.backend == 'true' || needs.setup.outputs.frontend == 'true') }}
     permissions:
       actions: read
@@ -521,6 +690,11 @@ jobs:
       env: dev
       deploy_backend: ${{ needs.setup.outputs.backend == 'true' }}
       deploy_frontend: ${{ needs.setup.outputs.frontend == 'true' }}
+      frontend_after_backend: ${{ needs.setup.outputs.stack != 'false' }}
+      # deploy-backend ships build-backend's bundles: this run's, or on a push the merge queue has
+      # already tested, the merge_group run's (build-backend is skipped here then).
+      use_backend_build: true
+      backend_run_id: ${{ needs.setup.outputs.tested == 'true' && needs.setup.outputs.tested_run_id || '' }}
     secrets: inherit
 
   # A pushed commit is only testable once it is deployed to dev, so this is where the named Jira
@@ -585,7 +759,7 @@ jobs:
 
   sonar:
     runs-on: ubuntu-latest
-    needs: [backend, frontend-coverage]
+    needs: [setup, backend, frontend-coverage]
     if: >-
       ${{
         always() &&
@@ -612,13 +786,49 @@ jobs:
       - name: Install packages
         if: steps.cache-restore.outputs.cache-hit != 'true'
         run: npm ci
+      # A push the merge queue tested ran no tests of its own: the coverage is that merge_group run's.
+      # It is saved under this ref too, so a later run that skips a side restores this commit's
+      # coverage rather than one from before the merge queue runs. A side the merge_group run did not
+      # test has no artifact, and falls back to the cache like any other run.
+      - name: Download frontend coverage from the merge queue run
+        if: ${{ needs.setup.outputs.tested == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          pattern: frontend-coverage-*
+          path: coverage
+          merge-multiple: true
+          run-id: ${{ needs.setup.outputs.tested_run_id }}
+          github-token: ${{ github.token }}
+      - name: Cache the merge queue run's frontend coverage
+        if: ${{ needs.setup.outputs.tested == 'true' && hashFiles('coverage/lcov*.info') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: coverage
+          key: ${{ github.ref_name }}-frontend-coverage-${{ github.run_id }}
       - name: Download frontend coverage
+        if: ${{ hashFiles('coverage/lcov*.info') == '' }}
         uses: actions/cache/restore@v6
         with:
           path: coverage
           key: ${{ github.ref_name }}-frontend-coverage
           restore-keys: ${{ github.ref_name }}-frontend-coverage
+      - name: Download backend coverage from the merge queue run
+        if: ${{ needs.setup.outputs.tested == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          pattern: backend-coverage
+          path: coverage
+          merge-multiple: true
+          run-id: ${{ needs.setup.outputs.tested_run_id }}
+          github-token: ${{ github.token }}
+      - name: Cache the merge queue run's backend coverage
+        if: ${{ needs.setup.outputs.tested == 'true' && hashFiles('coverage/lcov.info') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: coverage/lcov.info
+          key: ${{ github.ref_name }}-backend-coverage-${{ github.run_id }}
       - name: Download backend coverage
+        if: ${{ hashFiles('coverage/lcov.info') == '' }}
         uses: actions/cache/restore@v6
         with:
           path: coverage/lcov.info

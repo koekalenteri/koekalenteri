@@ -44,6 +44,12 @@ export class RegistrationPage {
     await this.page.getByText(`${dog.regNo} - ${dog.name}`).waitFor()
   }
 
+  /** The class the dog enters, by the name the form shows it under. */
+  async pickClass(name: string) {
+    await this.page.getByRole('combobox', { exact: true, name: 'Koeluokka' }).click()
+    await this.page.getByRole('option', { exact: true, name }).click()
+  }
+
   async fillBreeder(name: string) {
     const section = await this.openSection('Kasvattajan tiedot')
     await section.getByRole('textbox', { name: 'Nimi' }).fill(name)
@@ -56,6 +62,12 @@ export class RegistrationPage {
     await section.getByRole('textbox', { name: 'Kotikunta' }).fill(owner.location ?? '')
     await section.getByRole('textbox', { name: 'Sähköposti' }).fill(owner.email)
     await section.getByRole('textbox', { name: 'Puhelin' }).fill(phone)
+  }
+
+  /** The dog's team, where the event asks for one (KOE-1721). */
+  async fillTeam(name: string) {
+    const section = await this.openSection('Joukkue')
+    await section.getByRole('textbox', { name: 'Joukkueen nimi' }).fill(name)
   }
 
   async acceptTerms() {

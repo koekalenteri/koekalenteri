@@ -27,17 +27,18 @@ const client = DynamoDBDocumentClient.from(
 )
 
 /** The table names CustomDynamoClient derives from the template's logical ids. */
-const TABLES = {
+export const TABLES = {
   audit: 'audit-table',
   dog: 'dog-table',
   event: 'event-table',
+  eventType: 'event-type-table',
   organizer: 'organizer-table',
   registration: 'event-registration-table',
   user: 'user-table',
   userLink: 'user-link-table',
 } as const
 
-const putItem = (table: string, item: object) => client.send(new PutCommand({ Item: item, TableName: table }))
+export const putItem = (table: string, item: object) => client.send(new PutCommand({ Item: item, TableName: table }))
 
 /** A confirmed NOME-B trial whose entry is open today (`buildEvent`), stored for the test. */
 export const seedEvent = async (overrides: Partial<JsonConfirmedEvent> = {}): Promise<JsonConfirmedEvent> => {
@@ -62,16 +63,16 @@ export const seedOrganizer = async (overrides: Partial<Organizer> = {}): Promise
 
 /**
  * A two-year-old Labrador with no results, fetched from KLAPI "just now": GetDogFunction goes back
- * to KLAPI, which the tests cannot reach, only for a row older than an hour.
+ * to KLAPI, which the tests cannot reach, only for a row older than an hour. It always has a name, the
+ * one given or its own, as the pages name a dog by it.
  */
-export const seedDog = async (overrides: Partial<JsonDog> = {}): Promise<JsonDog> => {
+export const seedDog = async (overrides: Partial<JsonDog> = {}): Promise<JsonDog & { name: string }> => {
   const number = randomInt(10000, 100000)
-  const dog: JsonDog = {
+  const dog: JsonDog & { name: string } = {
     breedCode: '122',
     dam: { name: 'E2E Emä' },
     dob: helsinkiDay(-730),
     gender: 'F',
-    name: `E2E Koira ${number}`,
     refreshDate: new Date().toISOString(),
     regNo: `FI${number}/24`,
     results: [],
@@ -79,6 +80,7 @@ export const seedDog = async (overrides: Partial<JsonDog> = {}): Promise<JsonDog
     sire: { name: 'E2E Isä' },
     titles: '',
     ...overrides,
+    name: overrides.name ?? `E2E Koira ${number}`,
   }
   await putItem(TABLES.dog, dog)
   return dog

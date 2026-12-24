@@ -13,6 +13,8 @@ import type {
 import { createHash } from 'node:crypto'
 import { resultRecomputedAudit, resultSavedAudit } from '../../lib/audit'
 import { objectsDiffer } from '../../lib/diff'
+import { formatTypeOf } from '../../lib/event'
+import { formatPoints, isOnPointStep, pointStep } from '../../lib/exerciseScoring'
 import { makeArray } from '../../lib/judge'
 import { isResultsLocked } from '../../lib/kennelliittoResults'
 import { scoresAtPosts } from '../../lib/liveFormat'
@@ -37,6 +39,7 @@ import {
   outcomeExercises,
   outcomeHeldElsewhere,
   reconcileRoundTasks,
+  repeatedAddress,
   roundsDiffer,
   sameStationTasks,
   stampTasks,
@@ -44,15 +47,13 @@ import {
 } from '../../lib/resultTasks'
 import { rotationDogOf, roundInputsOf } from '../../lib/rotation'
 import { mapWithConcurrency } from '../../lib/utils'
+import { isConditionalCheckFailure } from './api-gw'
 import { audit, registrationAuditKey } from './audit'
+import { RESULTS_WRITE_ATTEMPTS, retryOnConditionFailure } from './conditionalWrite'
 import { getEvent } from './event'
 import { parseJSONWithFallback } from './json'
 import { httpError, LambdaError } from './lambda'
-import {
-  readEventRegistrations,
-  updateRegistrationField,
-  writeRecomputedEventResult,
-} from './repositories/registrationRepository'
+import { readEventRegistrations, readRegistration, writeEventResult } from './repositories/registrationRepository'
 
 /** The outcome dropdown's Finnish labels, for the audit line (KOE-1284). */
 const ELIMINATING_FAULT_TEXT: Record<EventResultElimination['fault'], string> = {
@@ -96,7 +97,9 @@ const auditResultText = (eventResult: JsonEventResult, eventType: string, eventC
   const shown = shownEventResult(eventResult.result, eventType, eventClass)
   if (shown) parts.push(shown)
   if (typeof eventResult.points === 'number') {
-    parts.push(eventResult.maxPoints ? `${eventResult.points}/${eventResult.maxPoints} p` : `${eventResult.points} p`)
+    // The audit's text is Finnish, its points too: "59,5/60 p" (KOE-1736).
+    const points = formatPoints(eventResult.points, 'fi')
+    parts.push(eventResult.maxPoints ? `${points}/${formatPoints(eventResult.maxPoints, 'fi')} p` : `${points} p`)
   }
   if (eventResult.elimination) {
     parts.push(`hylkäävä virhe: ${ELIMINATING_FAULT_TEXT[eventResult.elimination.fault]}`)
@@ -273,6 +276,30 @@ const pickRetirement = (value: unknown, eventType: string): EventResultRetiremen
   }
 }
 
+/** A task's address as an error names it. */
+const taskName = (task: SubmittedTask): string => `exercise ${task.exercise}#${task.part}`
+
+/**
+ * Refuse a task list no round can hold (KOE-1616): a type judged as a whole has no tasks, and a round
+ * holds one score at each address. Each task must also be one of the round's (`validateSubmittedTasks`),
+ * so a list that passes is never longer than the round; a list of any length used to be stored whole.
+ */
+const refuseUnheldTasks = (tasks: readonly SubmittedTask[], eventType: string): void => {
+  if (tasks.length > 0 && !scoresAtPosts(eventType)) {
+    throw new LambdaError(422, `Tasks are not taken for ${eventType}: it is judged as a whole`)
+  }
+  const repeated = repeatedAddress(tasks)
+  if (repeated) throw new LambdaError(422, `Task ${taskName(repeated)} is sent twice`)
+}
+
+/** A submission's tasks, each picked field by field, and the list refused where no round can hold it. */
+const pickTasks = (value: unknown, eventType: string, judges: PublicJudge[]): SubmittedTask[] | undefined => {
+  if (!Array.isArray(value)) return undefined
+  const tasks = value.map((task) => pickTask(task, judges))
+  refuseUnheldTasks(tasks, eventType)
+  return tasks
+}
+
 /**
  * The fields a client may write, picked one by one. Everything else in the payload is dropped here
  * and never stored: this path is shared with the widely shared tokenized station link (KOE-1258), so
@@ -285,7 +312,7 @@ const pickSubmittedResult = (
 ): ResultSubmission['eventResult'] => {
   if (!isRecord(value)) throw new LambdaError(422, 'Malformed result submission')
 
-  const { eventType } = confirmedEvent
+  const eventType = formatTypeOf(confirmedEvent)
   const resultCode =
     typeof value.resultCode === 'string'
       ? availableResultCodes(eventType).find((code) => code === value.resultCode)
@@ -303,7 +330,7 @@ const pickSubmittedResult = (
     )
   }
 
-  const tasks = Array.isArray(value.tasks) ? value.tasks.map((task) => pickTask(task, judges)) : undefined
+  const tasks = pickTasks(value.tasks, eventType, judges)
   const judge = resolveJudge(value.judge, judges)
 
   return {
@@ -327,9 +354,13 @@ export const parseSubmissions = (body: string | null, confirmedEvent: JsonConfir
 
   const judges = knownJudges(confirmedEvent)
   const submissions: ResultSubmission[] = []
+  const ids = new Set<string>()
 
   for (const value of parsed) {
     if (!isRecord(value) || typeof value.id !== 'string') continue
+    // Each would be classified against the same stored row and written and audited on its own (KOE-1616).
+    if (ids.has(value.id)) throw new LambdaError(422, `Registration '${value.id}' is sent twice`)
+    ids.add(value.id)
 
     submissions.push({
       eventResult: pickSubmittedResult(value.eventResult, confirmedEvent, judges),
@@ -369,21 +400,21 @@ const atPost = (outcomes: RoundOutcomes, stationId: string): RoundOutcomes => ({
  * this rule, and may change any outcome. The whole-round fields, cert and notes, are the secretary's, and
  * are dropped here the same way the merge drops tasks of the exercises done at other posts. Except where
  * there is no round to score: a qualitative type's post *is* the whole trial, and its recording is the
- * judge's decision and who made it, so those two go through. A registration not on the event is left for
- * the classification to refuse.
+ * judge's decision and who made it, so those two go through. Scoped against each reading of the dog the
+ * classification makes, since what the outcome may be depends on the one stored (KOE-1490).
  */
 export const stationScopedSubmission = (
   submission: ResultSubmission,
   stationId: string,
   confirmedEvent: JsonConfirmedEvent,
-  registration: JsonRegistration | undefined
+  registration: JsonRegistration
 ): ResultSubmission => {
   const { tasks, resultCode, judge } = submission.eventResult
-  const qualitative = !scoresAtPosts(confirmedEvent.eventType)
-  const exercises = registration && !qualitative ? stationExercises(confirmedEvent, registration, stationId) : []
+  const qualitative = !scoresAtPosts(formatTypeOf(confirmedEvent))
+  const exercises = qualitative ? [] : stationExercises(confirmedEvent, registration, stationId)
   const { elimination, retirement } = qualitative
     ? atPost(submission.eventResult, stationId)
-    : postOutcomes(submission.eventResult, registration?.eventResult, exercises)
+    : postOutcomes(submission.eventResult, registration.eventResult, exercises)
 
   return {
     eventResult: {
@@ -416,7 +447,7 @@ const resolveFor = (
   return {
     ...resolveEventResult(submitted, {
       eventClass,
-      eventType: confirmedEvent.eventType,
+      eventType: formatTypeOf(confirmedEvent),
       round: dogRound(confirmedEvent, rotationDogOf(registration)),
     }),
     updatedAt,
@@ -444,7 +475,7 @@ const classifySubmission = (
   // A post's slice of a scored round is its tasks, the exercises the dog's group does there. Where
   // nothing is scored the post is the whole trial, and its submission is the whole result, compared,
   // versioned and merged as one.
-  const stationId = scoresAtPosts(confirmedEvent.eventType) ? submission.stationId : undefined
+  const stationId = scoresAtPosts(formatTypeOf(confirmedEvent)) ? submission.stationId : undefined
   const exercises = stationId ? stationExercises(confirmedEvent, registration, stationId) : []
   const renewed = outcomeExercises(
     stored,
@@ -490,11 +521,14 @@ const classifySubmission = (
   return { eventResult: resolve({ ...submitted, tasks }), hadStored: Boolean(stored), kind: 'save' }
 }
 
+/** Whether a task sends back the points stored at its address, unchanged. */
+const keepsStoredPoints = (
+  task: Pick<JsonEventResultTask, 'exercise' | 'part' | 'points'>,
+  stored: readonly JsonEventResultTask[]
+) => stored.some((item) => holdsScore(item, task) && item.points === task.points)
+
 /** What a post's save or the event save is told when the layout it was made against has changed. */
 const LAYOUT_CHANGED_MESSAGE = 'The results changed while the stations were saved; save again'
-
-/** A task's address as an error names it. */
-const taskName = (task: SubmittedTask): string => `exercise ${task.exercise}#${task.part}`
 
 /**
  * Refuse a score the round cannot hold. The totals are recomputed rather than trusted, but a
@@ -508,7 +542,8 @@ const taskName = (task: SubmittedTask): string => `exercise ${task.exercise}#${t
 const validateSubmittedTasks = (
   round: readonly ExerciseSlot[],
   submission: ResultSubmission,
-  exercises: readonly number[] | undefined
+  exercises: readonly number[] | undefined,
+  { step, stored }: { step: number; stored: readonly JsonEventResultTask[] }
 ): void => {
   const tasks = submission.eventResult.tasks
   if (!tasks?.length) return
@@ -522,9 +557,14 @@ const validateSubmittedTasks = (
       throw httpError(409, { error: 'staleData', message: LAYOUT_CHANGED_MESSAGE })
     }
 
-    const ceiling = taskEntryCeiling({ maxPoints: slot.maxPoints, ...(task.recalled ? { recalled: true } : {}) })
+    const ceiling = taskEntryCeiling({ maxPoints: slot.maxPoints, ...(task.recalled ? { recalled: true } : {}) }, step)
     if (task.points !== null && (task.points < 0 || task.points > ceiling)) {
       throw new LambdaError(422, `Task points ${task.points} out of range for ${taskName(task)}`)
+    }
+    // The trial's step, by the browser's rule (KOE-1736). A score stored before the step was held to
+    // stands while it is sent back unchanged, so an older half point is refused only once it is edited.
+    if (task.points !== null && !isOnPointStep(task.points, step) && !keepsStoredPoints(task, stored)) {
+      throw new LambdaError(422, `Task points ${task.points} not on the step of ${step} for ${taskName(task)}`)
     }
   }
 }
@@ -536,23 +576,36 @@ const validateSubmittedTasks = (
  */
 const isEventLocked = async (eventId: string): Promise<boolean> => isResultsLocked(await getEvent(eventId, true))
 
-/** A submission checked and classified, ready to be written or reported. */
+/** A submission checked and classified against one reading of its dog, ready to be written or reported. */
 interface PlannedSubmission {
   outcome: SubmissionOutcome
+  /** The dog as read, which a save is written over. */
   registration: JsonRegistration
+  /** The submission as classified: scoped to the post against this reading, where it came from one. */
   submission: ResultSubmission
 }
 
-/** Everything a submission may be refused for before anything is written, and what it turns out to be. */
-const planSubmission = (
-  confirmedEvent: JsonConfirmedEvent,
-  registrations: readonly JsonRegistration[],
-  submission: ResultSubmission,
-  timestamp: string,
+/** What every classification of one batch shares. */
+interface SubmissionContext {
+  confirmedEvent: JsonConfirmedEvent
+  /** The post of a tokenized station link, which scopes every submission of the batch to it. */
+  stationId?: string
+  timestamp: string
   userName: string
+}
+
+/**
+ * Everything a submission may be refused for before anything is written, and what it turns out to be
+ * against this reading of its dog. A post's submission is scoped against the same reading: the outcome it
+ * may write depends on the one stored (`stationScopedSubmission`).
+ */
+const planSubmission = (
+  { confirmedEvent, stationId, timestamp, userName }: SubmissionContext,
+  registration: JsonRegistration | undefined,
+  received: ResultSubmission
 ): PlannedSubmission => {
-  const registration = registrations.find((item) => item.id === submission.id)
-  if (!registration) throw new LambdaError(404, `Registration '${submission.id}' not found`)
+  if (!registration) throw new LambdaError(404, `Registration '${received.id}' not found`)
+  const submission = stationId ? stationScopedSubmission(received, stationId, confirmedEvent, registration) : received
 
   // A reserve never called up and a cancelled entry have no round to record. The views do not offer
   // them a row, so this is a client working from a list that has moved on since it loaded — refusing
@@ -561,20 +614,22 @@ const planSubmission = (
     throw new LambdaError(422, `Registration '${submission.id}' did not run`)
   }
 
-  if (scoresAtPosts(confirmedEvent.eventType)) {
+  if (scoresAtPosts(formatTypeOf(confirmedEvent))) {
     const { stationId } = submission
     validateSubmittedTasks(
       dogRound(confirmedEvent, rotationDogOf(registration)),
       submission,
-      stationId ? stationExercises(confirmedEvent, registration, stationId) : undefined
+      stationId ? stationExercises(confirmedEvent, registration, stationId) : undefined,
+      { step: pointStep(confirmedEvent), stored: registration.eventResult?.tasks ?? [] }
     )
   }
 
   // The alphabet is the event type's own: a pass/fail test awards 1 or 0 and nothing else, so a code
   // outside it is a client bug to refuse, not a judgement to store.
   const { resultCode } = submission.eventResult
-  if (resultCode && !availableResultCodes(confirmedEvent.eventType).includes(resultCode)) {
-    throw new LambdaError(422, `Result code '${resultCode}' is not valid for ${confirmedEvent.eventType}`)
+  const formatType = formatTypeOf(confirmedEvent)
+  if (resultCode && !availableResultCodes(formatType).includes(resultCode)) {
+    throw new LambdaError(422, `Result code '${resultCode}' is not valid for ${formatType}`)
   }
 
   return {
@@ -585,19 +640,59 @@ const planSubmission = (
 }
 
 /**
+ * Writes a dog's save over the result it was classified against (KOE-1490). Another request may have
+ * written the dog since the batch read it: then the row is read again as last written and the same
+ * submission planned afresh against it, so another post's scores merge in, the same content is
+ * unchanged, and a different result is an ordinary conflict. A save still losing after the attempts is
+ * a conflict too, and the other dogs of the batch go on. Answers the plan that stands.
+ */
+const settleSubmission = async (
+  eventId: string,
+  context: SubmissionContext,
+  received: ResultSubmission,
+  planned: PlannedSubmission
+): Promise<PlannedSubmission> => {
+  // The save as it last lost, a conflict with the result it was written over. Every attempt after the first
+  // works from a row read after a result was stored, so the last attempt always has one.
+  let lost: PlannedSubmission | undefined
+  try {
+    return await retryOnConditionFailure({
+      exhausted: (error) => error,
+      initial: planned,
+      maxAttempts: RESULTS_WRITE_ATTEMPTS,
+      reread: async () => planSubmission(context, await readRegistration(eventId, received.id, true), received),
+      work: async (current: PlannedSubmission) => {
+        const { outcome, registration } = current
+        if (outcome.kind === 'save') {
+          const stored = registration.eventResult
+          lost = stored && { ...current, outcome: { kind: 'conflict', stored, submitted: outcome.eventResult } }
+          await writeEventResult(eventId, registration.id, outcome.eventResult, stored?.updatedAt)
+        }
+        return current
+      },
+    })
+  } catch (error) {
+    if (!isConditionalCheckFailure(error) || !lost) throw error
+    return lost
+  }
+}
+
+/**
  * Classify, write and audit a batch of result submissions. Shared by the event secretary's endpoint
  * and the tokenized station endpoint, so the two cannot drift on what counts as a retry, a conflict
- * or a save — `userName` is whoever this write is attributed to.
+ * or a save. `userName` is whoever this write is attributed to, and `stationId` the post a station
+ * link scopes every submission to.
  */
 export const processResultSubmissions = async (
   eventId: string,
   confirmedEvent: JsonConfirmedEvent,
   registrations: readonly JsonRegistration[],
   submissions: readonly ResultSubmission[],
-  userName: string
+  userName: string,
+  stationId?: string
 ): Promise<ProcessedResultSubmissions> => {
   // One timestamp for the batch, so every task the batch changes shares a version.
-  const timestamp = new Date().toISOString()
+  const context: SubmissionContext = { confirmedEvent, stationId, timestamp: new Date().toISOString(), userName }
 
   const patches: Patch<JsonRegistration>[] = []
   const saved: StoredEventResult[] = []
@@ -606,20 +701,29 @@ export const processResultSubmissions = async (
   let locked = false
 
   // Decide first, write second: a submission that is refused outright refuses the batch before a dog is written.
-  const planned = submissions.map((submission) =>
-    planSubmission(confirmedEvent, registrations, submission, timestamp, userName)
-  )
+  const planned = submissions.map((received) => ({
+    first: planSubmission(
+      context,
+      registrations.find((item) => item.id === received.id),
+      received
+    ),
+    received,
+  }))
 
   // One dog at a time, the lock asked of the row as last written before each: a hand-over that takes the
   // lock while a batch is being written stops the dogs not yet written, and the ones that were stay.
-  await mapWithConcurrency(planned, 1, async ({ outcome, registration, submission }) => {
+  // A retry of a save that already landed is answered without asking the lock, and writes nothing.
+  await mapWithConcurrency(planned, 1, async ({ first, received }) => {
+    if (first.outcome.kind !== 'unchanged') {
+      locked ||= await isEventLocked(eventId)
+      if (locked) return
+    }
+
+    const { outcome, registration, submission } = await settleSubmission(eventId, context, received, first)
     if (outcome.kind === 'unchanged') {
       unchanged.push({ eventResult: outcome.eventResult, id: submission.id })
       return
     }
-    locked ||= await isEventLocked(eventId)
-    if (locked) return
-
     if (outcome.kind === 'conflict') {
       conflicts.push({
         id: submission.id,
@@ -631,12 +735,11 @@ export const processResultSubmissions = async (
     }
 
     const { eventResult } = outcome
-    await updateRegistrationField(eventId, submission.id, 'eventResult', eventResult)
     await audit({
       auditKey: registrationAuditKey({ eventId, id: submission.id }),
       ...resultSavedAudit(
         outcome.hadStored,
-        auditResultText(eventResult, confirmedEvent.eventType, registration.class ?? undefined)
+        auditResultText(eventResult, formatTypeOf(confirmedEvent), registration.class ?? undefined)
       ),
       user: userName,
     })
@@ -775,14 +878,17 @@ const writeRecomputed = async (
   if (await isEventLocked(eventId)) throw httpError(423, { error: 'resultsLocked' })
 
   const { id } = registration
-  if (!(await writeRecomputedEventResult(eventId, id, eventResult, registration.eventResult.updatedAt))) {
-    throw httpError(409, { error: 'staleData', message: LAYOUT_CHANGED_MESSAGE })
+  try {
+    await writeEventResult(eventId, id, eventResult, registration.eventResult.updatedAt)
+  } catch (error) {
+    if (isConditionalCheckFailure(error)) throw httpError(409, { error: 'staleData', message: LAYOUT_CHANGED_MESSAGE })
+    throw error
   }
 
   await audit({
     auditKey: registrationAuditKey({ eventId, id }),
     ...resultRecomputedAudit(
-      auditResultText(eventResult, context.after.eventType, registration.class ?? undefined),
+      auditResultText(eventResult, formatTypeOf(context.after), registration.class ?? undefined),
       droppedExercises
     ),
     user: context.userName,
@@ -816,7 +922,7 @@ export const recomputeEventResults = async ({
   timestamp,
   userName,
 }: ResultRecomputeRequest): Promise<Patch<JsonRegistration>[]> => {
-  if (!existing || !scoresAtPosts(data.eventType)) return []
+  if (!existing || !scoresAtPosts(formatTypeOf(data))) return []
   if (!objectsDiffer(roundInputsOf(existing), roundInputsOf(data))) return []
 
   const context: RecomputeContext = { after: data, before: existing, timestamp, userName }

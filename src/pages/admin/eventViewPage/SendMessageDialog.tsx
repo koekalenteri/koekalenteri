@@ -30,7 +30,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRegistrationEmailTemplateData } from '@/hooks/useRegistrationEmailTemplateData'
 import { errorSnackbarOptions } from '@/lib/client/snackbar'
-import { compareRegistrationClasses } from '@/lib/event'
+import { classOrder } from '@/lib/event'
 import { invitationAttachmentFileName } from '@/lib/fileName'
 import { getRegistrationClass, getRegistrationEmails } from '@/lib/registration'
 import { markParticipantLinksFromAdmin, Path } from '@/routeConfig'
@@ -55,7 +55,7 @@ const getInvitationAttachments = (event: ConfirmedEvent, registrations: Registra
   const attachments = new Map<string, { fileName: string; href: string }>()
 
   for (const registration of registrations) {
-    const eventClass = getRegistrationClass(registration)
+    const eventClass = getRegistrationClass(registration, event)
     const classAttachment = event.invitationAttachments?.[eventClass]
     const invitationAttachment = classAttachment ?? event.invitationAttachment
     if (!invitationAttachment) continue
@@ -99,10 +99,10 @@ export default function SendMessageDialog({ event, registrations, templateId, op
   const invitationAttachments = useMemo(() => getInvitationAttachments(event, registrations), [event, registrations])
   const recipientClasses = useMemo(
     () =>
-      [...new Set(registrations.map((registration) => getRegistrationClass(registration)))].sort(
-        compareRegistrationClasses
+      [...new Set(registrations.map((registration) => getRegistrationClass(registration, event)))].sort(
+        classOrder(event)
       ),
-    [registrations]
+    [event, registrations]
   )
 
   useEffect(() => {

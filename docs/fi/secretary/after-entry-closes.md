@@ -14,6 +14,8 @@ covers:
   - src/pages/admin/eventViewPage/MessageRecipientsDialog.tsx
   - src/pages/admin/EventStartNumbersPage.tsx
   - src/pages/admin/eventStartNumbersPage/**
+  - src/pages/admin/EventTeamsPage.tsx
+  - src/pages/admin/eventTeamsPage/**
   - src/pages/admin/StartListPage.tsx
   - src/pages/admin/StartListPreviewPage.tsx
   - src/pages/admin/startListPage/**
@@ -173,6 +175,190 @@ arvonta olisi vielä tekemättä. Julkisella starttilistalla iltapäivän koirak
 ilman numeroa. Kun molemmat vuorot on julkaistu, päivä on julkaistu kokonaan.
 
 !shot[StartNumbersPublishing/start-numbers-publishing-half-day] Aamupäivän numerot julkaistaan ennen iltapäivän arvontaa
+
+## Joukkueet
+
+Kokeessa voi olla joukkuekilpailu, olipa koemuoto mikä tahansa. Joukkueet määritellään paneelin
+*{t:eventManagement.actions}* -osion painikkeella **{t:eventManagement.teams}**. Joukkue tehdään
+koirasta: joukkueiden alla olevasta valikosta **{t:teams.newTeam}** valitaan joukkueen ensimmäinen
+koira, ja sivulle tulee uusi joukkue viimeiseksi. Joukkueet numeroidaan järjestyksessä: Joukkue 1,
+Joukkue 2 ja niin edelleen. Joukkueen kortin poistopainike poistaa joukkueen, mikä tahansa se on:
+sen koirat vapautuvat muihin joukkueisiin, ja sen jälkeiset joukkueet siirtyvät numeron ylemmäs, joten
+myös niiden koirien tunnukset muuttuvat. Poisto on lopullinen vasta tallennuksessa, ja
+**{t:cancel}** palauttaa joukkueet ennalleen. Kun joukkueita ei ole, kokeessa ei ole
+joukkuekilpailua. Joukkueiden yläpuolella on paneeli *{t:teams.settings}*, joka näkyy aina, jotta
+kilpailun asetukset voi tehdä jo ennen kuin joukkueita on.
+
+Joukkueelle voi antaa numeron lisäksi nimen kenttään **{t:teams.name}**, esimerkiksi Team Finland 1.
+Valinta **{t:teams.primary}** merkitsee joukkueen yhdistyksensä tai kennelinsä ykkösjoukkueeksi.
+Järjestelmä ei tiedä, mihin yhdistykseen tai kenneliin joukkue kuuluu, joten se ei rajoita
+ykkösjoukkueita yhteen yhdistystä kohden: merkinnät ovat koesihteerin vastuulla.
+Koirat lisätään joukkueeseen valikosta **{t:teams.addDog}**, joka tarjoaa kokeen ilmoittautuneista
+ne, jotka eivät ole peruneet eivätkä jo ole jossakin joukkueessa. Koira voi siis kuulua vain yhteen
+joukkueeseen. Ennen kuin koiran luokan osallistujat on valittu, myös varasijalla oleva koira kelpaa;
+kun luokka on valittu, valikko tarjoaa siitä vain osallistujiksi valitut koirat. Joukkueessa jo
+olevaa koiraa tämä ei koske. Joukkueessa voi olla enintään 26 koiraa.
+
+Valikossa koiran nimen perässä on ohjaaja, ja kun starttinumerot on julkaistu, nimen edessä on koiran
+starttinumero. Koiran löytää kirjoittamalla kenttään osan sen nimestä, rekisterinumerosta tai
+ohjaajan nimestä tai sen starttinumeron.
+
+!shot[EventTeamsPage/teams-candidates] Valitun luokan koirista valikko tarjoaa vain osallistujat: varalla oleva ja perunut koira puuttuvat
+
+Joukkuesivu toimii myös puhelimella, joten joukkueet voi koota kokeen toimistossa kesken koepäivän,
+vaikka starttilista olisi jo julkaistu ja osa koirista jo startannut. Koiran jo saamat pisteet lasketaan
+joukkueelle kuten muidenkin.
+
+!shot[EventTeamsPage/teams-phone-search] Puhelimella koira löytyy ohjaajan nimellä
+
+Koira saa joukkueessa tunnuksen siinä järjestyksessä kuin se on lisätty: joukkueen 1 koirat ovat
+1A, 1B, 1C ja niin edelleen. Tunnusta vaihdetaan siirtämällä koiraa rivin nuolilla ylös tai alas,
+ja roskakori poistaa koiran joukkueesta. Kun koira poistetaan, sen perässä olevat siirtyvät
+ylöspäin, joten esimerkiksi 1B:n poistaminen tekee entisestä 1C:stä 1B:n. Jos joukkueen koira
+perutaan, se jää paikalleen merkinnällä *{t:teams.memberCancelled}*, eikä muiden tunnus muutu ennen
+kuin poistat sen itse. Varasijalla olevan koiran kohdalla lukee *{t:teams.memberReserve}*.
+
+!shot[EventTeamsPage/teams] Joukkueet koirineen ja niiden tunnuksineen
+
+Kokeessa, jossa koirat saavat pisteitä (NOWT), jokaisen joukkueen kohdalla on rivi
+*{t:teams.result}*, kun ensimmäinen tulos on kirjattu: joukkueen sijoitus ja pisteet koko kokeesta.
+Pisteet ovat joukkueen koirien pisteet yhteensä, mistä luokasta ja miltä päivältä tahansa, ja
+koira, jolla ei vielä ole tulosta, tuo nolla pistettä. Tasapisteissä olevat joukkueet jakavat sijan.
+Jos ensimmäisestä sijasta on tasapisteitä, niiden joukkueiden kohdalla on valinta
+**{t:teams.runOffWon}**. Merkitse siihen uusintatehtävän voittaja ja tallenna: voittaja nousee
+ensimmäiseksi ja muut jakavat seuraavan sijan. Valinta yhdessä joukkueessa poistaa sen muista. Jos
+tulos myöhemmin korjataan niin, ettei tasapisteitä enää ole, valinnalla ei ole vaikutusta.
+
+!shot[EventTeamsPage/teams-standings] Joukkueiden tulokset: joukkueet 1 ja 2 ovat tasapisteissä, ja joukkue 2 on merkitty uusintatehtävän voittajaksi
+
+### Joukkue ilmoittautumisessa
+
+Jos ilmoittautujien halutaan kertovan koiransa joukkue, rastita paneelin *{t:teams.settings}*
+kohdasta *{t:teams.entry}* valinta **{t:teams.askAtEntry}** ja tallenna ennen ilmoittautumisen
+alkua. Silloin ilmoittautumislomakkeella on osio, johon ilmoittautuja kirjoittaa joukkueen nimen
+([Ilmoittautuminen](/docs/participant/entering)). Kun valinnan poistaa, lomake ei enää kysy
+joukkuetta, mutta jo ilmoitetut nimet säilyvät.
+
+Ilmoitetuista nimistä sivulla on paneeli *{t:teams.suggestions}*, jossa on yksi ehdotus kutakin
+nimeä kohden. Nimet, jotka eroavat vain isoilta ja pieniltä kirjaimilta tai väleiltä, ovat sama
+joukkue, ja ehdotus on nimetty niin kuin ensimmäinen ilmoittautuja sen kirjoitti. Ehdotuksessa ovat
+ne koirat, jotka voisi lisätä joukkueeseen valikosta **{t:teams.addDog}** ja jotka eivät vielä ole
+missään joukkueessa, ilmoittautumisjärjestyksessä. Painike **{t:teams.takeSuggestionShort}**
+tekee ehdotuksesta uuden joukkueen viimeiseksi. Ilmoittautuja ei kerro, onko joukkue ykkösjoukkue,
+joten merkitse se valinnalla **{t:teams.primary}** joukkueen kortissa. Jos nimen on ilmoittanut useampi koira kuin joukkueeseen mahtuu,
+ehdotus kertoo sen, ja joukkueeksi tehtynä se kertoo, montako koiraa joukkueessa voi olla:
+tallentaa voi vasta, kun ylimääräiset koirat on siirretty muihin joukkueisiin. Joukkueen nimeä,
+koiria ja ykkösjoukkueen merkintää voi sen jälkeen muuttaa kuten muidenkin joukkueiden, ja
+muutokset tallennetaan painikkeella **{t:save}**.
+
+!shot[EventTeamsPage/teams-suggestions] Kysymys ilmoittautumisessa on päällä, ja kahdella kirjoitusasulla ilmoitettu Kultaiset Noutajat on yksi ehdotus
+
+### Koko joukkueen siirto
+
+Jokaisen joukkueen kohdalla kerrotaan, ovatko sen koirat osallistujina, varasijalla vai osa
+kummassakin. Painike **{t:teams.toParticipants}** siirtää joukkueen varasijalla olevat koirat
+osallistujiin, kunkin sen päivän ja ryhmän osallistujiin, johon se on ilmoittautunut, ja
+**{t:teams.toReserve}** siirtää joukkueen osallistujat varasijalle. Perunutta koiraa ei siirretä.
+
+Jos siirto lähettää koirille vahvistusviestin koepaikasta, eli luokan osallistujat on jo valittu,
+Koekalenteri kysyy ensin ja kertoo, mille koirille viesti lähtee. Koirat siirretään luokka
+kerrallaan. Jos jonkin luokan siirto epäonnistuu, muiden luokkien koirat siirtyvät silti, ja
+Koekalenteri kertoo, mitkä koirat jäivät siirtämättä.
+
+Siirrot noudattavat samoja sääntöjä kuin luokan osallistujanäkymä. Kun luokan osallistujat on
+valittu, sen osallistujia ei voi siirtää varasijalle, ja kun luokan ilmoittautumiset on suljettu
+(koe on päättynyt tai luokka arvosteltu), sen koiria ei voi siirtää lainkaan; painikkeen alla
+kerrotaan syy. Koira, jolla ei ole luokkaa tai jonka luokalla ei ole ryhmää, johon sen voisi
+siirtää, jää paikalleen, ja Koekalenteri nimeää sen siirron jälkeen.
+
+Joukkue siirretään sellaisena kuin se on tallennettu: kun sivulla on tallentamattomia muutoksia,
+siirtopainikkeet odottavat tallennusta. Siirron aikana painikkeet odottavat sen valmistumista.
+
+!shot[EventTeamsPage/teams-move] Joukkueen koirista yksi on osallistujana ja yksi varasijalla, joten joukkueen voi siirtää kumpaan suuntaan tahansa
+
+### Arvonta
+
+Jos joukkueita on enemmän kuin kokeeseen mahtuu, painike **{t:teams.draw}** arpoo jäljellä olevat
+paikat joukkueiden kesken. Arvonnassa ovat joukkueet, joiden koiria on vielä varasijoilla.
+Ykkösjoukkueet arvotaan ennen muita, ja kummankin ryhmän järjestys arvotaan. Joukkue arvotaan vain, jos
+kaikki sen varasijoilla olevat koirat mahtuvat luokkansa ja koko kokeen jäljellä oleville paikoille;
+muuten arvonta siirtyy seuraavaan joukkueeseen. Luokka, jolle ei ole annettu omia paikkoja, rajoittuu
+vain kokeen paikkoihin.
+
+Arvottu koira siirretään sen ryhmän osallistujiin, jonka päivälle ja ajalle se on ilmoittautunut. Jos
+kokeella on päiväkohtaiset paikat, koira menee ensimmäiselle ilmoittamalleen päivälle, jolla on vielä
+tilaa. Joukkue, jonka jokin koira ei mahdu millekään päivälleen tai jonka luokka ei ota siirtoa
+vastaan, jätetään väliin, ja sen paikat jäävät seuraavalle arvottavalle joukkueelle.
+
+Ennen kuin yksikään koira siirtyy, Koekalenteri näyttää arvonnan tuloksen: arvotut joukkueet koirineen,
+koirat, joille lähtee koepaikkailmoitus, ja väliin jätetyt joukkueet. **{t:teams.drawConfirm}** siirtää
+koirat luokka kerrallaan samoin säännöin kuin koko joukkueen siirto, ja **{t:cancel}** jättää kaiken
+ennalleen. Arvontaa ei voi tehdä, kun sivulla on tallentamattomia muutoksia. Palvelin ei tarkista
+paikkojen määrää siirroissa, ei arvonnassa eikä käsin siirrettäessä.
+
+!shot[EventTeamsPage/teams-draw] Kahdelle jäljellä olevalle paikalle arvottiin ykkösjoukkue, ja sen koirille lähtee koepaikkailmoitus
+
+### Pentuejoukkueet
+
+Jos joukkueet kootaan saman pentueen koirista, kuten derbyssä, rastita paneelin *{t:teams.settings}*
+kohdasta *{t:teams.litterTeams}* valinta **{t:teams.litters}**. Silloin paneeli
+*{t:teams.suggestions}* ehdottaa joukkueen myös kustakin pentueesta, jonka koiria on kokeessa vähintään
+kaksi: koirista, joilla on sama isä, emä ja syntymäpäivä ja jotka eivät ole jo joukkueessa eivätkä ole
+kertoneet joukkueen nimeä. Ehdotus nimetään ensimmäisen ilmoittautuneen koiran kasvattajan mukaan, tai
+vanhempien mukaan (Isä x Emä), jos kasvattajaa ei ole kerrottu. Ilmoittautumisessa kerrottu joukkueen
+nimi menee pentueen edelle: sen kertonut koira on nimen ehdotuksessa.
+
+Pentuejoukkueen koiralla on merkintä *{t:teams.otherLitter}*, jos se on eri pentueesta kuin useimmat
+joukkueen koirat (tasatilanteessa ratkaisee joukkueen ensimmäinen koira, jonka pentue tiedetään), ja
+*{t:teams.unknownLitter}*, jos sen isää, emää tai syntymäpäivää ei tiedetä. Merkintä on vain muistutus: joukkueen voi tallentaa
+siitä huolimatta.
+
+!shot[EventTeamsPage/teams-litters] Pentuejoukkue, jossa yksi koira on eri pentueesta ja yhden pentuetta ei tiedetä
+
+### Sarjat
+
+Joukkuekilpailussa voi olla useita sarjoja, esimerkiksi avoin sarja ja rotusarja. Sarjat lisätään
+joukkueiden yläpuolelta paneelista *{t:teams.settings}* kohdasta *{t:teams.series}* painikkeella **{t:teams.addSeries}**. Jokaiselle
+sarjalle annetaan nimi suomeksi ja halutessa englanniksi; englanninkielinen nimi näkyy
+englanninkielisellä starttilistalla. Kun sarjoja on, jokaisen joukkueen kohdalla on valinta
+**{t:teams.teamSeries}**, josta joukkue liitetään sarjaan. Joukkue voi myös olla sarjoihin
+kuulumaton (*{t:teams.noSeries}*).
+
+Joukkueet sijoitetaan kukin oman sarjansa sisällä: jokaisella sarjalla on oma ensimmäinen sijansa ja
+tasapisteissä oma uusintatehtävänsä, ja sarjoihin kuulumattomat joukkueet sijoitetaan keskenään. Kun
+sarja poistetaan roskakorista, sen joukkueet jäävät ilman sarjaa. Sarjan nimen voi vaihtaa milloin
+tahansa; starttilistalla näkyy aina sarjan nykyinen nimi.
+
+!shot[EventTeamsPage/teams-series] Kaksi sarjaa: joukkueet 1 ja 3 ovat avoimessa sarjassa ja joukkue 2 rotusarjassa, joten joukkueet 1 ja 2 ovat kumpikin oman sarjansa ensimmäisiä
+
+### Lasketut päivät
+
+Monipäiväisessä kokeessa voi valita, minkä päivien tulokset lasketaan joukkueiden pisteisiin,
+esimerkiksi derbyn karsintapäivän mutta ei finaalia. Valinta on samassa paneelissa kuin sarjat,
+*{t:teams.settings}*, otsikon *{t:teams.countedDays}* alla. Oletuksena kaikki päivät lasketaan. Kun päivän valinnan
+poistaa, sen päivän tulokset eivät kuulu joukkueille. Vähintään yhden päivän on oltava valittuna,
+joten viimeistä laskettavaa päivää ei voi poistaa: jos haluat vaihtaa päivän, valitse ensin uusi
+päivä ja poista sitten vanha. Kun kaikki päivät on taas
+valittu, lasketaan kaikki päivät, myös päivä, joka kokeeseen myöhemmin lisätään. Kun kokeen
+päiviä siirretään, valinta siirtyy päivien mukana samoin kuin kopiossa: kokeen toisena päivänä
+laskettu päivä on edelleen kokeen toinen päivä. Päivä, jota kokeessa ei enää ole, poistuu
+valinnasta.
+
+Kun vain osa päivistä lasketaan, joukkueen tuloksen perässä kerrotaan, minkä päivien tuloksista
+pisteet on laskettu, sekä joukkuesivulla että julkisella starttilistalla.
+
+!shot[EventTeamsPage/teams-counted-days] Kaksipäiväinen koe, jossa lasketaan vain ensimmäinen päivä: toisen päivän koiran tulos ei kuulu joukkueelle 2, ja joka joukkueen tuloksessa lukee *ke 10.2. tuloksista*
+
+Muutokset tallennetaan painikkeella **{t:save}**. **{t:cancel}** palaa tapahtumaan tallentamatta.
+
+Tallennetut joukkueet näkyvät julkisella starttilistalla, joka avautuu joukkueittain
+([Starttilista ja tulokset](/docs/participant/start-list)). Listalla näkyvät vain julkaistut koirat:
+varalla oleva tai vielä julkaisematon koira ei näy, eikä joukkuetta, jonka yhtäkään koiraa ei ole
+julkaistu, näytetä lainkaan. Sarjan joukkueiden sijoitukset ja pisteet näkyvät listalla, kun kaikkien
+sarjan joukkueiden koirien tulokset on julkaistu ja kaikki ne ovat listalla: koira, jonka
+starttinumeroa ei ole syötetty, pitää sarjansa kaikkien joukkueiden tuloksen piilossa. Muutos
+joukkueisiin, sarjoihin, uusintatehtävän voittajaan tai tuloksiin päivittyy avoimille
+starttilistoille itsestään.
 
 ## Peruutukset ja palautukset
 

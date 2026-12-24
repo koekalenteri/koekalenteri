@@ -18,7 +18,9 @@ sähköpostia, jonka osoitteen annat lomakkeella: ilmoittautumisesi kaikki linki
 
 Etusivun lista näyttää tulevat kokeet. Suodattimilla voit rajata sitä ajankohdan, koemuodon,
 luokan, järjestäjän ja ylituomarin mukaan, ja valintaruuduilla näyttää vain ne kokeet joiden
-ilmoittautuminen on auki tai tulossa.
+ilmoittautuminen on auki tai tulossa. Luokkasuodattimessa ovat viralliset luokat ALO, AVO ja VOI.
+Epävirallisen kokeen omat luokat eivät ole siinä, vaikka niiden koodi olisi sama, joten omia
+luokkia ajava koe ei löydy luokan mukaan.
 
 Jokainen rivi kertoo kokeen ajan, paikan, järjestäjän ja luokat. **{t:register}** ilmestyy riville
 vasta kun ilmoittautumisaika on käynnissä; sitä ennen rivillä lukee milloin ilmoittautuminen alkaa.
@@ -56,8 +58,20 @@ jäsenyystiedoissa tai koiran tiedoissa, mikä jää täyttymättä.
 
 **Koeluokka ja päivät.** Valitse luokka ja monipäiväisessä kokeessa ne päivät, jotka sinulle
 sopivat. Jos ilmoittaudut varasijalle, kerro myös kuinka lyhyellä varoitusajalla ehdit paikalle.
+Epävirallisessa kokeessa järjestäjä voi antaa luokille omat nimet, ja luokat näkyvät silloin
+nimillään.
 
 !shot[EntryInfo/entry-info-with-classes] Koeluokka, päivät ja varasijan varoitusaika
+
+**Joukkue.** Jos kokeessa on joukkuekilpailu ja järjestäjä kysyy joukkuetta ilmoittautuessa,
+lomakkeella on osio *{t:registration.teamEntry}*. Kirjoita siihen joukkueen nimi, jos koirasi kuuluu
+esimerkiksi yhdistyksen tai kennelin joukkueeseen. Joukkue on vapaaehtoinen. Koesihteeri
+kokoaa joukkueet ilmoitettujen nimien mukaan, ja saman joukkueen koirat kannattaa ilmoittaa samalla
+nimellä; isot ja pienet kirjaimet ja välilyönnit eivät erota nimiä toisistaan. Nimessä voi olla
+enintään 60 merkkiä. Joukkue kerrotaan jokaiselle koiralle erikseen: kun ilmoitat seuraavan koiran,
+osio on tyhjä.
+
+!shot[TeamEntryInfo/team-entry-info] Joukkueen nimi
 
 **{t:registration.agreeToTerms}** on hyväksyttävä ennen kuin ilmoittautumisen voi vahvistaa.
 

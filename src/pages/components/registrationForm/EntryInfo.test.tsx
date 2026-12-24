@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import type { RegistrationClass } from '@/types'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { render, screen } from '@testing-library/react'
@@ -95,6 +94,42 @@ describe('EntryInfo', () => {
         class: 'AVO',
       })
     )
+  })
+
+  // KOE-674: the registrant picks an own class by its name; the registration stores the code.
+  it("offers an event's own classes by their names and stores the code", async () => {
+    const ownClassEvent = {
+      ...eventWithStaticDatesAnd3Classes,
+      classes: eventWithStaticDatesAnd3Classes.classes.map((eventClass) => ({
+        ...eventClass,
+        class: eventClass.class === 'ALO' ? 'DERBY' : 'VET10',
+      })),
+      eventType: 'WT-harjoitus',
+      ownClasses: [
+        { code: 'DERBY', name: { fi: 'Derby-luokka' } },
+        { code: 'VET10', name: { fi: 'Veteraanit' } },
+      ],
+    }
+    const reg = merge(registrationWithStaticDatesAndClass, { class: 'DERBY', eventType: 'WT-harjoitus' })
+    const changeHandler = vi.fn((props) => Object.assign(reg, props))
+
+    const { user } = renderWithUserEvents(
+      <EntryInfo reg={reg} event={ownClassEvent} errorStates={{}} helperTexts={{}} onChange={changeHandler} />,
+      { wrapper: Wrapper },
+      { advanceTimers: vi.advanceTimersByTime }
+    )
+
+    const classInput = screen.getByRole('combobox', { name: 'registration.class' })
+    expect(classInput).toHaveValue('Derby-luokka')
+    // The section's summary names it too.
+    expect(screen.getByText(/^Derby-luokka/)).toBeInTheDocument()
+
+    await user.click(classInput)
+    await flushPromises()
+    await user.click(screen.getByRole('option', { name: 'Veteraanit' }))
+    await flushPromises()
+
+    expect(changeHandler).toHaveBeenCalledWith(expect.objectContaining({ class: 'VET10' }))
   })
 
   it('should clear class when event does not have classes', async () => {
@@ -451,8 +486,8 @@ describe('EntryInfo', () => {
   })
 
   it('should pick first available class when current reg.class is not in event classes', async () => {
-    // Deliberately not a RegistrationClass: the event's classes must win over a bogus value
-    const reg = merge(registrationWithStaticDatesAndClass, { class: 'VAL' as unknown as RegistrationClass })
+    // A class key the event does not have: the event's classes must win over it
+    const reg = merge(registrationWithStaticDatesAndClass, { class: 'VAL' })
     const changeHandler = vi.fn((props) => Object.assign(reg, props))
 
     render(

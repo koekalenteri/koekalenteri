@@ -24,7 +24,7 @@ export interface StationTurnSpan {
 }
 
 /** The least a span's dog line says: what a run is told apart by across spans. */
-export interface StationTurnSpanDog {
+interface StationTurnSpanDog {
   name: string
   number?: number
 }
@@ -79,6 +79,9 @@ export const turnDurationMs = (turn: Pick<StationTurnSpan, 'startedAt' | 'endedA
 /** How long the open span has been running — the live clock, as opposed to a closed span's length. */
 export const turnElapsedMs = (turn: Pick<StationTurnSpan, 'startedAt'>, now: Date = new Date()): number =>
   now.valueOf() - new Date(turn.startedAt).valueOf()
+
+/** Milliseconds as whole minutes for display, never below zero. */
+export const wholeMinutes = (ms: number): number => Math.max(0, Math.round(ms / 60000))
 
 const median = (sorted: readonly number[]): number => {
   const mid = Math.floor(sorted.length / 2)

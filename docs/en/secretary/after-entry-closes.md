@@ -14,11 +14,13 @@ covers:
   - src/pages/admin/eventViewPage/MessageRecipientsDialog.tsx
   - src/pages/admin/EventStartNumbersPage.tsx
   - src/pages/admin/eventStartNumbersPage/**
+  - src/pages/admin/EventTeamsPage.tsx
+  - src/pages/admin/eventTeamsPage/**
   - src/pages/admin/StartListPage.tsx
   - src/pages/admin/StartListPreviewPage.tsx
   - src/pages/admin/startListPage/**
   - src/pages/ClassStartNumbersPage.tsx
-sourceHash: 3a3ff4
+sourceHash: 02ce95
 ---
 
 Once entry has closed, the secretary's work goes step by step: picking the participants, the
@@ -178,6 +180,178 @@ afternoon's draw is still to come. On the public start list the afternoon's dogs
 without a number. Once both halves are published, the day is published as a whole.
 
 !shot[StartNumbersPublishing/start-numbers-publishing-half-day] The morning's numbers go out before the afternoon's draw
+
+## Teams
+
+A trial can run a team competition, whatever its type. The teams are set up with the
+**{t:eventManagement.teams}** button in the panel's *{t:eventManagement.actions}* section. A team is
+made from a dog: choose the team's first dog in **{t:teams.newTeam}** below the teams, and a new team
+appears last. The teams are numbered in order: Team 1, Team 2 and so on. The remove button on a
+team's card removes the team, whichever it is: its dogs become free for the other teams, and the
+teams after it move up a number, so their dogs' codes change too. A removal is final only once
+saved, and **{t:cancel}** puts the teams back as they were. With no teams, the trial has no team
+competition. Above the teams is the panel *{t:teams.settings}*, which always shows, so the
+competition can be set up before there are any teams.
+
+A team can have a name besides its number, such as Team Finland 1, in **{t:teams.name}**. The
+choice **{t:teams.primary}** marks the team as the first team of its club or kennel. The system does
+not know which club or kennel a team belongs to, so it does not limit the first teams to one per
+club: the marks are the secretary's to keep right. Dogs are
+added to a team from **{t:teams.addDog}**, which offers the trial's entries that have not cancelled
+and are not in a team already. A dog can therefore be in one team only. Until the participants of a
+dog's class have been picked, a dog on the reserve list can be added too; once the class is picked,
+the list offers only its dogs picked as participants. A dog already in a team is not affected. A team
+can hold at most 26 dogs.
+
+In the list each dog's name is followed by its handler and, once the start numbers are published,
+preceded by its start number. To find a dog, type part of its name, registration number or handler's
+name, or its start number.
+
+!shot[EventTeamsPage/teams-candidates] In a picked class the list offers only the participants: the reserve dog and the cancelled one are missing
+
+The teams page works on a phone too, so the teams can be put together at the trial office during the
+day, even after the start list is published and some dogs have run. Points a dog already has count for
+its team like any others.
+
+!shot[EventTeamsPage/teams-phone-search] On a phone a dog is found by its handler's name
+
+A dog's identifier in its team follows the order the dogs were added: the dogs of team 1 are 1A, 1B,
+1C and so on. To change an identifier, move the dog up or down with the arrows on its row; the bin
+removes it from the team. When a dog is removed, the dogs after it move up, so removing 1B makes the
+old 1C into 1B. If a team's dog cancels, it stays where it is, marked *{t:teams.memberCancelled}*,
+and the others keep their identifiers until you remove it yourself. A dog on the reserve list is
+marked *{t:teams.memberReserve}*.
+
+!shot[EventTeamsPage/teams] The teams with their dogs and identifiers
+
+In a trial where dogs score points (NOWT), each team has a line *{t:teams.result}* once the first
+result is recorded: the team's place and points over the whole trial. The points are the team's
+dogs' points added up, whatever their class and day, and a dog with no result yet brings no points.
+Teams level on points share a place. When teams are level for first place, each of them has the
+choice **{t:teams.runOffWon}**. Mark the winner of the run-off task there and save: the winner moves
+to first place and the others share the next one. Marking one team clears the mark from the others.
+If a result is later corrected so that the teams are no longer level, the mark has no effect.
+
+!shot[EventTeamsPage/teams-standings] The team results: teams 1 and 2 are level on points, and team 2 is marked as the winner of the run-off
+
+### Team at entry
+
+To have the participants name their dog's team, tick **{t:teams.askAtEntry}** under *{t:teams.entry}*
+in the panel *{t:teams.settings}* and save before entry opens. The entry form then has a section
+where the participant types the team's name ([Entering](/docs/participant/entering)). Clearing the choice stops the form asking, and the names
+already given stay.
+
+From the names given, the page has a panel *{t:teams.suggestions}* with one suggestion for each
+name. Names that differ only in capital letters or spacing are the same team, and a suggestion is
+named as the first participant to enter wrote it. A suggestion holds the dogs that could be added to
+a team from **{t:teams.addDog}** and are in no team yet, in the order they entered. The button
+**{t:teams.takeSuggestionShort}** makes the suggestion a new team, last. The participant does not
+say whether a team is a first team, so mark it with **{t:teams.primary}** on the team's card. If more dogs gave the name than a team holds, the
+suggestion says so, and once made a team it says how many dogs a team can hold: it can be saved only
+once the extra dogs have moved to other teams. The team's name, dogs and first-team mark can
+then be changed like any other team's, and **{t:save}** stores the changes.
+
+!shot[EventTeamsPage/teams-suggestions] The question at entry is on, and Kultaiset Noutajat, given in two spellings, is one suggestion
+
+### Moving a whole team
+
+Each team shows whether its dogs are participants, on the reserve list or some of each.
+**{t:teams.toParticipants}** moves the team's dogs on the reserve list to the participants, each to
+the day and group it entered, and **{t:teams.toReserve}** moves the team's participants to the
+reserve list. A dog that cancelled is not moved.
+
+If the move sends the dogs a confirmation of their place, that is, once the class's participants are
+picked, Koekalenteri asks first and names the dogs the message goes to. The dogs are moved one class
+at a time. If a class fails to move, the dogs of the other classes still move, and Koekalenteri
+names the dogs that were not moved.
+
+The moves follow the same rules as the class's participant view. Once the class's participants are
+picked, its participants cannot be moved to the reserve list, and once the class's entries are closed
+(the trial is over or the class judged), its dogs cannot be moved at all; the reason shows under the
+button. A dog with no class, or whose class has no group to move it to, stays where it is, and
+Koekalenteri names it after the move.
+
+A team is moved as it is saved: while the page has changes not saved, the move buttons wait for
+the save. While a move runs, the buttons wait for it to finish.
+
+!shot[EventTeamsPage/teams-move] One of the team's dogs is a participant and one on the reserve list, so the team can be moved either way
+
+### The draw
+
+When more teams enter than the trial holds, **{t:teams.draw}** draws the places left among the teams.
+The teams in the draw are those with dogs still on the reserve list. First teams are drawn before the
+others, and each group in a random order. A team is drawn only if all its dogs on the reserve list fit
+the places left in their class and in the whole trial; otherwise the draw goes on to the next team. A
+class without places of its own is held only to the trial's places.
+
+A dog drawn moves to the participants of the group for the day and time it entered. Where the trial has
+places per day, the dog goes to the first day it entered that still has room. A team with a dog that
+fits none of its days, or whose class takes no move, is passed, and its places are left for the next
+team drawn.
+
+Before any dog moves, Koekalenteri shows the result of the draw: the teams drawn with their dogs, the
+dogs mailed their place, and the teams passed. **{t:teams.drawConfirm}** moves the dogs one class at a
+time by the same rules as moving a whole team, and **{t:cancel}** leaves everything as it was. The draw
+is not available while the page has changes not saved. The server does not check the number of places
+on a move, neither for the draw nor for a move by hand.
+
+!shot[EventTeamsPage/teams-draw] The first team was drawn for the two places left, and its dogs are mailed their place
+
+### Litter teams
+
+If the teams are made of dogs of one litter, as in a derby, tick **{t:teams.litters}** under
+*{t:teams.litterTeams}* in the panel *{t:teams.settings}*. The panel *{t:teams.suggestions}* then also
+suggests a team for each litter with at least two dogs in the trial: the dogs with the same sire, dam
+and birth day that are in no team yet and gave no team name. A suggestion is named after the breeder
+of the first dog entered, or after the parents (Sire x Dam) where no breeder was given. A team name given
+at entry comes before the litter: the dog that gave it is in the name's suggestion.
+
+A dog of a litter team is marked *{t:teams.otherLitter}* when it is of another litter than most of the
+team's dogs (on a tie the team's first dog whose litter is known decides), and
+*{t:teams.unknownLitter}* when its sire, dam or birth day is not known. The mark is a reminder only: the team can be saved all the same.
+
+!shot[EventTeamsPage/teams-litters] A litter team with one dog of another litter and one whose litter is not known
+
+### Series
+
+A team competition may have several series, for example an open series and a breed series. Series
+are added above the teams, in the panel *{t:teams.settings}* under *{t:teams.series}*, with **{t:teams.addSeries}**. Each series is
+given a name in Finnish and, if wanted, in English; the English name shows on the start list in
+English. When there are series, each team has the choice **{t:teams.teamSeries}**, which puts the
+team in a series. A team can also be in no series (*{t:teams.noSeries}*).
+
+Each team is placed within its own series: every series has its own first place and, for a tie, its
+own run-off task, and the teams in no series are placed among themselves. Removing a series with the
+bin leaves its teams in no series. A series' name can be changed at any time; the start list always
+shows its current name.
+
+!shot[EventTeamsPage/teams-series] Two series: teams 1 and 3 are in the open series and team 2 in the breed series, so teams 1 and 2 are each first in their series
+
+### Days counted
+
+In a trial of several days you can choose which days' results count for the teams' points, for
+example a derby's qualifying day but not its final. The choice is in the same panel as the series,
+*{t:teams.settings}*, under *{t:teams.countedDays}*. By default every day counts. Clearing a day leaves its results out of the teams'
+points. At least one day must be chosen, so the last day counted cannot be cleared: to switch the
+day, choose the new day first and then clear the old one. Once every day is chosen again, every day counts, also a day added to the trial
+later. When the trial's days are moved, the choice moves with them, as in a copy: a day counted as
+the trial's second day is still its second day. A day the trial no longer has drops out of the
+choice.
+
+When only some days count, a team's result ends with the days its points come from, on the teams
+page and on the public start list alike.
+
+!shot[EventTeamsPage/teams-counted-days] A two-day trial counting only its first day: the second day's dog adds nothing to team 2, and every team's result reads *from the results of Wed 10.2.*
+
+**{t:save}** stores the changes. **{t:cancel}** goes back to the event without saving.
+
+The saved teams show on the public start list, which opens by team
+([Start list and results](/docs/participant/start-list)). The list shows only published dogs: a dog
+on the reserve list or not yet published is not shown, and a team none of whose dogs is published
+is not shown at all. A series' places and points show on the list once the results of every dog of
+its teams are published and they are all on the list: a dog whose start number has not been entered
+keeps the result of every team in its series hidden. A change to the teams, to the series, to the
+run-off winner or to the results reaches open start lists by itself.
 
 ## Cancellations and refunds
 

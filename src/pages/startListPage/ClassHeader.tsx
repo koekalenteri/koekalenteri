@@ -1,8 +1,12 @@
 import type { DayKey } from '../../types/Day'
 import type { PublicConfirmedEvent } from '../../types/Event'
 import TableCell from '@mui/material/TableCell'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { classLabel } from '../../lib/event'
 import { judgeName } from '../../lib/judge'
+import { publicationNote } from '../../lib/startListView'
+import { languageAtom } from '../state/user/atoms'
 import { StyledTableRow } from './StyledTableRow'
 
 interface ClassHeaderProps {
@@ -22,20 +26,19 @@ export const ClassHeader = ({
   numbersPublished = true,
 }: ClassHeaderProps) => {
   const { t } = useTranslation()
-  const note = published ? '' : ` (${t('startListNotPublished')})`
-  const numbersNote = published && !numbersPublished ? ` (${t('startNumbersNotPublished')})` : ''
+  const language = useAtomValue(languageAtom)
+  const note = publicationNote(published, numbersPublished)
 
   return (
     <StyledTableRow key={classValue}>
       <TableCell colSpan={6} sx={{ fontWeight: 'bold' }}>
-        {classValue}{' '}
+        {classValue && classLabel(event, classValue, language)}{' '}
         {event.classes
           .filter((c) => c.class === classValue && !!c.date && c.date === lastDate)
           .map((c) => (Array.isArray(c.judge) ? c.judge.map((j) => judgeName(j, t)).join(', ') : judgeName(c.judge, t)))
           .filter(Boolean)
           .join(', ')}
-        {note}
-        {numbersNote}
+        {note && ` (${t(note)})`}
       </TableCell>
     </StyledTableRow>
   )

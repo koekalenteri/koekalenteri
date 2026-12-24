@@ -55,6 +55,7 @@ vi.doMock('./audit', () => ({
 
 const {
   applyOwnerOverrides,
+  assertEntryClass,
   authorizeRegistrationEdit,
   authorizeRegistrationRead,
   createRegistrationPatch,
@@ -77,6 +78,7 @@ const {
   participantRegistrationResponse,
   publicRegistrationPatch,
   removeRegistrationCreationMetadata,
+  withParticipantFlagsKept,
 } = await import('./registration')
 
 /**
@@ -411,7 +413,7 @@ describe('registration', () => {
         { class: 'ALO', id: '3' },
       ])
 
-      const result = groupRegistrationsByClass(registrations)
+      const result = groupRegistrationsByClass(registrations, { eventType: 'NOME-B' })
 
       expect(Object.keys(result)).toEqual(['ALO', 'AVO'])
       expect(result.ALO).toHaveLength(2)
@@ -421,22 +423,23 @@ describe('registration', () => {
       expect(result.AVO).toContainEqual(expect.objectContaining({ id: '2' }))
     })
 
-    it('should use eventType when class is not available', () => {
+    it("should use the event's format when class is not available", () => {
       const registrations = asJsonRegistrations([
-        { eventType: 'NOME', id: '1' },
+        { eventType: 'NOU-harjoitus', id: '1' },
         { class: 'AVO', id: '2' },
-        { eventType: 'NOME', id: '3' },
+        { eventType: 'NOU-harjoitus', id: '3' },
       ])
 
-      const result = groupRegistrationsByClass(registrations)
+      // KOE-1718: a classless trial is keyed by the official type it follows.
+      const result = groupRegistrationsByClass(registrations, { eventType: 'NOU-harjoitus', officialFormat: 'NOU' })
 
-      expect(Object.keys(result)).toEqual(['NOME', 'AVO'])
-      expect(result.NOME).toHaveLength(2)
+      expect(Object.keys(result)).toEqual(['NOU', 'AVO'])
+      expect(result.NOU).toHaveLength(2)
       expect(result.AVO).toHaveLength(1)
     })
 
     it('should handle empty array', () => {
-      const result = groupRegistrationsByClass([])
+      const result = groupRegistrationsByClass([], { eventType: 'NOME-B' })
       expect(result).toEqual({})
     })
   })
@@ -1152,6 +1155,33 @@ describe('registration access', () => {
     ).toEqual({ cancelled: true, cancelReason: 'reason', confirmed: true, invitationRead: true })
   })
 
+  describe('withParticipantFlagsKept (KOE-1721)', () => {
+    const stored = jsonRegistrationsToEventWithALOInvited[0]
+    const { teamEntry: _team, ...withoutTeam } = { ...stored, teamEntry: { name: 'Kultaiset' } }
+
+    it('keeps what the operations removed removed', () => {
+      expect(withParticipantFlagsKept(withoutTeam, { ...stored, teamEntry: { name: 'Kultaiset' } })).toEqual(
+        withoutTeam
+      )
+    })
+
+    it('keeps the stored flags the operations cleared', () => {
+      const flagged = { ...stored, cancelled: true, cancelReason: 'sick', confirmed: true, invitationRead: true }
+      const { cancelled: _c, cancelReason: _r, confirmed: _f, invitationRead: _i, ...cleared } = flagged
+
+      expect(withParticipantFlagsKept({ ...cleared, cancelled: false }, flagged)).toEqual(flagged)
+    })
+
+    it('takes a flag the operations set, and leaves out one never stored', () => {
+      const { cancelled: _c, cancelReason: _r, confirmed: _f, invitationRead: _i, ...plain } = stored
+
+      expect(withParticipantFlagsKept({ ...plain, confirmed: true, invitationRead: false }, plain)).toEqual({
+        ...plain,
+        confirmed: true,
+      })
+    })
+  })
+
   // A stored row and its trial, as the handlers have them (paid at entry, the fee unpaid).
   const participantEvent: JsonConfirmedEvent = JSON.parse(JSON.stringify(eventWithALOClassInvited))
   const storedRow = { ...jsonRegistrationsToEventWithALOInvited[0], paidAmount: undefined, paymentStatus: undefined }
@@ -1276,5 +1306,34 @@ describe('registration access', () => {
         id: 'registration',
       })
     })
+  })
+})
+
+// KOE-674: an entry's class is a class the event runs; a class the save leaves as it was is not read.
+describe('assertEntryClass', () => {
+  const classless = { classes: [], eventType: 'NOU' }
+  const derby = {
+    classes: [{ class: 'DERBY', date: '2026-08-01' as const }],
+    eventType: 'Labradorien derby',
+    ownClasses: [{ code: 'DERBY', name: { fi: 'Derby' } }],
+  }
+
+  it('takes an official class on a trial without classes, and refuses any other', () => {
+    expect(() => assertEntryClass({ class: 'ALO' }, undefined, classless)).not.toThrow()
+    expect(() => assertEntryClass({ class: 'DERBY' }, undefined, classless)).toThrow(
+      expect.objectContaining({ body: expect.objectContaining({ error: 'invalidClass' }), status: 400 })
+    )
+  })
+
+  it('takes a class the event runs, and refuses one it does not', () => {
+    expect(() => assertEntryClass({ class: 'DERBY' }, undefined, derby)).not.toThrow()
+    expect(() => assertEntryClass({ class: 'ALO' }, undefined, derby)).toThrow(
+      expect.objectContaining({ body: expect.objectContaining({ error: 'invalidClass' }), status: 400 })
+    )
+  })
+
+  it('reads no class the save leaves as it was, nor an entry without one', () => {
+    expect(() => assertEntryClass({ class: 'ALO' }, { class: 'ALO' }, derby)).not.toThrow()
+    expect(() => assertEntryClass({ class: null }, { class: 'ALO' }, derby)).not.toThrow()
   })
 })

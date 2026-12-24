@@ -1,6 +1,8 @@
 # Agent Notes
 
 Read `LLM_CONTEXT.md` for the project overview and architecture notes.
+Read `TARGET.md` for where the application is headed before designing, planning or reviewing a change,
+and say which part of the aim the change serves when it adds something new.
 
 ## Test Gotchas
 
@@ -39,6 +41,20 @@ Read `LLM_CONTEXT.md` for the project overview and architecture notes.
   render but did not call use() when it finished" — a React 19 note that `adminEventAtom` flips
   from a promise to a plain value once the list has loaded, which it does by design.
 
+### A removal is tested through the save
+
+- A change that adds a stored field, or lets a user edit, clear or untick one (a form field, a
+  checkbox, a list item, or something derived from it, such as a class's groups), has a test that
+  removes the value through the whole save: the patch the client builds, applied by the handler to
+  a stored row that still holds the old value, leaves the row without it. One test per half counts
+  only when both are there; a test of the client's patch alone does not reach the handler's merge.
+- The same holds for a stored value that a change of another field makes invalid (the scoring of a
+  followed format the event no longer follows): the test changes that other field and shows the
+  stale value is gone from the stored row.
+- In a partial patch merged over the stored object (`merge`, `patchMerge`) only `null` removes a
+  key; a missing key, or an `undefined` that JSON drops on the wire, is no change. A whole-object
+  diff (`patchTo`, `createPatch`) turns what the new object lacks into a removal.
+
 ## Mocking Gotchas
 
 - Mock only boundaries whose behavior the test must control or observe, such as network calls, AWS services, persistence, authorization, secrets, clocks, randomness, or side-effect publishers.
@@ -67,6 +83,68 @@ Read `LLM_CONTEXT.md` for the project overview and architecture notes.
 - The state modules that bundle a domain's action hooks (`src/pages/**/state/**/actions.ts`,
   `src/pages/state/events/hooks.ts` and the like) export several `use*` hooks by design and stay as
   they are.
+
+## Event Formats
+
+- An unofficial trial may follow an official type (`officialFormat`: NOU, NOME-B, NOME-A or NOWT,
+  KOE-1718), and then runs by that type's format. `formatTypeOf(event)` in `src/lib/event.ts` is the
+  type a reader of the format takes: the classes and the judges per class, the entry times and the
+  class places, the reserve list, the NOU group checks, the posts and the live view, what a result may
+  be, how it is derived, and how it is spelled (`NOU1`). A format reader takes `formatTypeOf(event)`,
+  never `event.eventType`; an official type is always its own format, whatever the field says.
+- A classless trial's class key is its format: `getRegistrationClass(registration, event)` takes the
+  event for that reason, and so do the helpers that key registrations (`groupParticipantsByClass`,
+  `getRegistrationNumberingGroupKey`, `normalizeRegistrationGroups`, `applyRegistrationGroupMoves`).
+  An entry carries its own `eventType`, not the type its trial follows.
+- A class is typed `ClassKey` (`src/types/Registration.ts`, KOE-674): an event's classes, everything
+  kept per class and an entry's class. `RegistrationClass` ('ALO' | 'AVO' | 'VOI') is for the official
+  paths alone, eligibility (`rules.ts`, `qualification.ts`), Kennelliitto, the Mock trial and a type's
+  own class list (`EVENT_TYPE_CLASSES`), and a key reaches them through `isRegistrationClass`.
+- An unofficial event may run classes of its own (`ownClasses`, KOE-674): the list names them and
+  orders them, and `classes` holds their days. `src/lib/eventClass.ts` holds the rules:
+  `ownClassErrors` (PutEvent refuses with `invalidOwnClasses`), `isEventClass` for whether a key is
+  one of the event's classes (never a classless trial's format), and `registrationOrder` (a day's
+  entries class by class, then time and number). A check that a key is
+  a class of the event takes `isEventClass`, not `isRegistrationClass`. An own class may be coded
+  ALO, AVO or VOI, so a reader that filters or counts classes across events (the calendar's class
+  filter, the capacity statistics) takes `isOfficialClass` from the same module, which never reads an
+  own class as the official one (KOE-1743). A writer holds a class to the
+  classes the event runs (`isRunClass`): an entry's class (`assertEntryClass` in PutRegistration and
+  PutAdminRegistration) and a running order's group (`unknownClass`). A per-class write refuses a key
+  the event does not run, never reading it as the whole event. A save that changes the classes drops
+  the running order groups of a class the event no longer runs (`pruneRotationClasses` in
+  `src/lib/rotation.ts`), so taking a class away is saved, not refused. Likewise the posts and their
+  groups follow the trial's days (`postsFollowingDays`, KOE-1741): a save of the days or the posts
+  moves a post still on its stored day as many days as the start moved, as the event form moves the
+  classes, and takes away the posts of a day the trial does not have with their exercises in the
+  groups; a post already off the stored days is taken away, never moved into view. A post that has
+  run a turn keeps its day (`stationDaysLocked`). Both copies move the posts with `shiftStations`
+  (`src/lib/event.ts`), and so does the event form for an event not yet saved, a copy, since a create
+  has no stored posts for the save to move. Everything else an event keeps by day follows the same
+  rule, `followTrialDays` in `src/lib/event.ts`, which `postsFollowingDays` is built on (KOE-1752):
+  the team competition's counted days (`teamDaysFollowingDays` in `src/lib/team.ts`) are moved by the
+  save as the posts are, and by the form for a copy. A classless trial's day groups (`dates`) and the
+  places per day are the form's own, so the event form moves them for every event; PutEvent
+  (`settleDayData`) takes what a save carries as given and only leaves out a day the trial does not
+  have, and moves a field the save leaves out.
+- `classOrder(event)` (`src/lib/event.ts`) is the one class order of every list and view: the own
+  classes as listed, then ALO, AVO, VOI. `uniqueClasses` and `registrationOrder` sort by it; a sort
+  of classes or entries takes the event, never a fixed order. The reserve numbering
+  (`normalizeRegistrationGroups`) keeps its alphabetical order, so reordering the own classes never
+  renumbers the reserves.
+- `classLabel(event, key, language)` (`src/lib/event.ts`) is a class as a participant reads it: an own
+  class by its name in their language, an official class by its code. The participant's views (the
+  calendar card, the entry form, the public start list with its copied text and spreadsheet) and the
+  emails show it; the admin pages and the link views show the code. In the email template data
+  `reg.class` holds the label, since the stored templates print `{{reg.class}}`.
+- These stay on the trial's own `eventType`: who may enter (`qualification.ts`, `rules.ts`), everything
+  official (`isOfficialEventType`, Kennelliitto, Omakoira, the kcId), the statistics, the event's
+  name and labels, and the B-trial's game-or-dummies and the NOWT's Mock trial choices.
+- The field is locked once a post has run a turn or a dog has a result (`isOfficialFormatLocked` in
+  `src/lib/results.ts`, read by the event form and PutEvent alike). Before that PutEvent refuses a
+  change that gives a trial with entries classes or takes them away (`isClassShapeChange`), moves what
+  a classless trial keeps under its key (`moveClasslessKey`) and numbers the reserves anew when the
+  shared reserve list comes or goes.
 
 ## Calendar Days
 
@@ -183,9 +261,11 @@ Read `LLM_CONTEXT.md` for the project overview and architecture notes.
   they no longer name (`src/lambda/lib/stats/README.md`).
 - The deploy runs it, nobody runs it by hand: after `sam deploy`, the `Run data migrations` step of
   `deploy-backend` in `release.yml` invokes the function directly (`aws lambda invoke`, no
-  `requestContext`, so no Cognito check) and prints the counters. A failed run fails the job before
-  the frontend is published. The step makes one attempt (`AWS_MAX_ATTEMPTS=1`): the CLI retries a
-  read that timed out, which would start a second run beside the first.
+  `requestContext`, so no Cognito check) and prints the counters. A failed run fails the job and
+  the deploy. The frontend build waits for the job on prod and test, and on dev when the stack's
+  Amplify values can change; otherwise dev builds it beside the job, and a failed migration does not
+  stop its publishing. The step makes one attempt (`AWS_MAX_ATTEMPTS=1`): the CLI retries a read
+  that timed out, which would start a second run beside the first.
 - Applied migrations are recorded in the data version table (collection `migrations`, scope = the
   migration's name, fields `appliedAt`, `count` and `hash`; every environment has its own table). A
   deploy runs only the migrations whose row is missing or whose stored `hash` differs from the hash of
@@ -585,5 +665,6 @@ compared with `scripts/ratchet-baseline.json`.
 
 ## Sandbox Notes
 
-- `git commit` requires escalated permissions and does not work in the sandbox.
+- An agent in a worktree of its own runs behind a sandbox that refuses some git commands; how to
+  shape them is in `.claude/agents/implementer.md` ("Commands in the worktree").
 - Network access is restricted. Dependency installs and commands that fetch remote resources require approval when no matching approval is already active.

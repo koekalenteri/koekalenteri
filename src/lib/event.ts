@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import type {
+  ClassKey,
   ClassOrNone,
   ConfirmedEvent,
   ConfirmedEventStates,
@@ -12,6 +13,7 @@ import type {
   JsonDogEvent,
   JsonPublicDogEvent,
   Language,
+  OwnClass,
   Patch,
   PublicDogEvent,
   RegistrationClass,
@@ -23,6 +25,7 @@ import type {
   SanitizedPublicConfirmedDogEvent,
   SanitizedPublicDogEvent,
   StartNumbersDayScope,
+  TeamCompetition,
 } from '../types'
 import { LANGUAGES } from '../types'
 import {
@@ -288,15 +291,20 @@ export const eventDates = (event?: Pick<PublicDogEvent, 'classes' | 'startDate' 
   return classes.length ? unique(classes.map((eventClass) => eventClass.date ?? event.startDate)) : getEventDays(event)
 }
 
-const REG_CLASS_ORDER: readonly string[] = ['ALO', 'AVO', 'VOI']
+/** The official classes in their order, lowest first: the one copy of it (KOE-674). */
+const OFFICIAL_CLASS_ORDER: readonly string[] = ['ALO', 'AVO', 'VOI'] satisfies readonly RegistrationClass[]
+
+/** An official class's place in the official order, lowest first; -1 for any other key. */
+export const officialClassPlace = (key: string | null | undefined): number =>
+  key ? OFFICIAL_CLASS_ORDER.indexOf(key) : -1
 
 /** Standard class order: ALO, AVO, VOI first, anything else (e.g. a classless event type) after them. */
 export const compareRegistrationClasses = (a: string | undefined, b: string | undefined): number => {
   if (a === b) return 0
   if (a === undefined) return 1
   if (b === undefined) return -1
-  const aIndex = REG_CLASS_ORDER.indexOf(a)
-  const bIndex = REG_CLASS_ORDER.indexOf(b)
+  const aIndex = officialClassPlace(a)
+  const bIndex = officialClassPlace(b)
   if (aIndex !== bIndex) {
     if (aIndex === -1) return 1
     if (bIndex === -1) return -1
@@ -305,16 +313,54 @@ export const compareRegistrationClasses = (a: string | undefined, b: string | un
   return a.localeCompare(b, 'fi')
 }
 
+/** What the class order reads of an event: the own classes an unofficial event lists, in their order. */
+export type ClassOrderOwner = { ownClasses?: readonly Partial<Pick<OwnClass, 'code'>>[] | null }
+
+/** The codes of the own classes an event lists, in their order; none for an event without them. */
+export const ownClassCodes = (event: ClassOrderOwner | null | undefined) =>
+  (event?.ownClasses ?? []).map(({ code }) => code)
+
+/** What the class names read of an event: the own classes it lists, with their names. */
+export type ClassLabelOwner = { ownClasses?: readonly Pick<OwnClass, 'code' | 'name'>[] | null }
+
 /**
- * The event's classes, each once, as ALO, AVO, VOI: `event.classes` keeps the order they were picked
- * in, and a trial of several days the form's date-first order (KOE-1596). Only `class` is read, so this
- * accepts both the `Date`- and `string`-dated event shapes.
+ * A class as a participant reads it (KOE-674): an own class by its name in the reader's language, in
+ * Finnish when it has none there, and by its code without either. An official class is its code.
  */
-export const uniqueClasses = (event?: { classes?: Array<Pick<EventClass, 'class'>> | null } | null) => {
+export const classLabel = (event: ClassLabelOwner | null | undefined, key: string, language: Language): string => {
+  const ownClass = event?.ownClasses?.find(({ code }) => code === key)
+  return written(ownClass?.name[language]) ?? written(ownClass?.name.fi) ?? key
+}
+
+/** A name that says something: not missing, and not blank. */
+const written = (name: string | undefined) => (name?.trim() ? name : undefined)
+
+/**
+ * The order of an event's classes (KOE-674): its own classes as the secretary listed them, then the
+ * rest in the official order, ALO, AVO, VOI, and anything else after them. The one class order of
+ * every view (`uniqueClasses`, `registrationOrder`); the reserve numbering keeps its own, so a reorder
+ * never renumbers (`normalizeRegistrationGroups`).
+ */
+export const classOrder = (event: ClassOrderOwner | null | undefined) => {
+  const codes = ownClassCodes(event)
+  const place = (key: string | undefined) => {
+    const index = key === undefined ? -1 : codes.indexOf(key)
+    return index === -1 ? codes.length : index
+  }
+  return (a: string | undefined, b: string | undefined): number =>
+    place(a) - place(b) || compareRegistrationClasses(a, b)
+}
+
+/**
+ * The event's classes, each once, in the event's order (`classOrder`): `event.classes` keeps the order
+ * they were picked in, and a trial of several days the form's date-first order (KOE-1596). Only `class`
+ * is read, so this accepts both the `Date`- and `string`-dated event shapes.
+ */
+export const uniqueClasses = (
+  event?: ({ classes?: Array<Pick<EventClass, 'class'>> | null } & ClassOrderOwner) | null
+) => {
   const classes = event?.classes
-  return Array.isArray(classes)
-    ? unique(classes.map((eventClass) => eventClass.class)).sort(compareRegistrationClasses)
-    : []
+  return Array.isArray(classes) ? unique(classes.map((eventClass) => eventClass.class)).sort(classOrder(event)) : []
 }
 
 const classAndDayTotals = (
@@ -364,7 +410,7 @@ export const placesForClass = (
 }
 
 export const uniqueClassDates = (event: PublicDogEvent, eventClass: string) => {
-  if (eventClass === event.eventType) return eventDates(event)
+  if (eventClass === formatTypeOf(event)) return eventDates(event)
   const classes = Array.isArray(event.classes) ? event.classes : []
   return unique(classes.filter((item) => item.class === eventClass).map((item) => item.date ?? event.startDate))
 }
@@ -449,6 +495,116 @@ export const awardsCertificates = (eventType?: string | null) => !!eventType && 
  */
 export const isOfficialEventType = (eventType?: string | null, official?: boolean) =>
   !!eventType && (official === true || OFFICIAL_EVENT_TYPES.includes(eventType))
+
+/** What `formatTypeOf` reads of an event: its own type and the official type it may follow. */
+export type FormatOwner = Pick<JsonDogEvent, 'eventType' | 'officialFormat'>
+
+/**
+ * The event type whose format the trial runs by (KOE-1718): the official type an unofficial trial
+ * follows, otherwise its own. An official type is always its own format, whatever a stored field says.
+ *
+ * Every reader of the format reads this: the classes and their judges, the entry times and places, the
+ * reserve list, the posts and the live view, the results and how they are spelled, and the classless
+ * trial's class key (`getRegistrationClass`). Eligibility, Kennelliitto and the statistics read the
+ * trial's own `eventType`.
+ */
+export function formatTypeOf(event: FormatOwner): string
+/** An event form still being filled in may have no type yet, and so no format. */
+export function formatTypeOf(event: Partial<FormatOwner>): string | undefined
+export function formatTypeOf({ eventType, officialFormat }: Partial<FormatOwner>): string | undefined {
+  if (!eventType || OFFICIAL_EVENT_TYPES.includes(eventType)) return eventType
+  return officialFormat ?? eventType
+}
+
+/** What a page reads before its event has loaded: no type, and so no format and no registrations to key. */
+export const UNLOADED_EVENT: FormatOwner = { eventType: '' }
+
+/** The classes each official type runs; an unofficial type is offered the `unofficialEvents` list. */
+export const EVENT_TYPE_CLASSES: Readonly<Record<string, readonly RegistrationClass[]>> = {
+  'NOME-A': [],
+  'NOME-A SM': [],
+  'NOME-B': ['ALO', 'AVO', 'VOI'],
+  'NOME-B SM': ['VOI'],
+  NOU: [],
+  NOWT: ['ALO', 'AVO', 'VOI'],
+  'NOWT SM': ['VOI'],
+  unofficialEvents: ['ALO', 'AVO', 'VOI'],
+}
+
+/** The classes the trial may run, by its format (`formatTypeOf`). */
+export const formatClasses = (event: Partial<FormatOwner>): readonly RegistrationClass[] => {
+  const formatType = formatTypeOf(event) ?? ''
+  return OFFICIAL_EVENT_TYPES.includes(formatType)
+    ? (EVENT_TYPE_CLASSES[formatType] ?? [])
+    : EVENT_TYPE_CLASSES.unofficialEvents
+}
+
+type ClassShapeEvent = Partial<FormatOwner> & {
+  classes?: ReadonlyArray<unknown> | null
+  ownClasses?: ReadonlyArray<unknown> | null
+}
+
+/**
+ * Whether the trial runs classes: one with classes of its own runs them, whatever format it follows
+ * (KOE-1723); otherwise by its official format where it follows one (NOME-B and NOWT do, NOU and
+ * NOME-A do not), and by the classes it has where its own type leaves that open.
+ */
+const runsClasses = (event: ClassShapeEvent): boolean => {
+  if (event.ownClasses?.length) return true
+  return formatTypeOf(event) === event.eventType ? !!event.classes?.length : formatClasses(event).length > 0
+}
+
+/**
+ * Whether a change of the followed type turns a trial with classes into one without, or the other way
+ * (KOE-1718). The entries keep the class they were made in, so such a change is refused once the
+ * event has entries, by the form and by PutEvent alike.
+ */
+export const isClassShapeChange = (before: ClassShapeEvent, after: ClassShapeEvent): boolean =>
+  runsClasses(before) !== runsClasses(after)
+
+/** Whether the event has entries, which keep the class shape it has (`isClassShapeChange`). */
+export const hasEntries = (event: Pick<JsonDogEvent, 'entries'>): boolean => (event.entries ?? 0) > 0
+
+type ClassKeyedFields = Pick<
+  JsonDogEvent,
+  'classes' | 'invitationAttachmentHistory' | 'invitationAttachments' | 'startNumberLinkVersions'
+>
+
+const withMovedKey = <V>(record: Record<string, V> | undefined, from: string, to: string) => {
+  if (!record || !(from in record)) return record
+  const { [from]: value, ...rest } = record
+  return { ...rest, [to]: value }
+}
+
+/**
+ * Moves what a classless trial keeps under its class key (`getRegistrationClass`) to the key a change
+ * of the followed type gives it (KOE-1718): the start number links' version, a class attachment and
+ * the attachment history's class. A trial with classes keys by its classes, which do not move. The
+ * links already sent carry the old key in their token and must be sent again.
+ */
+export const moveClasslessKey = <E extends ClassKeyedFields>(event: E, from: string, to: string): E => {
+  if (from === to || event.classes?.length) return event
+  const history = event.invitationAttachmentHistory
+  return {
+    ...event,
+    ...(event.invitationAttachments
+      ? { invitationAttachments: withMovedKey(event.invitationAttachments, from, to) }
+      : {}),
+    ...(event.startNumberLinkVersions
+      ? { startNumberLinkVersions: withMovedKey(event.startNumberLinkVersions, from, to) }
+      : {}),
+    ...(history
+      ? {
+          invitationAttachmentHistory: Object.fromEntries(
+            Object.entries(history).map(([key, version]) => [
+              key,
+              version.className === from ? { ...version, className: to } : version,
+            ])
+          ),
+        }
+      : {}),
+  }
+}
 
 const EntryStartWeeks = 6
 const EntryEndWeeks = 3
@@ -563,7 +719,7 @@ export const hasDayStarted = (day: DayInput, now = new Date()) =>
 
 export const isResultsPublishedClassMap = (
   resultsPublished: JsonDogEvent['resultsPublished']
-): resultsPublished is Partial<Record<RegistrationClass, ResultsDayScope>> =>
+): resultsPublished is Partial<Record<ClassKey, ResultsDayScope>> =>
   typeof resultsPublished === 'object' && resultsPublished !== null && !Array.isArray(resultsPublished)
 
 /**
@@ -577,7 +733,7 @@ export const isResultsPublishedClassMap = (
  */
 const getResultsDayScope = (
   { resultsPublished }: Pick<JsonDogEvent, 'resultsPublished'>,
-  eventClass?: RegistrationClass
+  eventClass?: ClassKey
 ): ResultsDayScope => {
   if (!isResultsPublishedClassMap(resultsPublished)) return resultsPublished ?? false
   return eventClass ? (resultsPublished[eventClass] ?? false) : false
@@ -593,7 +749,7 @@ export const isResultsPublishedForDay = (
 type ResultsDaysEvent = Pick<JsonDogEvent, 'resultsPublished'> & ClassDaysEvent
 
 /** Whether the results of every day the class runs, or the classless event does, are out. */
-export const isResultsPublished = (event: ResultsDaysEvent, eventClass?: RegistrationClass) =>
+export const isResultsPublished = (event: ResultsDaysEvent, eventClass?: ClassKey) =>
   scopeHasEveryDay(getResultsDayScope(event, eventClass), getClassDays(event, eventClass))
 
 /** Every day of every class has its results out: the public list is no longer just participants (KOE-1285). */
@@ -685,7 +841,7 @@ export const withResultsDay = (
   const change = { day, published }
   if (!eventClass) return foldResultsScope(event, undefined, change)
 
-  const result: Partial<Record<RegistrationClass, ResultsDayScope>> = {}
+  const result: Partial<Record<ClassKey, ResultsDayScope>> = {}
   for (const item of uniqueClasses(event)) {
     result[item] = foldResultsScope(event, item, item === eventClass ? change : undefined)
   }
@@ -826,7 +982,7 @@ export const getEventProgress = (event: ConfirmedEvent, now = new Date(), kennel
   const statePhaseIndex = classPhases.length
     ? Math.min(...classPhases.map(({ phaseIndex }) => phaseIndex))
     : getStateProgressPhaseIndex(event.state, entryStarted)
-  const startListClasses = eventClasses.length ? eventClasses : [event.eventType]
+  const startListClasses = eventClasses.length ? eventClasses : [formatTypeOf(event)]
   const temporalPhaseIndex = getTemporalPhaseIndex(event, now)
   const publishableStartListClasses = startListClasses.filter((eventClass) => {
     const state = event.classes.find((item) => item.class === eventClass)?.state ?? event.state
@@ -989,7 +1145,7 @@ export const isStartListAvailableForClass = (
   if (!canPublishStartList(event.state, event)) return false
 
   return isStartListPublishedClassMap(event.startListPublished)
-    ? event.startListPublished[eventClass.class as RegistrationClass] === true
+    ? event.startListPublished[eventClass.class] === true
     : event.startListPublished === true
 }
 
@@ -1066,7 +1222,7 @@ export const getClassDays = (event: ClassDaysEvent, eventClass?: string): DayKey
 
 const isStartNumbersPublishedClassMap = (
   startNumbersPublished: JsonDogEvent['startNumbersPublished']
-): startNumbersPublished is Partial<Record<RegistrationClass, StartNumbersDayScope>> =>
+): startNumbersPublished is Partial<Record<ClassKey, StartNumbersDayScope>> =>
   typeof startNumbersPublished === 'object' && startNumbersPublished !== null && !Array.isArray(startNumbersPublished)
 
 /**
@@ -1078,10 +1234,10 @@ const isStartNumbersPublishedClassMap = (
 export const getStartNumbersDayScope = (
   { startNumbersPublished }: Pick<JsonDogEvent, 'startNumbersPublished'>,
   eventClass?: string
-): StartNumbersDayScope =>
-  isStartNumbersPublishedClassMap(startNumbersPublished)
-    ? (startNumbersPublished[eventClass as RegistrationClass] ?? false)
-    : (startNumbersPublished ?? true)
+): StartNumbersDayScope => {
+  if (!isStartNumbersPublishedClassMap(startNumbersPublished)) return startNumbersPublished ?? true
+  return eventClass ? (startNumbersPublished[eventClass] ?? false) : false
+}
 
 /** The half of a day that draws on its own (KOE-1430): the morning or the afternoon, never a whole day. */
 export type StartNumbersTime = Extract<RegistrationTime, 'ap' | 'ip'>
@@ -1291,14 +1447,14 @@ export const getStartNumbersPublishedClassMap = ({
   startNumbersPublished,
 }: Pick<JsonDogEvent, 'startNumbersPublished'> & {
   classes: Array<Pick<JsonDogEvent['classes'][number], 'class'>>
-}): Partial<Record<RegistrationClass, StartNumbersDayScope>> => {
+}): Partial<Record<ClassKey, StartNumbersDayScope>> => {
   const existingMap = isStartNumbersPublishedClassMap(startNumbersPublished) ? startNumbersPublished : {}
   // The absent-means-published default (above) carries into the expanded map, but a class missing
   // from an existing map is post-feature and starts unpublished (KOE-1266).
   const defaultPublished = isStartNumbersPublishedClassMap(startNumbersPublished)
     ? false
     : startNumbersPublished !== false
-  const result: Partial<Record<RegistrationClass, StartNumbersDayScope>> = {}
+  const result: Partial<Record<ClassKey, StartNumbersDayScope>> = {}
 
   for (const eventClass of classes) {
     result[eventClass.class] = existingMap[eventClass.class] ?? defaultPublished
@@ -1347,12 +1503,12 @@ export const isResultsAvailableForRegistration = (
 
 export const isStartListPublishedForClass = (event: Pick<JsonDogEvent, 'startListPublished'>, eventClass: string) =>
   isStartListPublishedClassMap(event.startListPublished)
-    ? event.startListPublished[eventClass as RegistrationClass] === true
+    ? event.startListPublished[eventClass] === true
     : event.startListPublished !== false
 
 export const isStartListPublishedClassMap = (
   startListPublished: JsonDogEvent['startListPublished']
-): startListPublished is Partial<Record<RegistrationClass, boolean>> =>
+): startListPublished is Partial<Record<ClassKey, boolean>> =>
   typeof startListPublished === 'object' && startListPublished !== null
 
 /** A class entry whose own state has not reached the invitations. */
@@ -1371,9 +1527,9 @@ export const getStartListPublishedClassMap = (
     EventVitals & {
       classes: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'>>
     }
-): Partial<Record<RegistrationClass, boolean>> => {
+): Partial<Record<ClassKey, boolean>> => {
   const { classes, startListPublished } = event
-  const result: Partial<Record<RegistrationClass, boolean>> = {}
+  const result: Partial<Record<ClassKey, boolean>> = {}
 
   for (const eventClass of classes) {
     if (isStartListPublishedClassMap(startListPublished)) {
@@ -1422,11 +1578,16 @@ export const isDetaultEntryEndDate = (date: DayKey | undefined, eventStartDate: 
 export const getEventDays = ({ startDate, endDate }: Pick<DogEvent, 'startDate' | 'endDate'>) =>
   eachDay(startDate, endDate)
 
-/** The form's classes, each once, as ALO, AVO, VOI; a half-filled class has none yet. */
-export const getUniqueEventClasses = ({ classes }: Pick<DogEvent, 'classes'>) =>
-  unique(classes?.map((c) => c?.class) ?? [])
-    .filter(Boolean)
-    .sort(compareRegistrationClasses)
+/**
+ * The form's classes, each once, in the event's order (`classOrder`, KOE-674): its own classes as the
+ * secretary listed them, else ALO, AVO, VOI. A half-filled class has none yet.
+ */
+export const getUniqueEventClasses = (
+  event: { classes?: readonly (Partial<Pick<EventClass, 'class'>> | null | undefined)[] | null } & ClassOrderOwner
+) =>
+  unique(event.classes?.map((c) => c?.class) ?? [])
+    .filter((key): key is ClassKey => !!key)
+    .sort(classOrder(event))
 
 export const applySingleDayNowtGroups = <T extends object>(
   eventType: string | undefined,
@@ -1446,6 +1607,44 @@ export const getEventClassesByDays = (event: Pick<DogEvent, 'startDate' | 'endDa
 
 /** A group's key from its Finnish day and its time. */
 export const groupKeyOf = (day: DayKey, time: RegistrationDate['time']) => `${day}-${time}`
+
+/** The groups an entry is placed in by default: the type's halves, the whole day only where it has no halves. */
+export const defaultRegistrationGroups = (eventTypeGroups: readonly RegistrationTime[]): RegistrationTime[] =>
+  eventTypeGroups.length > 1 ? eventTypeGroups.filter((g) => g !== 'kp') : [...eventTypeGroups]
+
+/** What the groups of a trial are read from: its class days with their groups, or its days and dates. */
+type GroupsOwner = Pick<PublicDogEvent, 'classes' | 'endDate' | 'startDate' | 'dates'>
+
+/**
+ * The days and halves a trial's entries are placed in, one class's or the whole trial's: each class day
+ * with its groups, else the type's default ones (`defaultGroups`), each day and half once. Without classes
+ * the trial's own dates, else each day with the default groups. The class view and the teams page read
+ * the groups by this one rule.
+ */
+export const adminRegistrationDates = (
+  event: GroupsOwner,
+  defaultGroups: readonly RegistrationTime[],
+  eventClass?: string
+): RegistrationDate[] => {
+  if (event.classes?.length) {
+    const dates = event.classes
+      .filter((c) => (eventClass ? c.class === eventClass : true))
+      .flatMap((c) => (c.groups ?? defaultGroups).map((time) => ({ date: c.date, time })))
+    // Classes that run the same day share the day group - its key carries no class - so without a
+    // class filter the same day would otherwise come back once per class (KOE-912).
+    const seen = new Set<string>()
+    return dates.filter((date) => {
+      const key = eventRegistrationDateKey(date)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }
+
+  if (event.dates) return event.dates
+
+  return getEventDays(event).flatMap((date) => defaultGroups.map((time) => ({ date, time })))
+}
 
 /** A group's key: its day and its time. */
 export const eventRegistrationDateKey = (rd: RegistrationDate) => groupKeyOf(rd.date, rd.time)
@@ -1480,6 +1679,7 @@ export function sanitizeDogEvent(
     registrationPaymentsLock: _registrationPaymentsLock,
     secretary: _secretary,
     official: _official,
+    teams: _teams,
     turns,
     ...publicFields
   } = event
@@ -1520,7 +1720,7 @@ const resolveTimes = (newTimes: RegistrationTime[], oldTimes?: RegistrationTime[
 
 export const applyNewGroupsToDogEventClass = (
   { classes }: Pick<DogEvent, 'classes'>,
-  eventClass: RegistrationClass,
+  eventClass: ClassKey,
   defaultGroups: RegistrationTime[],
   newDates: RegistrationDate[]
 ): Pick<DogEvent, 'classes' | 'dates'> => {
@@ -1595,6 +1795,95 @@ export const shiftPlacesPerDay = (placesPerDay: Record<string, number>, days: nu
   return shifted
 }
 
+/**
+ * A team competition's settings with its counted days moved `days` calendar days, as a copy moves its
+ * days (KOE-1726). Settings without counted days are given back as they are.
+ */
+export const shiftTeamDays = (teamCompetition: TeamCompetition, days: number): TeamCompetition =>
+  teamCompetition.days
+    ? { ...teamCompetition, days: teamCompetition.days.map((day) => addDays(day, days)) }
+    : teamCompetition
+
+/**
+ * The posts moved `days` calendar days, as a copy moves its days (KOE-1563) and an event save moves the
+ * posts with the trial's start (KOE-1741). A post whose day is not a day key has no day to move to and
+ * stays as it is.
+ */
+export const shiftStations = <T extends { date: string }>(stations: readonly T[], days: number): T[] =>
+  stations.map((station): T => (isDayKey(station.date) ? { ...station, date: addDays(station.date, days) } : station))
+
+/** A trial's days, from its first to its last. */
+export interface TrialDays {
+  startDate: DayKey
+  endDate: DayKey
+}
+
+/**
+ * Whether a day is one of the trial's, from its start to its end. A day that is no day key, or a trial
+ * whose days are none (a stored row the day migration could not read, KOE-1547), has no day to judge it
+ * by, so it is always one.
+ */
+const onTrialDays = ({ startDate, endDate }: TrialDays, day: DayKey): boolean =>
+  ![day, startDate, endDate].every(isDayKey) || (startDate <= day && day <= endDate)
+
+/**
+ * Where a day kept for the trial goes when the trial's days change: the day, or undefined when it is taken away.
+ * `stored` says whether the day still is the one stored for it.
+ */
+export type DayFollower = (day: DayKey, stored: boolean) => DayKey | undefined
+
+/**
+ * The one rule by which what an event keeps by day follows the trial's days (KOE-1741, KOE-1752), as the
+ * event form moves the classes (`updateClassDates`): a day still the stored one moves as many days as the
+ * start did, a day the save gave itself stays, and a day the trial does not have is taken away. A stored
+ * day the stored days had already left behind is taken away before anything moves, never moved into
+ * view. Without stored days (a create) nothing moves. `isTrialDay` is the test of a trial's days, its
+ * start to its end unless the data counts another set (the class days of a team competition).
+ */
+export const followTrialDays = <E extends TrialDays>(
+  before: E | undefined,
+  after: E,
+  isTrialDay: (event: E, day: DayKey) => boolean = onTrialDays
+): DayFollower => {
+  const shift =
+    before && isDayKey(before.startDate) && isDayKey(after.startDate)
+      ? daysBetween(before.startDate, after.startDate)
+      : 0
+  return (day, stored) => {
+    if (before && stored && !isTrialDay(before, day)) return undefined
+    const moved = stored && isDayKey(day) ? addDays(day, shift) : day
+    return isTrialDay(after, moved) ? moved : undefined
+  }
+}
+
+/** The day groups of a classless trial once they have followed its days (`followTrialDays`, KOE-1752). */
+export const datesFollowingDays = <T extends { date: DayKey }>(
+  dates: readonly T[],
+  follow: DayFollower,
+  stored: boolean
+): T[] =>
+  dates.flatMap((group): T[] => {
+    const date = follow(group.date, stored)
+    return date === undefined ? [] : [{ ...group, date }]
+  })
+
+/**
+ * The places per day once they have followed the trial's days (`followTrialDays`, KOE-1752). A key that is
+ * not a day has no day to follow, and no day reads its places, so it is left out, as a copy leaves it.
+ */
+export const placesFollowingDays = (
+  placesPerDay: Readonly<Record<string, number>>,
+  follow: DayFollower,
+  stored: boolean
+): Record<string, number> => {
+  const followed: Record<string, number> = {}
+  Object.entries(placesPerDay).forEach(([day, places]) => {
+    const moved = isDayKey(day) ? follow(day, stored) : undefined
+    if (moved !== undefined) followed[moved] = places
+  })
+  return followed
+}
+
 export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
   const copy = structuredClone(event)
   const origStartDay = event.startDate
@@ -1621,11 +1910,11 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
     d.date = moved(d.date)
   })
   // The posts move with their days (KOE-1563).
-  copy.stations?.forEach((station) => {
-    station.date = moved(station.date)
-  })
+  if (copy.stations) copy.stations = shiftStations(copy.stations, shift)
 
   if (event.placesPerDay) copy.placesPerDay = shiftPlacesPerDay(event.placesPerDay, shift)
+  // The days a team competition counts move with their days (KOE-1726).
+  if (event.teamCompetition) copy.teamCompetition = shiftTeamDays(event.teamCompetition, shift)
 
   const newDates = newEventDates(now)
   copy.startDate = newDates.startDate
@@ -1645,6 +1934,8 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
   delete copy.entryOrigEndDate
   // A copy made here is this environment's own event, not a copy from another one (KOE-1639)
   delete copy.copiedFrom
+  // The copy starts without entries, so the source's teams would name dogs it does not hold (KOE-1714).
+  delete copy.teams
 
   return copy
 }

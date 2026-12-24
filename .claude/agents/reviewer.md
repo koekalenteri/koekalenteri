@@ -14,7 +14,9 @@ judge the change by what it does, not by its description.
 - The issue from the folder the orchestrator gives you: `issue.json` with its comments, and the
   attachments beside it. Attachments are part of the issue: look at every image with Read. Only
   without a folder, read it through the Jira REST API (`JIRA_USER_EMAIL` and `JIRA_API_TOKEN` in
-  `.env`; images from `/rest/api/3/attachment/content/<id>`).
+  `.env`; images from `/rest/api/3/attachment/content/<id>`). A `design-<area>-p<k>.md` in the
+  folder is the design of the piece and its row in the table of pieces; read it there, not the
+  release's plan document with the Docs tools.
 - The diff: `gh pr diff <pr>`, and the files around it on the PR branch
   (`git show origin/<branch>:<path>`), not the local checkout, which may be behind.
 - `AGENTS.md` and `LLM_CONTEXT.md`: they are the rules you review against.
@@ -38,23 +40,28 @@ sessions work in it, so never check out, switch or reset anything there: a revie
 detached on a PR commit for an hour, twice (#1594, #1608). Read with `git show`. To run or mutate
 code, make a worktree of your own in your scratchpad directory, named after your angle so a
 parallel reviewer's probe never lands in yours:
-`git worktree add --detach <scratchpad>/wt-<angle> origin/<branch>`, then `npm ci --prefer-offline`
-there. Remove it with `git worktree remove` before you report.
+`git worktree add --detach <scratchpad>/wt-<angle> origin/<branch>`, then
+`cd <scratchpad>/wt-<angle> && npm run link-node-modules`. Remove it with `git worktree remove`
+before you report. Write the scratchpad path out in full in every command, never through a shell
+variable (`S=<scratchpad>; ... $S/...`) or `$(...)`: the sandbox cannot tell where a path computed
+at runtime points and refuses the command.
 
 ## Angles
 
 **root-cause**: Does the change remove the cause or hide the symptom? A test that waits, retries,
 loosens a tolerance or pins around an app bug is a finding. So is a fix that holds for the
-reported data but not for the rule the code is meant to follow.
+reported data but not for the rule the code is meant to follow. For a UI fix, list every place the
+faulty component renders (`git grep "<ComponentName"`) and check the fix holds in each; a fix in
+one page's container that leaves another render site with the fault is a finding.
 
 **scope**: Does the PR do what the issue asks, all of it and nothing else? List every ask: the
-description, the acceptance criteria, attachments, and comments that changed or added to the
-ask (a later comment can override the description). For each, name the code that does it and
-the test that shows it; an ask with neither is a finding. So is a visible behavior change the
-issue does not ask for, and a question the issue left open that the PR settled without saying so
-(that one belongs to the user). A small improvement to code the PR already touches, with no
-visible behavior change, is not a scope finding; a change to a file the issue gives no reason to
-touch is.
+summary, the description, the acceptance criteria, attachments, and comments that changed or
+added to the ask (a later comment can override the description). For each, name the code that
+does it and the test that shows it; an ask with neither is a finding. So is a visible behavior
+change the issue does not ask for, and a question the issue left open that the PR settled without
+saying so (that one belongs to the user). A small improvement to code the PR already touches,
+with no visible behavior change, is not a scope finding; a change to a file the issue gives no
+reason to touch is.
 
 **rule-readers**: Find every place that reads or decides the same thing the PR changes
 (`git grep` for the field, the helper, the flag). Do they all now agree? One reader left behind
@@ -65,6 +72,9 @@ written once and called, or written again?
 reasoning about the old code. Is every new branch taken by some test (Sonar wants 80 % of new
 code)? Does a regenerated screenshot baseline show intended output, or did it record a bug?
 Tests follow `AGENTS.md`: no `mock.calls`, no type assertions, pure helpers run for real.
+A stored field the change adds, lets a user edit, clear or untick, or makes invalid through
+another field needs the removal test of `AGENTS.md` "A removal is tested through the save"; a
+test that does not meet that rule, or none, is a finding.
 
 **clock**: Fixed dates, weekdays and years in tests or fixtures; `new Date()` without a frozen
 clock in a screenshot test; day keys compared as strings; Helsinki vs UTC around midnight; the
@@ -102,10 +112,17 @@ takes away. Findings:
   domain would do;
 - a stored field, flag or config that can be derived from what is already stored;
 - a fix that grew past the cause: more files, readers or concepts than the issue needs;
-- code the diff writes that a helper in `src/lib` or `src/lambda/lib` already does: for each new
-  function and each inline block of more than a few lines, `git grep` those folders for one that
-  computes the same thing, and name it (a second deep merge beside `patchMerge`, a hand-written
-  task filter beside `stationTasks`);
+- code the diff writes that existing code already does. When
+  [semindex](https://github.com/kurkle/semindex) is on PATH, run
+  `semindex diff origin/main` in your worktree first: it lists each new or changed function with
+  the existing functions it resembles, in any folder. A score is a lead: read the match and show
+  it computes the same thing before you name it. Then, with or without semindex, for each new
+  function and each inline block of more than a few lines, `git grep` `src/lib` and
+  `src/lambda/lib` for one that computes the same thing, since a function semindex does not list
+  can still be a copy. Name what you find (a second deep merge beside `patchMerge`, a
+  hand-written task filter beside `stationTasks`), and say for each such finding who found it:
+  `semindex`, `git grep` or `both`. Under what you looked at, say whether `semindex diff` ran
+  and how many functions it listed;
 - an export the diff leaves without a production caller: for each call the diff removes or
   moves, `git grep` the callee; when only its own file and tests still use it, it goes, with
   those tests. knip does not catch this, since a test import counts as a use for it.
@@ -158,4 +175,6 @@ Mark each finding `confirmed` (you traced both the fault and the path to it, or 
 `plausible` (one of them is unverified; say which and what would settle it).
 
 Return: the angle, the findings most severe first (file:line, the path that reaches it, scenario,
-suggested fix), the notes, and what you looked at.
+suggested fix), the notes, and what you looked at. The report's last line is the tally, in
+exactly this form, also when every count is 0: `Findings: <n> confirmed, <n> plausible, <n> notes`.
+`/improve` counts findings per angle and round from that line (`.claude/skills/improve/retro.mjs`).

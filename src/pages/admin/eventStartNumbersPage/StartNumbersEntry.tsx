@@ -1,7 +1,8 @@
 import type { Theme } from '@mui/material'
 import type { ReactNode } from 'react'
 import type { StartNumberEntry } from '@/api/startNumbers'
-import type { ReservedStartNumber } from '@/types'
+import type { FormatOwner } from '@/lib/event'
+import type { DogEvent, ReservedStartNumber } from '@/types'
 import type { PlacedRegistration } from '../components/StartDaySelector'
 import type { StartNumberRow } from './StartNumbersTable'
 import LinkIcon from '@mui/icons-material/Link'
@@ -15,14 +16,9 @@ import Tabs from '@mui/material/Tabs'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
-import { compareRegistrationClasses } from '@/lib/event'
-import {
-  getRegistrationClass,
-  getRegistrationPlacement,
-  isRegistrationClass,
-  isScorableRegistration,
-  sortRegistrationsByDateClassTimeAndNumber,
-} from '@/lib/registration'
+import { classOrder } from '@/lib/event'
+import { isEventClass, registrationOrder } from '@/lib/eventClass'
+import { getRegistrationClass, getRegistrationPlacement, isScorableRegistration } from '@/lib/registration'
 import { AsyncButton } from '../../components/AsyncButton'
 import { StartDaySelector } from '../components/StartDaySelector'
 import { useStartDayClasses } from '../components/useStartDayClasses'
@@ -39,6 +35,11 @@ export type StartNumberDog = PlacedRegistration & {
 }
 
 interface Props {
+  /**
+   * The trial, whose format (`formatTypeOf`) names a classless trial's one sheet, and whose own classes
+   * order its sheets and dogs (`classOrder`, KOE-674).
+   */
+  readonly event: FormatOwner & Pick<DogEvent, 'ownClasses'>
   readonly registrations: StartNumberDog[]
   /**
    * Writes the batch; the class is the one whose tab is open, and a classless event has none.
@@ -71,7 +72,7 @@ const LINKS_TAB = '__links'
  * link — so the sheet a class secretary works cannot drift from the one the event secretary has. The
  * difference between them is what data reaches this component and where the save goes.
  */
-export function StartNumbersEntry({ registrations, onSave, header, renderLinks, reserved }: Props) {
+export function StartNumbersEntry({ event, registrations, onSave, header, renderLinks, reserved }: Props) {
   const { t } = useTranslation()
   // Four columns need more than a phone has; there the dog's details fold into one (KOE-1282).
   const compact = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'))
@@ -82,14 +83,19 @@ export function StartNumbersEntry({ registrations, onSave, header, renderLinks, 
   useUnsavedChangesWarning(Object.values(drafts).some((value) => value !== ''))
 
   // The draw runs day by day and the secretary works a whole morning before moving on (KOE-1350).
-  const { classes, day, dayRegistrations, days, eventClass, setSelectedClass, setSelectedDay } =
-    useStartDayClasses(scorable)
+  const { classes, day, dayRegistrations, days, eventClass, setSelectedClass, setSelectedDay } = useStartDayClasses(
+    scorable,
+    event
+  )
 
   // The links are handed out for the trial's classes, not the day's: a class drawn on two days has
   // one secretary and one link.
   const linkClasses = useMemo(
-    () => [...new Set(scorable.map(getRegistrationClass))].filter(isRegistrationClass).sort(compareRegistrationClasses),
-    [scorable]
+    () =>
+      [...new Set(scorable.map((registration) => getRegistrationClass(registration, event)))]
+        .filter((key) => isEventClass(event, key))
+        .sort(classOrder(event)),
+    [event, scorable]
   )
   const hasLinksTab = !!renderLinks && linkClasses.length > 0
   const [linksOpen, setLinksOpen] = useState(false)
@@ -98,8 +104,8 @@ export function StartNumbersEntry({ registrations, onSave, header, renderLinks, 
   const rows = useMemo<StartNumberRow[]>(
     () =>
       dayRegistrations
-        .filter((reg) => getRegistrationClass(reg) === eventClass)
-        .sort(sortRegistrationsByDateClassTimeAndNumber)
+        .filter((reg) => getRegistrationClass(reg, event) === eventClass)
+        .sort(registrationOrder(event))
         .map((reg) => ({
           dog: { name: reg.dog.name, regNo: reg.dog.regNo },
           groupNumber: reg.group?.number,
@@ -108,7 +114,7 @@ export function StartNumbersEntry({ registrations, onSave, header, renderLinks, 
           placement: getRegistrationPlacement(reg),
           startNumber: reg.startGroup?.number,
         })),
-    [dayRegistrations, eventClass]
+    [dayRegistrations, event, eventClass]
   )
 
   // A number belongs to one dog in the whole trial, every class and every day (KOE-1303): Friday

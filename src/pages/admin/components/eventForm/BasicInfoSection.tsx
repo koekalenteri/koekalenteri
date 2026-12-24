@@ -1,6 +1,8 @@
+import type { TFunction } from 'i18next'
 import type { ChangeEvent, SyntheticEvent } from 'react'
 import type { DayValue } from '@/pages/components/DateRange'
 import type {
+  ClassKey,
   DayKey,
   DeepPartial,
   DogEvent,
@@ -32,28 +34,46 @@ import {
   defaultEntryEndDate,
   defaultEntryStartDate,
   EVENT_TRANSLATION_LANGUAGES,
+  hasEntries as eventHasEntries,
+  formatTypeOf,
   hasMockTrialChoice,
   hasRetrieveTypeChoice,
+  isClassShapeChange,
   isDetaultEntryEndDate,
   isDetaultEntryStartDate,
   isMockTrialClass,
+  isOfficialEventType,
   OFFICIAL_EVENT_TYPES,
+  ownClassCodes,
 } from '@/lib/event'
+import { enteredClassCodes } from '@/lib/eventClass'
+import { hasOwnExerciseScoring } from '@/lib/exerciseScoring'
+import { isRegistrationClass } from '@/lib/registration'
 import CollapsibleSection from '@/pages/components/CollapsibleSection'
 import DateRange from '@/pages/components/DateRange'
 import { getRuleDate } from '@/rules'
+import { OFFICIAL_FORMATS } from '@/types'
 import EventClasses from './components/EventClasses'
 import EventProperty from './components/EventProperty'
+import OwnClassesEditor from './components/OwnClassesEditor'
+import { classlessDays } from './places'
 
 export interface Props extends Readonly<Omit<SectionProps, 'event'>> {
   readonly event: BasicInfoEvent
   readonly eventTypes?: string[]
-  readonly eventTypeClasses?: Record<string, RegistrationClass[]>
+  readonly eventTypeClasses?: Readonly<Record<string, readonly RegistrationClass[]>>
   readonly locations?: string[]
   readonly officials?: User[]
   readonly organizers?: Organizer[]
   readonly secretaries?: User[]
   readonly selectedEventType?: EventType
+  /** A post has run a turn or a dog has a result: the official type followed stays (KOE-1718). */
+  readonly officialFormatLocked?: boolean
+  /**
+   * The classes the event's registrations are in, cancelled ones too (KOE-674): the save refuses to take
+   * one away, and the class days' entry counts leave the cancelled out.
+   */
+  readonly enteredClasses?: readonly string[]
 }
 
 /** A stable default for `useLocalState`, so its initial-value effect does not fire on every render. */
@@ -67,7 +87,7 @@ const isRetrieveType = (value: string): value is RetrieveType => RETRIEVE_TYPE_S
 
 const getTypeClasses = (
   eventType?: string,
-  eventTypeClasses?: Record<string, RegistrationClass[]>,
+  eventTypeClasses?: Readonly<Record<string, readonly RegistrationClass[]>>,
   mockTrial?: boolean
 ) => {
   const classes = OFFICIAL_EVENT_TYPES.includes(eventType ?? '')
@@ -93,9 +113,18 @@ function BasicInfoSection({
   onChange,
   secretaries,
   selectedEventType,
+  officialFormatLocked = false,
+  enteredClasses,
 }: Props) {
   const { t } = useTranslation()
-  const typeOptions = eventClassOptions(event, getTypeClasses(event.eventType, eventTypeClasses, event.mockTrial))
+  // The classes on offer are the format's: an unofficial trial following NOWT runs NOWT's (KOE-1718).
+  const formatType = formatTypeOf(event)
+  // An unofficial trial with classes of its own runs those, on any of its days (KOE-674).
+  const classKeys = event.ownClasses?.length
+    ? ownClassCodes(event).filter((code): code is string => !!code)
+    : getTypeClasses(formatType, eventTypeClasses, event.mockTrial)
+  const typeOptions = eventClassOptions(event, classKeys)
+  const classesWarning = classDaysMissingText(event, t)
   const error =
     (errorStates &&
       (errorStates.startDate ||
@@ -125,7 +154,12 @@ function BasicInfoSection({
   // Without an organizer the secretary list holds the officials only (EventForm): say what to do
   // instead of showing "required" or an empty list (KOE-1473).
   const secretaryGuidance = !event.organizer?.id && !disabled ? t('event.secretaryRequiresOrganizer') : undefined
-  const hasEntries = (event.entries ?? 0) > 0
+  const hasEntries = eventHasEntries(event)
+  // The type is kept once there are entries, by the event's count or its class days' (KOE-674): an
+  // official type would take away the own classes the entries are in, which the save refuses.
+  const classDaysEntered = enteredClassCodes(event.classes).length > 0 || !!enteredClasses?.length
+  const typeLocked = hasEntries || classDaysEntered
+  const ownClassesEntered = typeLocked && !!event.ownClasses?.length
   // The event's days are day keys (KOE-1547), counted and moved as days whatever zone the browser is in.
   const eventStartDay = event.startDate
   const eventEndDay = event.endDate
@@ -164,8 +198,11 @@ function BasicInfoSection({
       // Only a NOWT can be a Mock trial (KOE-308); a trial that changes format drops the mark.
       const mockTrial = hasMockTrialChoice(eventType) ? event.mockTrial : null
       const filterClasses = getTypeClasses(eventType, eventTypeClasses, !!mockTrial)
-      const classes = event.classes.filter((c) => filterClasses.includes(c.class))
       const official = OFFICIAL_EVENT_TYPES.includes(eventType ?? '')
+      // An unofficial trial keeps its own classes (KOE-674); an official type runs none, so the list
+      // goes with their days, as any class the new type does not run goes.
+      const dropsOwnClasses = official && !!event.ownClasses?.length
+      const classes = dropsOwnClasses ? [] : keptClasses(event, filterClasses)
       const judges =
         official && (event.judges.length === 0 || !event.judges[0].official)
           ? [{ id: 0, name: '', official: true }, ...event.judges]
@@ -173,14 +210,62 @@ function BasicInfoSection({
       // The game-or-dummies choice (KOE-439) is a B-trial's; a trial that changes format drops it, and
       // one that becomes a B-trial starts with game (KOE-1570).
       const retrieveType = hasRetrieveTypeChoice(eventType) ? (event.retrieveType ?? 'game') : null
-      onChange?.({ classes, eventType, judges, mockTrial, retrieveType })
+      // Another type is another trial: the official type it follows is chosen anew (KOE-1718).
+      onChange?.({
+        classes,
+        eventType,
+        judges,
+        mockTrial,
+        officialFormat: null,
+        retrieveType,
+        ...(dropsOwnClasses ? { ownClasses: null } : {}),
+        // The exercises' own scoring is a trial's that follows NOWT, and the format is chosen anew (KOE-1736).
+        ...(event.exerciseScoring ? { exerciseScoring: null } : {}),
+      })
     },
-    [event.classes, event.judges, event.mockTrial, event.retrieveType, eventTypeClasses, onChange]
+    [event, eventTypeClasses, onChange]
   )
+  // An unofficial trial may follow an official type (KOE-1718), and then runs by its format. Any
+  // unofficial trial may also run classes of its own (KOE-674), whatever format it follows. Its classes
+  // follow the format; an entry keeps the class it was made in, so the choice cannot add or take away the
+  // classes once there are entries (`isClassShapeChange`), and a result or a turn locks it altogether.
+  const followsOfficialFormat = !!event.eventType && !isOfficialEventType(event.eventType, selectedEventType?.official)
+  const changesShape = useCallback(
+    (officialFormat: DogEvent['officialFormat']) =>
+      hasEntries && isClassShapeChange(event, { ...event, officialFormat }),
+    [hasEntries, event]
+  )
+  const handleOfficialFormatChange = useCallback(
+    ({ officialFormat }: Partial<DogEvent>) => {
+      // Clearing it is the one change the options cannot grey out; refused alike, as the helper text says.
+      if (changesShape(officialFormat)) return
+      const followedFormat = formatTypeOf({ eventType: event.eventType, officialFormat })
+      const filterClasses = getTypeClasses(followedFormat, eventTypeClasses, event.mockTrial)
+      const classes = applySingleDayNowtGroups(
+        followedFormat,
+        event.startDate,
+        event.endDate,
+        keptClasses(event, filterClasses)
+      )
+      // The exercises' own scoring goes with a format that is no longer NOWT (KOE-1736).
+      const dropsScoring =
+        !!event.exerciseScoring && !hasOwnExerciseScoring({ eventType: event.eventType, officialFormat })
+      // A cleared choice is sent as null, which removes it from the stored event.
+      onChange?.({
+        classes,
+        officialFormat: officialFormat ?? null,
+        ...(dropsScoring ? { exerciseScoring: null } : {}),
+      })
+    },
+    [changesShape, event, eventTypeClasses, onChange]
+  )
+  const officialFormatHelperText = officialFormatGuidance(officialFormatLocked, hasEntries, t)
   const handleMockTrialChange = useCallback(
     (_e: ChangeEvent<HTMLInputElement>, checked: boolean) => {
       // A Mock trial runs AVO and VOI only (KOE-308): marking the trial one drops its ALO classes.
-      const classes = checked ? event.classes.filter((c) => isMockTrialClass(c.class)) : event.classes
+      const classes = checked
+        ? event.classes.filter((c) => isRegistrationClass(c.class) && isMockTrialClass(c.class))
+        : event.classes
       onChange?.({ classes, mockTrial: checked })
     },
     [event.classes, onChange]
@@ -194,9 +279,9 @@ function BasicInfoSection({
   const handleClassesChange = useCallback(
     (_e: SyntheticEvent<Element, Event>, values: readonly DeepPartial<EventClass>[]) =>
       onChange?.({
-        classes: applySingleDayNowtGroups(event.eventType, event.startDate, event.endDate, values),
+        classes: applySingleDayNowtGroups(formatType, event.startDate, event.endDate, values),
       }),
-    [event.endDate, event.eventType, event.startDate, onChange]
+    [event.endDate, event.startDate, formatType, onChange]
   )
   const [name, setName] = useLocalState(event.name ?? '', (value) => onChange?.({ name: value }))
   const handleNameChange = useCallback((e: ChangeEvent<HTMLInputElement>) => setName(e.target.value), [setName])
@@ -255,7 +340,8 @@ function BasicInfoSection({
           <Grid sx={{ width: 300 }}>
             <EventProperty
               id="eventType"
-              disabled={hasEntries || disabled}
+              disabled={typeLocked || disabled}
+              helperText={ownClassesEntered ? t('event.ownClasses.entered') : undefined}
               event={event}
               fields={fields}
               options={eventTypes ?? []}
@@ -274,12 +360,43 @@ function BasicInfoSection({
               requiredState={fields?.state.classes}
               value={event.classes}
               classes={typeOptions}
+              ownClasses={event.ownClasses ?? undefined}
               label={t('event.classes')}
               showCount
+              warning={classesWarning}
               onChange={handleClassesChange}
             />
           </Grid>
         </Grid>
+        {followsOfficialFormat ? (
+          <Grid container spacing={1}>
+            <Grid sx={{ width: 600 }}>
+              <EventProperty
+                disabled={disabled || officialFormatLocked}
+                event={event}
+                fields={fields}
+                getOptionDisabled={changesShape}
+                helperText={officialFormatHelperText}
+                id="officialFormat"
+                onChange={handleOfficialFormatChange}
+                options={OFFICIAL_FORMATS}
+              />
+            </Grid>
+          </Grid>
+        ) : null}
+        {followsOfficialFormat && (
+          <Grid container spacing={1}>
+            <Grid sx={{ width: 900 }}>
+              <OwnClassesEditor
+                disabled={disabled}
+                event={event}
+                enteredClasses={enteredClasses}
+                hasEntries={hasEntries}
+                onChange={onChange ?? noChange}
+              />
+            </Grid>
+          </Grid>
+        )}
         {hasMockTrialChoice(event.eventType) ? (
           <Grid container spacing={1}>
             <Grid sx={{ width: 600 }}>
@@ -429,7 +546,28 @@ function BasicInfoSection({
 
 export default memo(BasicInfoSection)
 
-function eventClassOptions(event: PartialEvent | undefined, typeClasses: RegistrationClass[]) {
+/**
+ * The class days a trial keeps when its type or the format it follows changes: the days of its own
+ * classes while it has any (KOE-674), else the days of the official classes `typeClasses` runs.
+ */
+function keptClasses(event: Pick<BasicInfoEvent, 'classes' | 'ownClasses'>, typeClasses: readonly RegistrationClass[]) {
+  if (event.ownClasses?.length) {
+    const own = ownClassCodes(event)
+    return event.classes.filter((c) => own.includes(c.class))
+  }
+  return event.classes.filter((c) => isRegistrationClass(c.class) && typeClasses.includes(c.class))
+}
+
+const noChange = () => undefined
+
+/** What the official type choice says under it: why it is locked, or which types it still offers. */
+function officialFormatGuidance(locked: boolean, hasEntries: boolean, t: TFunction): string | undefined {
+  if (locked) return t('event.officialFormatLocked')
+  if (hasEntries) return t('event.officialFormatClassShape')
+  return undefined
+}
+
+function eventClassOptions(event: PartialEvent | undefined, typeClasses: readonly ClassKey[]) {
   if (!event?.startDate || !event?.endDate) {
     return []
   }
@@ -448,6 +586,18 @@ function eventClassOptions(event: PartialEvent | undefined, typeClasses: Registr
     )
   }
   return result
+}
+
+/**
+ * The days of a longer trial without a class, told under the classes (KOE-1756): no one can enter for
+ * them. A warning, not an error, since the save and the publishing take the trial as it is.
+ */
+function classDaysMissingText(event: Parameters<typeof classlessDays>[0], t: TFunction): string | undefined {
+  const days = classlessDays(event)
+  if (days.length === 0) return undefined
+
+  const list = days.map((date) => t('dateFormat.wdshort', { date })).join(', ')
+  return t('event.classDaysMissing', { count: days.length, list })
 }
 
 /** The classes moved along with the start, each the same number of days from it; a class past the end is dropped. */

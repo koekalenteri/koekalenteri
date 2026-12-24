@@ -1,6 +1,6 @@
 import type { StartNumbersRequest } from '@/api/event'
 import type { StartNumbersTime } from '@/lib/event'
-import type { ClassOrNone, DogEvent, Patch, RegistrationClass, StationTurnOp } from '@/types'
+import type { ClassKey, ClassOrNone, DogEvent, Patch, StationTurnOp } from '@/types'
 import { atom, useAtomValue, useSetAtom } from 'jotai'
 import { useAtomCallback } from 'jotai/utils'
 import { enqueueSnackbar } from 'notistack'
@@ -24,48 +24,55 @@ import {
   sanitizeDogEvent,
 } from '@/lib/event'
 import { classEntry, isStartListPublished } from '@/lib/publishing'
+import { patchTo } from '@/lib/utils'
 import { eventsAtom, userAtom, validIdTokenAtom } from '@/pages/state'
 import { adminEventIdAtom, adminEventsAtom, adminNewEventAtom } from './atoms'
 import { adminCurrentEventAtom, adminEventAtom } from './derivedAtoms'
 
 /**
- * What an event save sends. Never the results flag: results are published a day at a time through
+ * What an event save sends: what changed against `stored`, the event as stored under the same id, or the
+ * whole event when there is none (a new event). A field taken away goes as null, and so does a key taken
+ * out of a changed object (`patchTo`, KOE-1745), as the server merges the save into the stored event key by
+ * key. Never the selected event of the list (`adminEventIdAtom`, shared by every tab), which may be another
+ * one: a whole event carries no removals, so every field the form cleared would stay stored (KOE-1736).
+ * Never the results flag: results are published a day at a time through
  * their own endpoint (KOE-1510), and the server refuses a save whose flag differs from the stored one.
  * A form holding an older copy of the flag would otherwise fail its save.
  */
 export const buildEventSavePatch = (
   event: Patch<DogEvent>,
-  currentAdminEvent?: DogEvent | null,
+  stored?: DogEvent | null,
   formChanges?: Patch<DogEvent>
 ): Patch<DogEvent> => {
-  const { resultsPublished: _resultsPublished, ...patch } = buildEventChanges(event, currentAdminEvent, formChanges)
+  const { resultsPublished: _resultsPublished, ...patch } = buildEventChanges(event, stored, formChanges)
   return patch
 }
 
 const buildEventChanges = (
   event: Patch<DogEvent>,
-  currentAdminEvent?: DogEvent | null,
+  stored?: DogEvent | null,
   formChanges?: Patch<DogEvent>
 ): Patch<DogEvent> => {
-  if (!event.id || event.id !== currentAdminEvent?.id) {
+  if (!event.id || event.id !== stored?.id) {
     return event
   }
 
-  const changedKeys = formChanges ? Object.keys(formChanges) : getChangedTopLevelKeys(currentAdminEvent, event)
+  const changedKeys = formChanges ? Object.keys(formChanges) : getChangedTopLevelKeys(stored, event)
   const changes: Patch<DogEvent> = { id: event.id }
+  const storedFields: Record<string, unknown> = { ...stored }
   for (const key of changedKeys) {
     const value =
       key === 'modifiedAt' && formChanges
         ? (formChanges as Record<string, unknown>)[key]
         : (event as Record<string, unknown>)[key]
-    ;(changes as Record<string, unknown>)[key] = value === undefined ? null : value
+    ;(changes as Record<string, unknown>)[key] = value === undefined ? null : patchTo(storedFields[key], value)
   }
   return changes
 }
 
 export const buildStartListClassPublishedPatch = (
   event: DogEvent,
-  eventClass: RegistrationClass,
+  eventClass: ClassKey,
   published: boolean
 ): Patch<DogEvent> & { id: string } => ({
   id: event.id,
@@ -95,8 +102,7 @@ export const adminSaveEventAtom = atom(
       formChanges,
     }: { event: Patch<DogEvent>; formChanges?: Patch<DogEvent>; confirmDrops?: string }
   ) => {
-    const currentAdminEvent = await get(adminCurrentEventAtom)
-    const patch = buildEventSavePatch(event, currentAdminEvent, formChanges)
+    const patch = buildEventSavePatch(event, await get(adminEventAtom(event.id ?? undefined)), formChanges)
     const saved = await putEvent(patch, get(validIdTokenAtom), undefined, confirmDrops)
 
     set(adminEventIdAtom, saved.id)
@@ -157,6 +163,9 @@ export const useAdminEventActions = () => {
 
   const currentUser = useAtomCallback(useCallback((get) => get(userAtom), []))
 
+  /** The event as stored under the id of the one being saved, which a save is a patch against. */
+  const storedEvent = useAtomCallback(useCallback((get, _set, eventId?: string) => get(adminEventAtom(eventId)), []))
+
   return {
     attachInvitation,
     copyCurrent,
@@ -187,7 +196,7 @@ export const useAdminEventActions = () => {
   }
 
   /** The invitation's PDF, for the whole event or one class; the event learns the new key at once. */
-  async function attachInvitation(event: DogEvent, file: File, className?: RegistrationClass) {
+  async function attachInvitation(event: DogEvent, file: File, className?: ClassKey) {
     const { invitationAttachmentHistory, key } = await putInvitationAttachment(event.id, file, className, token)
     const attached: DogEvent = className
       ? {
@@ -269,7 +278,7 @@ export const useAdminEventActions = () => {
   }
 
   async function save(event: Patch<DogEvent>, formChanges?: Patch<DogEvent>): Promise<DogEvent | undefined> {
-    const changes = buildEventSavePatch(event, await currentEvent(), formChanges)
+    const changes = buildEventSavePatch(event, await storedEvent(event.id ?? undefined), formChanges)
     const saved = await putEvent(changes, token)
     await storeSaved(saved)
 
@@ -278,7 +287,7 @@ export const useAdminEventActions = () => {
 
   async function setStartListClassPublished(
     event: DogEvent,
-    eventClass: RegistrationClass,
+    eventClass: ClassKey,
     published: boolean
   ): Promise<DogEvent | undefined> {
     if (!event?.id) return
@@ -303,7 +312,7 @@ export const useAdminEventActions = () => {
 
   async function setStartNumbersClassPublished(
     event: DogEvent,
-    eventClass: RegistrationClass,
+    eventClass: ClassKey,
     published: boolean,
     date?: string,
     time?: StartNumbersTime
@@ -353,7 +362,7 @@ export const useAdminEventActions = () => {
     return saved
   }
 
-  async function publishStartListClass(event: DogEvent, eventClass: RegistrationClass): Promise<DogEvent | undefined> {
+  async function publishStartListClass(event: DogEvent, eventClass: ClassKey): Promise<DogEvent | undefined> {
     return setStartListClassPublished(event, eventClass, true)
   }
 }

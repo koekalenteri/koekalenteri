@@ -9,7 +9,7 @@ covers:
   - src/pages/RegistrationCreatePage.tsx
   - src/pages/components/RegistrationForm.tsx
   - src/pages/components/registrationForm/**
-sourceHash: e6aa70
+sourceHash: 0f7092
 ---
 
 Entering a trial needs no account and no sign-in. All you need is access to the email address you
@@ -19,6 +19,9 @@ give on the form: every link to your entry is sent there.
 
 The front page lists upcoming trials. The filters narrow it by date, trial type, class, organizer
 and senior judge, and the checkboxes show only the trials whose entry is open or about to open.
+The class filter has the official classes ALO, AVO and VOI. An unofficial trial's own classes are
+not in it, even when their code is the same, so a trial that runs classes of its own is not found by
+class.
 
 Each row gives the date, place, organizer and classes. **{t:register}** appears on the row only while the
 entry period is running; before that, the row says when entry opens.
@@ -57,8 +60,19 @@ section which one is not.
 
 **Class and days.** Choose the class, and in a multi-day trial the days that suit you. If you enter
 for a reserve place, say how short a notice you can still make it to the trial on.
+In an unofficial trial the organizer can give the classes names of their own, and the classes then
+show by their names.
 
 !shot[EntryInfo/entry-info-with-classes] Class, days and the notice you can accept a reserve place on
+
+**Team.** Where the trial has a team competition and the organizer asks for the team at entry, the
+form has a section *{t:registration.teamEntry}*. Write the team's name there if your dog runs in a
+team, for example a club's or a kennel's. Naming a team is optional. The secretary puts the teams together
+by the names given, so enter the dogs of one team under the same name; capitals and spaces do not
+tell names apart. A name can be at most 60 characters long. The team is given for each dog on its
+own: when you enter your next dog, the section is empty.
+
+!shot[TeamEntryInfo/team-entry-info] The team's name
 
 **{t:registration.agreeToTerms}** have to be accepted before the entry can be confirmed.
 

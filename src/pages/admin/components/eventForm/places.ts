@@ -1,14 +1,17 @@
-import type { DeepPartial, EventClass } from '@/types'
+import type { DayKey, DeepPartial, EventClass } from '@/types'
 import type { PartialEvent } from './types'
-import { getEventDays } from '@/lib/event'
+import { formatTypeOf, getEventClassesByDays, getEventDays } from '@/lib/event'
 import { splitEvenly } from '@/lib/utils'
 
 type ClassesEvent = Pick<PartialEvent, 'classes'>
 type DaysEvent = Pick<PartialEvent, 'endDate' | 'places' | 'startDate'>
 
-/** NOME-B trials track capacity per class rather than as a single event-wide or per-day total. */
-export function requiresClassPlaces(event: Pick<PartialEvent, 'eventType'>): boolean {
-  return event.eventType === 'NOME-B'
+/**
+ * NOME-B trials track capacity per class rather than as a single event-wide or per-day total, and so
+ * does an unofficial trial that follows NOME-B (KOE-1718).
+ */
+export function requiresClassPlaces(event: Pick<PartialEvent, 'eventType' | 'officialFormat'>): boolean {
+  return formatTypeOf(event) === 'NOME-B'
 }
 
 /**
@@ -19,6 +22,19 @@ export function requiresClassPlaces(event: Pick<PartialEvent, 'eventType'>): boo
  */
 export function isClassDateActive(cls: Pick<DeepPartial<EventClass>, 'groups'>): boolean {
   return cls.groups === undefined || cls.groups.length > 0
+}
+
+/**
+ * The days of the trial no class runs on (KOE-1756): an entry is made for a class day
+ * (`adminRegistrationDates`), so no one can enter for such a day. A class deselected for the day
+ * through its groups counts as none; a trial without classes has no such days.
+ */
+export function classlessDays(event: Pick<PartialEvent, 'classes' | 'endDate' | 'startDate'>): DayKey[] {
+  if (event.classes.length === 0) return []
+
+  return getEventClassesByDays(event)
+    .filter(({ classes }) => !classes.some(isClassDateActive))
+    .map(({ day }) => day)
 }
 
 /** Calculate total places from classes, ignoring class-day entries that aren't actually offered. */

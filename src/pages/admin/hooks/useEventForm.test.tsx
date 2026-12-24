@@ -6,7 +6,7 @@ import { useSnackbar } from 'notistack'
 import { useNavigate } from 'react-router'
 import { APIError } from '@/api/http'
 import { errorSnackbarOptions } from '@/lib/client/snackbar'
-import { adminEditableEventByIdAtom, adminNewEventAtom } from '../state'
+import { adminEditableEventByIdAndFormAtom, adminNewEventAtom } from '../state'
 import useEventForm from './useEventForm'
 
 const { mockSave } = vi.hoisted(() => ({ mockSave: vi.fn() }))
@@ -117,6 +117,7 @@ describe('useEventForm', () => {
       () =>
         useEventForm({
           eventId: 'test-event-id',
+          form: 'edit',
           storedEvent: mockEvent,
         }),
       {
@@ -127,7 +128,7 @@ describe('useEventForm', () => {
     expect(result.current.event).toBe(mockEvent)
     expect(result.current.changes).toEqual({})
     expect(result.current.canSave).toBe(false)
-    expect(useAtom).toHaveBeenCalledWith(adminEditableEventByIdAtom('test-event-id'))
+    expect(useAtom).toHaveBeenCalledWith(adminEditableEventByIdAndFormAtom({ eventId: 'test-event-id', form: 'edit' }))
   })
 
   it('should use adminNewEventAtom when no eventId is provided', () => {
@@ -258,9 +259,12 @@ describe('useEventForm', () => {
 
   it('should save only locally edited fields with the original modification timestamp in edit mode', async () => {
     mockSave.mockResolvedValue({ ...mockEvent, name: 'Updated Event Name' })
-    const { result } = renderHook(() => useEventForm({ eventId: mockEvent.id, storedEvent: mockStoredEvent }), {
-      wrapper: Provider,
-    })
+    const { result } = renderHook(
+      () => useEventForm({ eventId: mockEvent.id, form: 'edit', storedEvent: mockStoredEvent }),
+      {
+        wrapper: Provider,
+      }
+    )
 
     act(() => {
       result.current.handleChange({ ...mockEvent, name: 'Updated Event Name' })
@@ -280,9 +284,12 @@ describe('useEventForm', () => {
     mockSave
       .mockResolvedValueOnce({ ...mockEvent, modifiedAt: savedModifiedAt, name: 'First change' })
       .mockResolvedValueOnce({ ...mockEvent, modifiedAt: new Date('2025-01-02T13:00:00Z'), name: 'Second change' })
-    const { result } = renderHook(() => useEventForm({ eventId: mockEvent.id, storedEvent: mockStoredEvent }), {
-      wrapper: Provider,
-    })
+    const { result } = renderHook(
+      () => useEventForm({ eventId: mockEvent.id, form: 'edit', storedEvent: mockStoredEvent }),
+      {
+        wrapper: Provider,
+      }
+    )
 
     act(() => {
       result.current.handleChange({ ...mockEvent, name: 'First change' })
@@ -392,10 +399,42 @@ describe('useEventForm', () => {
   })
 
   // KOE-1534: the trial is already linked, said without mentioning a koetunnus. KOE-1568: the event's
-  // registrations lock its payment terms.
-  it.each(['kcGuidConflict', 'paymentLocked'])('should name the refusal for a %s conflict', async (refusal) => {
+  // registrations lock its payment terms. KOE-1741: a post that has run turns keeps its day.
+  it.each(['kcGuidConflict', 'officialFormatClassShape', 'officialFormatLocked', 'paymentLocked', 'stationDaysLocked'])(
+    'should name the refusal for a %s conflict',
+    async (refusal) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockSave.mockRejectedValue(new APIError({ status: 409, statusText: '' } as Response, { error: refusal }))
+
+      const { result } = renderHook(() => useEventForm(), {
+        wrapper: Provider,
+      })
+
+      await act(async () => {
+        await result.current.handleSave()
+      })
+
+      expect(mockEnqueueSnackbar).toHaveBeenCalledWith(`event.${refusal}`, errorSnackbarOptions)
+      expect(consoleErrorSpy).not.toHaveBeenCalled()
+      expect(mockNavigate).not.toHaveBeenCalled()
+
+      consoleErrorSpy.mockRestore()
+    }
+  )
+
+  // KOE-674: the save reads every registration, cancelled and unpaid ones too, which the form cannot
+  // all see; a class taken from under them is named.
+  it('names the classes whose entries keep the save from taking them away', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    mockSave.mockRejectedValue(new APIError({ status: 409, statusText: '' } as Response, { error: refusal }))
+    mockSave.mockRejectedValue(
+      new APIError({ status: 400, statusText: 'Bad Request' } as Response, {
+        error: 'invalidOwnClasses',
+        errors: [
+          { code: 'ALO', kind: 'registered' },
+          { code: 'AVO', kind: 'registered' },
+        ],
+      })
+    )
 
     const { result } = renderHook(() => useEventForm(), {
       wrapper: Provider,
@@ -405,7 +444,7 @@ describe('useEventForm', () => {
       await result.current.handleSave()
     })
 
-    expect(mockEnqueueSnackbar).toHaveBeenCalledWith(`event.${refusal}`, errorSnackbarOptions)
+    expect(mockEnqueueSnackbar).toHaveBeenCalledWith('event.ownClasses.refused list', errorSnackbarOptions)
     expect(consoleErrorSpy).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
 

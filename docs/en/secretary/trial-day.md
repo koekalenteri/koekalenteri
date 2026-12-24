@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 5f8d9e
+sourceHash: 7c3372
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -52,14 +52,31 @@ exercise by exercise. An exercise is one performance worth 20 points, and a tria
 five. The posts are defined on their own page, opened with the panel's
 **{t:eventManagement.stations}** button; the button shows only for the event types scored by
 exercise. A course is usually laid out at the venue, so the page is separate from the event's details.
+An unofficial trial that follows NOWT gets the same posts and exercises.
+
+An unofficial trial that follows NOWT may give an exercise another maximum and score it in halves,
+as Hankinome scores 0–30 in halves. These are set on the posts page under
+**{t:event.exerciseScoringTitle}**: *{t:event.exerciseMaxPoints}* and *{t:event.exerciseHalfPoints}*.
+An odd maximum needs half points, since the parts of an exercise split in two are then worth halves.
+A half point is typed with a comma or a full stop, 29,5 or 29.5. The field rounds the points down to
+the trial's step: a trial scored in whole points records 29,5 as 29. Once the trial has saved results or post turns, the scoring can no longer be
+changed.
+
+!shot[EventStationsPage/event-stations-scoring] Hankinome's exercises 0–30 in halves
 
 Each trial day gets its own posts with **{t:event.stationAdd}**, numbered from one within the day.
 For a post you record *{t:event.stationParts}*, *{t:event.stationDogsAtOnce}* and
 *{t:event.stationJudges}*, picked from the trial's judges. The tasks and the dogs are the post's
-defaults for its exercises. Tasks 2 splits an exercise into two parts of 10. *{t:event.stationDogsAtOnce}* says
-how many dogs go into one turn. A post saved earlier in two parts is read as one exercise in two
+defaults for its exercises. Tasks 2 splits an exercise into two equal parts, of 10 in NOWT.
+*{t:event.stationDogsAtOnce}* says how many dogs go into one turn. A post saved earlier in two parts is read as one exercise in two
 parts, so its results stay as they were. A post that is not needed is removed with
 **{t:event.stationRemove}**, and the rest are renumbered.
+
+The posts and groups follow the trial's days. When the trial's first day is moved, the posts and
+their groups move as many days. When a day drops out of the trial, its posts and groups are removed.
+A post that has already run turns keeps its day: the trial's days cannot be changed so that it would
+move or go. If the change would take away points already recorded for dogs, Koekalenteri asks
+first.
 
 **{t:event.rotation.title}.** Below the day's posts you say in which order and at which posts each
 group does its exercises. Without groups every class does one exercise at each of the day's posts in
@@ -147,7 +164,8 @@ The panel's **{t:eventManagement.enterResults}** button becomes active once the 
 started, and opens the **{t:results.title}** page. Under the title are the trial's day, type, place and name, as on
 the posts and start numbers pages. In a multi-day trial the day is picked first,
 and the classes are on their own tabs. The page lists only the dogs picked as participants, in
-running order.
+running order. The results of an unofficial trial that follows an official one are entered as in
+that trial.
 
 **A trial scored by exercise (NOWT).** Every exercise has its own column by its number, "Exercise
 1", "Exercise 2" and so on, whatever post the group did it at. The parts of an exercise split in two

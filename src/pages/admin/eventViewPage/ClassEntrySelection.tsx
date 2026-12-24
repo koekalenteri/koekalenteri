@@ -24,13 +24,19 @@ import { useAdminEventRegistrationDates } from '@/hooks/useAdminEventRegistratio
 import { useAdminEventRegistrationGroups } from '@/hooks/useAdminEventRegistrationGroups'
 import { errorSnackbarOptions } from '@/lib/client/snackbar'
 import { rowSelectionModel } from '@/lib/datagrid'
-import { eventRegistrationDateKey, isEntryEditingClosed, isPaymentWindowOpen } from '@/lib/event'
+import {
+  eventRegistrationDateKey,
+  formatTypeOf,
+  getEventStateForClass,
+  isEntryEditingClosed,
+  isPaymentWindowOpen,
+} from '@/lib/event'
+import { isEventClass } from '@/lib/eventClass'
 import {
   GROUP_KEY_CANCELLED,
   GROUP_KEY_RESERVE,
   getRegistrationClass,
   getRegistrationGroupKey,
-  isRegistrationClass,
 } from '@/lib/registration'
 import { isConfirmedEvent } from '@/lib/typeGuards'
 import { NullComponent } from '../../components/NullComponent'
@@ -232,13 +238,15 @@ const ClassEntrySelection = ({
         if (!reg) return
         setPendingMoveId(id)
         try {
-          await actions.saveGroups(event.id, [
+          const saved = await actions.saveGroups(event.id, [
             {
               group: { key: GROUP_KEY_RESERVE },
               id,
             },
           ])
-          enqueueSnackbar(t('registration.movedToReserve', { name: reg.dog.name }), { variant: 'success' })
+          // A move that failed or was refused has said so already; it is no move to report done.
+          if (saved !== false)
+            enqueueSnackbar(t('registration.movedToReserve', { name: reg.dog.name }), { variant: 'success' })
         } catch (error) {
           console.error('Failed to move to reserve:', error)
           enqueueSnackbar(t('registration.moveToReserveFailed'), errorSnackbarOptions)
@@ -306,7 +314,6 @@ const ClassEntrySelection = ({
     registrations,
     saveGroups: actions.saveGroups,
     setSelectedRegistrationId,
-    state,
   })
   const stateText = state ? t(`event.states.${state}`) : ''
 
@@ -321,11 +328,12 @@ const ClassEntrySelection = ({
         event,
         fromGroupKey: getRegistrationGroupKey(registration),
         registration,
-        state,
+        // The dog's own class, as the server mails by it (KOE-1722): on the all-classes tab `state` is the event's.
+        state: getEventStateForClass(event, getRegistrationClass(registration, event)),
         t,
         toGroupKey,
       }),
-    [confirm, event, state, t]
+    [confirm, event, t]
   )
 
   const handleMoveToGroup = useCallback(
@@ -361,16 +369,16 @@ const ClassEntrySelection = ({
           throw new Error('Moving the registration to the day failed')
         }
         // On the whole-trial tab the numbers belong to the dog's own class (KOE-912).
-        const numberClass = eventClass ?? getRegistrationClass(registration)
+        const numberClass = eventClass ?? getRegistrationClass(registration, event)
         await eventActions.enterStartNumbers(event.id, {
-          ...(isRegistrationClass(numberClass) ? { eventClass: numberClass } : {}),
+          ...(isEventClass(event, numberClass) ? { eventClass: numberClass } : {}),
           numbers: [{ id: registration.id, startNumber: position }],
         })
       } finally {
         setPendingMoveId(undefined)
       }
     },
-    [actions, confirmPlaceMessage, event.id, eventClass, groups, moveToPositionDay, eventActions.enterStartNumbers]
+    [actions, confirmPlaceMessage, event, eventClass, groups, moveToPositionDay, eventActions.enterStartNumbers]
   )
 
   const handleMoveToPosition = useCallback(
@@ -439,7 +447,7 @@ const ClassEntrySelection = ({
         }}
       >
         {groups.map((group) => {
-          const issues = getNouGroupRuleIssues(event.eventType, registrationsByGroup[group.key] ?? [])
+          const issues = getNouGroupRuleIssues(formatTypeOf(event), registrationsByGroup[group.key] ?? [])
 
           return (
             <Fragment key={group.key}>
