@@ -92,7 +92,8 @@ it('follows the additional message as it is typed (KOE-1628)', async () => {
   await screen.getByRole('textbox').fill('Tervetuloa kokeeseen')
 
   await expectPreview('Esikatselu', 'Tervetuloa kokeeseen')
-  await expect.poll(() => frame?.clientHeight).toBeGreaterThan(heightWithoutMessage)
+  await expect.poll(() => frame?.clientHeight).not.toBe(heightWithoutMessage)
+  expect(frame?.clientHeight).toBeGreaterThan(heightWithoutMessage)
 })
 
 // Recipients picked VOI first still name their classes as ALO, AVO, VOI (KOE-1596).
