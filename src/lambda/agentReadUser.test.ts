@@ -135,10 +135,10 @@ describe('the agents’ read-only user', () => {
   })
 
   it('has this policy and the sign-in only, and no access key', () => {
-    expect(listField(recordField(recordField(resources, 'AgentUser'), 'Properties'), 'ManagedPolicyArns')).toEqual([
-      'arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess',
-      { Ref: 'AgentReadPolicy' },
-    ])
+    expect(recordField(resources, 'AgentUser').Properties).toEqual({
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess', { Ref: 'AgentReadPolicy' }],
+      UserName: 'koekalenteri-agent',
+    })
     expect(
       Object.values(resources)
         .filter(isRecord)
@@ -151,6 +151,7 @@ describe('the agents’ read-only user', () => {
     const refused = listField(statement('Never'), 'Action')
 
     expect(allowed.length).toBeGreaterThan(0)
+    expect(statements.filter((item) => 'NotAction' in item)).toEqual([])
     expect(allowed.filter((action) => refused.includes(action) || String(action).startsWith('sts:'))).toEqual([])
     expect(
       allowed.filter(

@@ -111,7 +111,7 @@ dev, with the contact details that dev's events and entries hold. It cannot chan
 refused the tables and function logs of test and prod (the functions log the rows they write), dev's
 user, user link, judge, official and email suppression tables, parameter and secret values, the
 functions' environment variables, the stack events, which carry them too, and the files in the buckets.
-Dev's logs hold every row a function writes, so a user, a judge or a suppressed address written in dev
+Dev's logs hold the rows the functions write one at a time, so a user, a judge or a suppressed address written in dev
 is seen there although its table is refused.
 Deploy it by hand with administrator credentials, as a stack of its own:
 
