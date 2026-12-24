@@ -456,21 +456,6 @@ and say which part of the aim the change serves when it adds something new.
   since no write template can carry it. A function that calls `authorize()` carries `- !Ref AuthorizePolicy`
   (`template/policies/authorize-policy.yaml`) for the user, user link and data version tables; a
   broadcast needs `- !Ref WebSocketPolicy`.
-- Every IAM role of the stack carries the permissions boundary `koekalenteri-stack-boundary`
-  (`StackBoundary` in `aws/github-deploy-role.yaml`, KOE-1612). A function's role gets it from the
-  Globals; a `ScheduleV2` event and an `AWS::IAM::Role` name it in `PermissionsBoundary` themselves.
-  `src/lambda/stackBoundary.test.ts` fails on a role without it, on a grant outside it, and on a
-  part of the boundary no grant needs. A grant added to the boundary is deployed by hand before the
-  merge (`aws/README.md`), so say so in the PR. One the templates drop or narrow stays in the
-  boundary, named with its resource in the test's `STILL_DEPLOYED`, until no stack runs a version that
-  was deployed with the boundary and still uses it. The test reads the roles with
-  `src/lambda/test-utils/templateRoles.ts`, which refuses a function property, event or policy it does
-  not know: teach it what SAM generates for it.
-- The deploy role (`aws/github-deploy-role.yaml`) has its actions on Amplify, API Gateway and Cognito one
-  by one (KOE-1612). `src/lambda/deployRole.test.ts` fails on a resource type of these services that is
-  not in its table, and on a workflow's `aws` call to them that the role may not make: add the actions of
-  the type's CloudFormation schema to both, and deploy the template by hand before the merge
-  (`aws/README.md`), so say so in the PR.
 - The same walk names the environment variables the code reads (`process.env.X`), and the same test
   fails on a variable a function reads that neither the Globals nor its own `Environment` block set,
   naming the read and its call chain (`PaymentVerifyFunction reads REGISTRATION_EDIT_TOKEN_SECRET
@@ -501,6 +486,22 @@ and say which part of the aim the change serves when it adds something new.
   `template/<name>`, `configuration-set/<name>`); `arn:aws:` or the long `Fn::Sub` form fails it.
   The walk refuses a `getSSMParams` call whose list it cannot read (a computed name, a spread, a
   list not written out in the call).
+- Every IAM role of the stack carries the permissions boundary `koekalenteri-stack-boundary`
+  (`StackBoundary` in `aws/github-deploy-role.yaml`, KOE-1612). A function's role gets it from the
+  Globals; a `ScheduleV2` event and an `AWS::IAM::Role` name it in `PermissionsBoundary` themselves.
+  `src/lambda/stackBoundary.test.ts` fails on a role without it, on a grant outside it, and on a
+  part of the boundary no grant needs. A grant added to the boundary is deployed by hand before the
+  merge (`aws/README.md`), so say so in the PR. One the templates drop or narrow stays in the
+  boundary, named with its resource in the test's `STILL_DEPLOYED`, until no stack runs a version that
+  was deployed with the boundary and still uses it. The test reads the roles with
+  `src/lambda/test-utils/templateRoles.ts`, which refuses a function property, event or policy it does
+  not know: teach it what SAM generates for it.
+- The deploy role (`aws/github-deploy-role.yaml`) has its actions on Amplify, API Gateway and Cognito one
+  by one (KOE-1612). `src/lambda/deployRole.test.ts` fails on a resource type of these services that is
+  not in its table, and on a workflow's `aws` call to them that is not in its map: add the type's or the
+  call's actions there and to the role. The template is deployed by hand from `origin/main`, or, before a
+  merge that needs it, from the rebased branch (`aws/README.md`); a new action needs it before the
+  merge, so say so in the PR.
 - A CloudWatch alarm (`AWS::CloudWatch::Alarm`) carries `Condition: IsNotTestStage`, and
   `AlarmActions` and `OKActions` on `- !Ref AlarmTopic` (`template/alarm-topic.yaml`), which mails
   the stack parameter `AlarmEmail` (the repository secret `ALARM_EMAIL`). Test has no alarms; dev's

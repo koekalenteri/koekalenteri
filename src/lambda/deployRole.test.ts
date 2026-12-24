@@ -41,7 +41,7 @@ const apiResource = (collection: string): Needs => ({
  * What CloudFormation calls to create, read, update, delete and list a resource of the type, from the
  * handlers of its schema (https://schema.cloudformation.eu-north-1.amazonaws.com/aws-amplify-app.json and
  * so on), on the resources of the Service Authorization Reference. The actions of other services, and the
- * two in KEPT, are left out.
+ * two in LEFT_OUT, are left out.
  */
 const NEEDS: Record<string, Needs> = {
   'AWS::Amplify::App': {
@@ -95,8 +95,10 @@ const NEEDS: Record<string, Needs> = {
   },
 }
 
-/** Deletes a user pool with its users, or the app: in the schemas, but no deploy needs them. */
-const KEPT = ['amplify:DeleteApp', 'cognito-idp:DeleteUserPool']
+/** In the schemas, but left out of the role on purpose. */
+const LEFT_OUT = ['amplify:DeleteApp', 'cognito-idp:DeleteUserPool']
+
+const byName = (a: string, b: string) => a.localeCompare(b)
 
 const grantsOf = (needs: Needs) =>
   Object.entries(needs).flatMap(([resource, text]) => {
@@ -124,25 +126,52 @@ const deployedTypes = (templateText: string) => {
     }
     return /^AWS::(?:Amplify|ApiGateway|Cognito|Serverless::(?!Function$))/.test(type) ? [type] : []
   })
-  return [...new Set(types)].sort((a, b) => a.localeCompare(b))
+  return [...new Set(types)].sort(byName)
 }
 
-/** The AWS CLI calls of the workflows to these services, `aws amplify start-job` as `amplify:StartJob`. */
-const workflowActions = () => {
-  const directory = '.github/workflows'
-  const text = readdirSync(directory)
-    .map((file) => readFileSync(`${directory}/${file}`, 'utf8'))
-    .join('\n')
-  const calls = text.matchAll(/\baws (amplify|apigateway|apigatewayv2|cognito-identity|cognito-idp) ([a-z-]+)/g)
+/** The actions the workflows call themselves, by the resource each acts on. */
+const WORKFLOW_CALLS: Record<string, string> = {
+  'amplify:GetJob': JOB,
+  'amplify:StartJob': JOB,
+}
+
+/** The AWS CLI calls to these services in a script, `aws amplify start-job` as `amplify:StartJob`. */
+const cliCalls = (script: string) => {
+  const calls = script
+    .replaceAll(/\\\n\s*/g, ' ')
+    .matchAll(
+      /\baws +(?:--[\w-]+(?:[= ][^\s-]\S*)? +)*(amplify|apigateway|apigatewayv2|cognito-identity|cognito-idp) +([a-z][a-z\d-]*)/g
+    )
   return [...calls].map(([, service, command]) => {
     const name = command.replaceAll(/(?:^|-)([a-z])/g, (_, letter: string) => letter.toUpperCase())
     return `${service}:${name}`
   })
 }
 
+const workflowCalls = () => {
+  const directory = '.github/workflows'
+  return readdirSync(directory).flatMap((file) => cliCalls(readFileSync(`${directory}/${file}`, 'utf8')))
+}
+
+describe('the calls of the workflows', () => {
+  it('are all in the map above, and the map has no other', () => {
+    expect([...new Set(workflowCalls())].sort(byName)).toEqual(Object.keys(WORKFLOW_CALLS).sort(byName))
+  })
+
+  it.each([
+    ['aws amplify start-job --app-id x', ['amplify:StartJob']],
+    ['aws --region eu-north-1 cognito-idp list-users', ['cognito-idp:ListUsers']],
+    ['aws --region="$REGION" --no-cli-pager cognito-idp list-users', ['cognito-idp:ListUsers']],
+    ['aws \\\n  --output json \\\n  apigatewayv2 get-apis', ['apigatewayv2:GetApis']],
+    ['aws lambda invoke --function-name amplify get-job', []],
+  ])('are read from %j', (script, calls) => {
+    expect(cliCalls(script)).toEqual(calls)
+  })
+})
+
 describe('the types of the template', () => {
   it('are all in the table above, and the table has no other', () => {
-    expect(deployedTypes(buildTemplate())).toEqual(Object.keys(NEEDS).sort((a, b) => a.localeCompare(b)))
+    expect(deployedTypes(buildTemplate())).toEqual(Object.keys(NEEDS).sort(byName))
   })
 
   it('include what SAM generates', () => {
@@ -184,10 +213,9 @@ describe.each(['false', 'true'])('the deploy role with RequireBoundary %s', (req
   })
 
   it('may do what the workflows call themselves', () => {
-    const actions = workflowActions()
+    const refused = Object.entries(WORKFLOW_CALLS).filter(([action, resource]) => !isAllowed(action, resource))
 
-    expect(actions).toEqual(['amplify:StartJob', 'amplify:GetJob'])
-    expect(actions.filter((action) => !isAllowed(action, JOB))).toEqual([])
+    expect(refused).toEqual([])
   })
 
   it('has no wildcard in the actions of these services', () => {
@@ -203,7 +231,7 @@ describe.each(['false', 'true'])('the deploy role with RequireBoundary %s', (req
       ...Object.values(NEEDS)
         .flatMap(grantsOf)
         .map(({ action }) => action),
-      ...workflowActions(),
+      ...Object.keys(WORKFLOW_CALLS),
     ])
     const granted = statements.flatMap(({ actions }) => actions.filter(ofServices))
 
@@ -212,17 +240,19 @@ describe.each(['false', 'true'])('the deploy role with RequireBoundary %s', (req
 
   // A wider pattern still covers what is needed, so the comparisons above cannot see one.
   it('is limited to these resources', () => {
-    expect([...new Set(statements.filter(inServices).flatMap(({ resources }) => resources))]).toEqual([
-      `arn:aws:amplify:${HERE}:apps/*`,
-      REST_APIS,
-      `${REST_APIS}/*`,
-      WS_APIS,
-      `${WS_APIS}/*`,
-      `${API_GATEWAY}/tags/*`,
-      `arn:aws:cognito-identity:${HERE}:identitypool/*`,
-      `arn:aws:cognito-idp:${HERE}:userpool/*`,
-      '*',
-    ])
+    expect([...new Set(statements.filter(inServices).flatMap(({ resources }) => resources))].sort(byName)).toEqual(
+      [
+        `arn:aws:amplify:${HERE}:apps/*`,
+        REST_APIS,
+        `${REST_APIS}/*`,
+        WS_APIS,
+        `${WS_APIS}/*`,
+        `${API_GATEWAY}/tags/*`,
+        `arn:aws:cognito-identity:${HERE}:identitypool/*`,
+        `arn:aws:cognito-idp:${HERE}:userpool/*`,
+        '*',
+      ].sort(byName)
+    )
   })
 
   it('has on every resource only what IAM authorizes on none', () => {
@@ -240,7 +270,7 @@ describe.each(['false', 'true'])('the deploy role with RequireBoundary %s', (req
   })
 
   it.each([
-    ...KEPT,
+    ...LEFT_OUT,
     'cognito-identity:GetCredentialsForIdentity',
     'cognito-identity:GetOpenIdTokenForDeveloperIdentity',
     'cognito-idp:AdminAddUserToGroup',

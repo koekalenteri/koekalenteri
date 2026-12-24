@@ -3,15 +3,10 @@ import type { PolicyStatement } from './templateRoles'
 
 /**
  * Whether an IAM pattern covers a value. The value may be a pattern itself: its wildcards are compared
- * as plain characters, which only another wildcard covers.
+ * as plain characters, which only another wildcard covers. IAM's other wildcard, `?`, is not one here.
  */
 export const covers = (pattern: string, value: string) =>
-  new RegExp(
-    `^${pattern
-      .replaceAll(/[$()+.[\\\]^{|}]/g, String.raw`\$&`)
-      .replaceAll('*', '.*')
-      .replaceAll('?', '.')}$`
-  ).test(value)
+  new RegExp(`^${pattern.replaceAll(/[$()+.?[\\\]^{|}]/g, String.raw`\$&`).replaceAll('*', '.*')}$`).test(value)
 
 /** IAM reads action names without regard to case, resources as written. */
 export const coversAction = (pattern: string, action: string) => covers(pattern.toLowerCase(), action.toLowerCase())

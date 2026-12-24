@@ -5,14 +5,13 @@ describe('covers', () => {
     ['*', 'a:b/c'],
     ['table/*-dev', 'table/event-dev'],
     ['table/*', 'table/*-dev'],
-    ['a?c', 'abc'],
   ])('%s covers %s', (pattern, value) => {
     expect(covers(pattern, value)).toBe(true)
   })
 
   it.each([
     ['table/*-dev', 'table/event-device'],
-    ['a?c', 'ac'],
+    ['a?', 'a*'],
     ['a.c', 'abc'],
     ['apps/*', '*'],
     ['Apps', 'apps'],

@@ -1,19 +1,13 @@
 # The role GitHub Actions deploys Koekalenteri with (KOE-1349), what it may do (KOE-1572), and the
 # permissions boundary of the roles it creates (KOE-1612).
-# Deployed by hand with administrator credentials, as it is on origin/main and with no parameter
-# overrides:
-#
-#   git fetch origin
-#   git show origin/main:aws/github-deploy-role.yaml > "$TMPDIR/github-deploy-role.yaml"
-#   aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
-#     --template-file "$TMPDIR/github-deploy-role.yaml" --capabilities CAPABILITY_NAMED_IAM
+# Deployed by hand with administrator credentials, from origin/main, or, before a merge that needs it,
+# from that branch rebased on origin/main; the command is in aws/README.md.
 #
 # A parameter left out keeps the value the stack has. The stack in the account owns the GitHub OIDC
 # provider, so ProviderExists stays false: with true, CloudFormation deletes the provider and no job
 # can assume the role. RequireBoundary is turned on when dev, test and prod have all been deployed
-# with the boundary on their roles, and off only to deploy a version from before it; the steps, and the
-# way back, are in aws/README.md. An older template drops the parameters it does not have, and what
-# they required.
+# with the boundary on their roles, and off only to deploy a version from before it or to go back
+# (aws/README.md). An older template drops the parameters it does not have, and what they required.
 #
 # The policies keep the deploy to the koekalenteri-dev, -test and -prod stacks and their resources.
 # While RequireBoundary is false they are a guard against mistakes, not a security boundary: the
@@ -422,10 +416,8 @@ Resources:
           # of other services (KMS, CodeCommit, CloudFront, Secrets Manager) for settings the templates do
           # not use: those are left out.
           #
-          # cognito-idp:DeleteUserPool and amplify:DeleteApp are left out on purpose. No update of a stack
-          # deletes or replaces its user pool or app, and the repository cannot rebuild what they hold. When
-          # the first deploy of a new stack fails, its rollback stops at these two, and an administrator
-          # deletes the stack.
+          # cognito-idp:DeleteUserPool and amplify:DeleteApp are left out on purpose: a stack update or
+          # rollback run with this role cannot delete the user pool or the app.
           #
           # StartJob and GetJob are the frontend build of release.yml, not CloudFormation's.
           - Sid: AmplifyApps
