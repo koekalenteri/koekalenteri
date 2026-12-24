@@ -48,12 +48,23 @@
         # place -- an `nvm` call in the build spec is not the way, nvm is not on PATH in the image.
         - Name: _CUSTOM_IMAGE
           Value: node:24
+      # script-src keeps 'unsafe-eval' for the message preview of SendMessageDialog.tsx: it renders the
+      # email template with Handlebars.compile, which builds a function from source text. The reason is
+      # written here because a comment inside the literal below would become part of its value.
       CustomHeaders: !Sub |-
         customHeaders:
           - pattern: '**'
             headers:
               - key: 'Content-Security-Policy'
                 value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://resources.paytrail.com https://flagcdn.com; font-src 'self' data:; connect-src 'self' https://*.execute-api.${AWS::Region}.amazonaws.com wss://*.execute-api.${AWS::Region}.amazonaws.com https://*.auth.${AWS::Region}.amazoncognito.com https://*.koekalenteri.snj.fi https://cognito-idp.${AWS::Region}.amazonaws.com https://cognito-identity.${AWS::Region}.amazonaws.com https://sts.${AWS::Region}.amazonaws.com https://dataplane.rum.${AWS::Region}.amazonaws.com; form-action 'self' https:; manifest-src 'self'; worker-src 'self'; upgrade-insecure-requests"
+              - key: 'Strict-Transport-Security'
+                value: 'max-age=31536000; includeSubDomains'
+              - key: 'X-Content-Type-Options'
+                value: 'nosniff'
+              - key: 'Referrer-Policy'
+                value: 'strict-origin-when-cross-origin'
+              - key: 'Permissions-Policy'
+                value: 'camera=(), microphone=(), geolocation=()'
       CustomRules:
         - Source: "/.well-known/apple-developer-merchantid-domain-association"
           Status: "200"
