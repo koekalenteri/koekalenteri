@@ -4,7 +4,7 @@ import { enqueueSnackbar } from 'notistack'
 import { redirect } from 'react-router'
 import { verifyPayment } from '../api/payment'
 import { reportError } from '../lib/client/error'
-import { forgetPaymentEditToken, readPaymentEditToken } from '../lib/client/storage'
+import { readPaymentEditToken } from '../lib/client/storage'
 import { Path } from '../routeConfig'
 
 export const paymentResultLoader = async ({ request }: LoaderFunctionArgs) => {
@@ -28,8 +28,6 @@ export const paymentResultLoader = async ({ request }: LoaderFunctionArgs) => {
     if (response?.eventId && response.registrationId) {
       const { eventId, registrationId } = response
       const editToken = response.editToken ?? readPaymentEditToken(eventId, registrationId) ?? returnEditToken
-      // Every way on from here has the token in its address, and paying again keeps it anew.
-      forgetPaymentEditToken(eventId, registrationId)
       const registration = {
         eventId,
         id: registrationId,

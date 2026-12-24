@@ -72,9 +72,9 @@ const paymentEditTokenKey = (eventId: string, registrationId: string) => `paymen
 
 /**
  * Keeps a registration's edit token in this tab over a visit to the payment provider, whose return
- * address does not carry it (KOE-1625). Where the session storage cannot be written the token is not
- * kept: nothing in memory outlives leaving the page, and the return still gets the token from
- * PaymentVerify.
+ * address does not carry it (KOE-1625). It stays for the tab's life, so the same return can be opened
+ * again. Where the session storage cannot be written the token is not kept, as nothing in memory
+ * outlives leaving the page: the return then has it only when PaymentVerify can answer with it.
  */
 export const keepPaymentEditToken = (eventId: string, registrationId: string, editToken: string) => {
   try {
@@ -89,13 +89,5 @@ export const readPaymentEditToken = (eventId: string, registrationId: string): s
     return sessionStorage.getItem(paymentEditTokenKey(eventId, registrationId)) ?? undefined
   } catch {
     return undefined
-  }
-}
-
-export const forgetPaymentEditToken = (eventId: string, registrationId: string) => {
-  try {
-    sessionStorage.removeItem(paymentEditTokenKey(eventId, registrationId))
-  } catch {
-    // Nothing could be kept there either.
   }
 }

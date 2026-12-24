@@ -464,7 +464,7 @@ describe('PaymentPage', () => {
         const blocked = vi.fn(() => {
           throw new DOMException('blocked', 'SecurityError')
         })
-        vi.stubGlobal('sessionStorage', { clear: () => {}, getItem: blocked, removeItem: blocked, setItem: blocked })
+        vi.stubGlobal('sessionStorage', { clear: () => {}, getItem: blocked, setItem: blocked })
 
         await expect(choosePaymentMethod()).resolves.toBe(true)
 

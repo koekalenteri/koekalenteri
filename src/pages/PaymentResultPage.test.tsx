@@ -1,7 +1,7 @@
 import type { LoaderFunctionArgs } from 'react-router'
 import { enqueueSnackbar } from 'notistack'
 import { verifyPayment } from '../api/payment'
-import { keepPaymentEditToken, readPaymentEditToken } from '../lib/client/storage'
+import { keepPaymentEditToken } from '../lib/client/storage'
 import { paymentResultLoader } from './PaymentResultPage'
 
 vi.mock('../api/payment', () => ({
@@ -125,7 +125,7 @@ describe('paymentResultLoader', () => {
       return paymentResultLoader({
         context: {},
         params: {},
-        pattern: '/p/cancel',
+        pattern: new URL(url).pathname,
         request,
         url: new URL(request.url),
       })
@@ -173,33 +173,47 @@ describe('paymentResultLoader', () => {
       expect(response.headers.get('Location')).toBe('/p/event-1/registration-1')
     })
 
-    it.each(['ok', 'error', 'refused'] as const)(
-      'is forgotten once a return answered %s is handled',
-      async (status) => {
-        keepPaymentEditToken('event-1', 'registration-1', 'stored-token')
-        vi.mocked(verifyPayment).mockResolvedValue({ ...answer, status })
-
-        await returnTo(NEW_ADDRESS)
-
-        expect(readPaymentEditToken('event-1', 'registration-1')).toBeUndefined()
-      }
-    )
-
-    it('stays stored when the return could not be verified at all', async () => {
+    // The payer lands on the entry's page, not the payment page, when the provider reported a payment.
+    it('is the stored one after a successful return that could not be verified', async () => {
       keepPaymentEditToken('event-1', 'registration-1', 'stored-token')
-      vi.mocked(verifyPayment).mockRejectedValue(new Error('offline'))
+      vi.mocked(verifyPayment).mockResolvedValue({ ...answer, status: 'error' })
 
-      const response = await returnTo(NEW_ADDRESS)
+      const response = await returnTo('https://example.test/p/success?checkout-status=ok&signature=signature')
 
-      expect(response.headers.get('Location')).toBe('/')
-      expect(readPaymentEditToken('event-1', 'registration-1')).toBe('stored-token')
+      expect(response.headers.get('Location')).toBe(
+        '/r/event-1/registration-1/access/stored-token/saved?payment=verifying'
+      )
+    })
+
+    it.each(['error', 'refused'] as const)('is there again when a return answered %s is reopened', async (status) => {
+      keepPaymentEditToken('event-1', 'registration-1', 'stored-token')
+      vi.mocked(verifyPayment).mockResolvedValue({ ...answer, status })
+
+      const first = await returnTo(NEW_ADDRESS)
+      const second = await returnTo(NEW_ADDRESS)
+
+      expect(first.headers.get('Location')).toBe('/p/event-1/registration-1/access/stored-token')
+      expect(second.headers.get('Location')).toBe('/p/event-1/registration-1/access/stored-token')
+    })
+
+    it('is there for a second try after the verify request itself failed', async () => {
+      keepPaymentEditToken('event-1', 'registration-1', 'stored-token')
+      vi.mocked(verifyPayment)
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ ...answer, status: 'error' })
+
+      const first = await returnTo(NEW_ADDRESS)
+      const second = await returnTo(NEW_ADDRESS)
+
+      expect(first.headers.get('Location')).toBe('/')
+      expect(second.headers.get('Location')).toBe('/p/event-1/registration-1/access/stored-token')
     })
 
     it('comes from the response when the session storage throws', async () => {
       const blocked = () => {
         throw new DOMException('blocked', 'SecurityError')
       }
-      vi.stubGlobal('sessionStorage', { getItem: blocked, removeItem: blocked, setItem: blocked })
+      vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked })
       vi.mocked(verifyPayment).mockResolvedValue({ ...answer, editToken: 'verified-token', status: 'error' })
 
       const response = await returnTo(NEW_ADDRESS)
