@@ -293,9 +293,11 @@ describe('template', () => {
     ['LogoutURLs', 'logout'],
   ])('lists localhost in %s on dev only, and the hosted addresses on every stage', (property, path) => {
     const [client] = resourcesOfType('AWS::Cognito::UserPoolClient')
-    const urls = new RegExp(String.raw`^ {6}${property}:\n((?: {8}- .+\n)+)`, 'm').exec(client)?.[1] ?? ''
+    // Every line up to the next property, so an address after a comment or a blank line counts too.
+    const list = new RegExp(String.raw`^ {6}${property}:\n((?:(?! {0,6}\w).*\n)*)`, 'm').exec(client)?.[1] ?? ''
+    const urls = list.split('\n').filter((line) => !/^\s*(?:#|$)/.test(line))
 
-    expect(urls.trimEnd().split('\n')).toEqual([
+    expect(urls).toEqual([
       `        - !If [IsDevStage, 'http://localhost:3000/${path}', !Ref AWS::NoValue]`,
       `        - !Join ['', ['https://', !Ref Branch, '.', !GetAtt AmplifyApp.DefaultDomain, '/${path}']]`,
       `        - !Join ['', ['https://', !Ref CustomDomain, '/${path}']]`,

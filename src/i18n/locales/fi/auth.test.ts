@@ -18,7 +18,7 @@ const NO_MFA =
   'MFA is optional and the app has no view for setting it up: the confirm sign in, select MFA and setup routes are never reached'
 const NO_PHONE = 'the user pool has no phone number and sends no SMS'
 const NO_PASSWORDLESS =
-  'the pool client allows USER_PASSWORD_AUTH only, so the passwordless and passkey views never open'
+  'the login signs in with SRP and the client does not allow USER_AUTH, so the passwordless and passkey views never open'
 const NO_ATTRIBUTE = 'sign-up asks for the email and password only, and the pool requires no other attribute'
 const NO_PROVIDER = 'Google is the only social provider'
 const NO_USERNAME = 'the login mechanism is the email, never a username'
@@ -112,6 +112,8 @@ const shownOutsideTheLists: Record<string, string> = {
   'Code *': 'label of the code field on confirm reset password and confirm verify user (formFields/defaults)',
   'Enter your email':
     'label and placeholder of the forgot password field, built from the email label (formFields/defaults)',
+  'Incorrect username or password.':
+    'Cognito error for a wrong password and, with PreventUserExistenceErrors, an unknown email, shown as is',
   'Invalid verification code provided, please try again.': 'Cognito error for a wrong code, shown as is',
   'New Password': 'label and placeholder of the new password on confirm reset password (formFields/defaults)',
   'Password is hidden': 'state of a password field, passed to it by src/pages/loginPage/passwordFormFields.ts',
