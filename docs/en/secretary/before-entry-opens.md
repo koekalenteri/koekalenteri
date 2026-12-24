@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/EventCreatePage.tsx
   - src/pages/admin/EventEditPage.tsx
   - src/pages/admin/OrganizerListPage.tsx
-sourceHash: c5846b
+sourceHash: 82dc7e
 ---
 
 Once a trial has been created in the calendar, the secretary's job before entry opens is to make
@@ -68,14 +68,11 @@ required is in place. Go through the sections and check in particular:
 - **{t:event.teamCompetition}**: tick this when an unofficial trial is a team competition, before entry
   opens. The entry form then asks for the dog's team, and the teams are put together after entry
   ([Teams](/docs/secretary/after-entry-closes)). The choice goes when the trial's type changes to an
-  official one. An official trial that already asked for the team keeps the choice until it is taken
-  off. It then leaves the form and cannot be turned on again; before the save, **{t:cancel}** brings it
-  back,
+  official one,
 - **{t:event.retrieveType}**: whether the trial or training is held with game or with dummies.
   Entrants see it in the trial's details. A NOME-B trial has to say it. An unofficial trial or a
   training can leave it at *{t:event.retrieveTypes.unspecified}*, and entrants are then shown nothing.
-  The other official trials do not have the choice. When a NOME-B trial is changed to an unofficial
-  one, the choice is cleared and can be made again,
+  The other official trials do not have the choice,
 - **{t:event.ownClasses.title}**: an unofficial trial can have classes of its own, for example YKS
   and VET. **{t:event.ownClasses.add}** adds a class, which gets a code and a name in Finnish and,
   if wanted, in English. The code is written in capitals, starts with a letter, has at most 10

@@ -74,14 +74,10 @@ jäänyt lohko tai aaltosulje, ja lisäksi
 - muu lohko kuin `if`, `unless` tai `each`
 - osapohja (`{{> nimi}}`).
 
-Aiemmin tallennettu pohja toimii ennallaan, kunnes se tallennetaan uudelleen.
-
 Löydökset saa myös luettelona editorin alle näppäimillä Ctrl-Shift-M (Macissa Cmd-Shift-M).
 **{t:save}** ottaa pohjan käyttöön heti seuraavasta viestistä alkaen; jos pohja ei kelpaa,
 painikkeiden yläpuolelle tulee ilmoitus, joka kertoo kielen ja syyn sekä rivin silloin, kun se on
 tiedossa, ja editori vaihtaa sen kielen välilehdelle. **{t:cancel}** palauttaa tallennetun version.
 
 Uusi viestipohja tulee koekalenterin version mukana valmiiksi kirjoitettuna, ja se on käytössä
-heti kun versio on otettu käyttöön. Uusi versio ei korvaa jo olemassa olevaa pohjaa. Joukkueen rivi
-lisätään kerran pohjaan, jossa ei vielä ole kenttää `teamName` ja jonka taulukossa on yksi Koira-rivi
-rekisterinumeroineen. Muu teksti pysyy ennallaan, ja rivin voi poistaa: se ei tule takaisin.
+heti kun versio on otettu käyttöön. Uusi versio ei korvaa jo olemassa olevaa pohjaa.
