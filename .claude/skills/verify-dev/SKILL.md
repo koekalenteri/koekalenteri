@@ -207,8 +207,9 @@ commit and file as a Markdown link (`AGENTS.md`, "Every reference in a Jira comm
 Attach the screenshots from `.playwright-mcp/<KEY>/` first
 (`POST /rest/api/3/issue/<KEY>/attachments`, header `X-Atlassian-Token: no-check`, the file as
 the multipart field `file`) and name them in the comment. Post the comment with the Atlassian MCP
-tool `addCommentToJiraIssue` (`cloudId` `koekalenteri.atlassian.net`, `contentFormat:
-"markdown"`): the REST endpoint `POST /rest/api/3/issue/<KEY>/comment` takes only ADF and answers
+tool `addOrEditJiraIssueComment` (`cloudId` `https://koekalenteri.atlassian.net`, the body in
+`commentBody` as Markdown, and `contentFormat: "markdown"` when the tool's schema has that
+parameter): the REST endpoint `POST /rest/api/3/issue/<KEY>/comment` takes only ADF and answers
 a Markdown body with 400 "Comment body is not valid!". Move the issue only after the comment is
 in.
 

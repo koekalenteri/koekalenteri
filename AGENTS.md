@@ -413,7 +413,7 @@ and say which part of the aim the change serves when it adds something new.
 ### Every reference in a Jira comment is a link
 
 - Asked for by the testers: an issue key, a commit or a file named in a comment must be clickable.
-  Write them as Markdown links and post with `contentFormat: "markdown"` — the converter turns them
+  Write them as Markdown links and post the comment as Markdown — the converter turns them
   into real ADF link marks:
   `[KOE-740](https://koekalenteri.atlassian.net/browse/KOE-740)`,
   `[90a933ee](https://github.com/koekalenteri/koekalenteri/commit/90a933ee)`,
