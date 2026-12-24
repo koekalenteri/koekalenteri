@@ -168,7 +168,10 @@ describe('putRegistrationGroupsLambda', () => {
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
   const mockConsoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
+  const { stageName } = CONFIG
+
   afterEach(() => {
+    CONFIG.stageName = stageName
     vi.clearAllMocks()
     for (const write of Object.values(writeMocks)) write.mockReset()
     mockSend.mockImplementation(async () => ({ failed: [], ok: [] }))
@@ -1003,7 +1006,7 @@ describe('putRegistrationGroupsLambda', () => {
   })
 
   /** Lifts the first ALO reserve into the participants of a class that has already been invited. */
-  const liftFirstAloReserve = async (payment: Partial<JsonRegistration>) => {
+  const liftFirstAloReserve = async (payment: Partial<JsonRegistration>, origin = 'https://other.example') => {
     const event = JSON.parse(JSON.stringify(eventWithALOClassInvited))
     authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
 
@@ -1035,7 +1038,7 @@ describe('putRegistrationGroupsLambda', () => {
     const res = await putRegistrationGroupsLambda(
       constructAPIGwEvent(
         [{ eventId: event.id, group: updated[5].group, id: updated[5].id }] as JsonRegistrationGroupInfo[],
-        { headers: { origin: 'https://other.example' }, pathParameters: { eventId: event.id } }
+        { headers: { origin }, pathParameters: { eventId: event.id } }
       )
     )
 
@@ -1091,15 +1094,24 @@ describe('putRegistrationGroupsLambda', () => {
     expect(res.statusCode).toBe(200)
   })
 
-  it('links to the configured frontend address when the request origin differs', async () => {
+  it.each([
+    [
+      'the configured frontend address when the request origin differs',
+      stageName,
+      'https://other.example',
+      CONFIG.frontendURL,
+    ],
+    ['the local frontend in the dev stage', 'dev', 'http://localhost:3000', 'http://localhost:3000'],
+  ])('links to %s', async (_address, stage, origin, address) => {
+    CONFIG.stageName = stage
     mockSend.mockImplementation(libRegistration.sendTemplatedEmailToEventRegistrations)
 
-    const { event, updated } = await liftFirstAloReserve({ paidAmount: 123, paymentStatus: 'SUCCESS' })
+    const { event, updated } = await liftFirstAloReserve({ paidAmount: 123, paymentStatus: 'SUCCESS' }, origin)
 
     const linksTo = ({ id }: Pick<JsonRegistration, 'id'>) =>
       expect.objectContaining({
-        link: expect.stringContaining(`${CONFIG.frontendURL}/r/${event.id}/${id}/access/`),
-        paymentLink: expect.stringContaining(`${CONFIG.frontendURL}/p/${event.id}/${id}/access/`),
+        link: expect.stringMatching(`^${address}/r/${event.id}/${id}/access/`),
+        paymentLink: expect.stringMatching(`^${address}/p/${event.id}/${id}/access/`),
       })
     const sent = [
       { registration: updated[5], template: 'picked' },

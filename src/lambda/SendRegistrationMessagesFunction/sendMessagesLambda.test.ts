@@ -142,6 +142,12 @@ describe('sendMessagesLambda', () => {
     state: 'draft',
   }
 
+  const { stageName } = CONFIG
+
+  afterEach(() => {
+    CONFIG.stageName = stageName
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     delete (mockEvent as Partial<JsonConfirmedEvent>).startListPublished
@@ -278,7 +284,16 @@ describe('sendMessagesLambda', () => {
     )
   })
 
-  it('links to the configured frontend address when the request origin differs', async () => {
+  it.each([
+    [
+      'the configured frontend address when the request origin differs',
+      stageName,
+      'https://other.example',
+      CONFIG.frontendURL,
+    ],
+    ['the local frontend in the dev stage', 'dev', 'http://localhost:3000', 'http://localhost:3000'],
+  ])('links to %s', async (_address, stage, origin, address) => {
+    CONFIG.stageName = stage
     const [registration] = jsonRegistrationsToEventWithParticipantsInvited
     mockReadEvent.mockResolvedValueOnce({ ...eventWithParticipantsInvited, organizer: { id: 'org-1' } })
     mockGetReadyRegistrationsByEventId.mockResolvedValueOnce([{ ...registration }])
@@ -295,7 +310,7 @@ describe('sendMessagesLambda', () => {
           template: 'invitation',
           text: '',
         }),
-        headers: { origin: 'https://other.example' },
+        headers: { origin },
       })
     )
 
@@ -307,9 +322,9 @@ describe('sendMessagesLambda', () => {
       CONFIG.emailFrom,
       expect.any(Array),
       expect.objectContaining({
-        invitationLink: expect.stringContaining(`${CONFIG.frontendURL}/r/${path}`),
-        link: expect.stringContaining(`${CONFIG.frontendURL}/r/${path}`),
-        paymentLink: expect.stringContaining(`${CONFIG.frontendURL}/p/${path}`),
+        invitationLink: expect.stringMatching(`^${address}/r/${path}`),
+        link: expect.stringMatching(`^${address}/r/${path}`),
+        paymentLink: expect.stringMatching(`^${address}/p/${path}`),
       }),
       expect.any(Array)
     )
