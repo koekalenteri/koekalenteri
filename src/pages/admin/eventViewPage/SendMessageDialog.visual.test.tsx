@@ -1,4 +1,5 @@
 import type { EmailTemplate, Language } from '@/types'
+import CssBaseline from '@mui/material/CssBaseline'
 import { ThemeProvider } from '@mui/material/styles'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
@@ -43,6 +44,7 @@ const registrationTemplate: EmailTemplate = {
 const renderDialog = (language: Language = 'fi', registrations = [registrationWithStaticDates]) =>
   render(
     <ThemeProvider theme={theme}>
+      <CssBaseline />
       <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales[language]}>
         <TestProvider
           initializeState={({ set }) => {
