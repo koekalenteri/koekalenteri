@@ -41,7 +41,7 @@ import {
   applyOwnerOverrides,
   assertEntryClass,
   assertEntryTeam,
-  authorizeRegistrationEdit,
+  authorizeRegistrationAccess,
   getRegistration,
   getRegistrationEditToken,
   hasRegistrationChanges,
@@ -289,7 +289,7 @@ const putRegistrationLambda = lambda('putRegistration', async (event) => {
   }
 
   if (existing) {
-    authorizeRegistrationEdit(event, existing)
+    authorizeRegistrationAccess(event, existing)
     if (operationRequest) request = { registration: applyPublicPatchRequest(existing, operationRequest), whole: true }
   }
   const { registration } = request

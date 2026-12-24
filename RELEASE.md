@@ -167,7 +167,7 @@ aws lambda get-function-configuration --function-name <a function of that stack>
 
 Until they are deleted by hand, the retained Secrets Manager secrets from before KOE-1604 hold it too.
 
-Without `--overwrite`, `put-parameter` refuses a name that exists; never pass it for this parameter. Changing the value invalidates every link issued with the previous one, and CloudFormation does not re-resolve a reference on its own: each function keeps the value it was deployed with until a deploy updates that function. Per-registration revocation increments `editTokenVersion` instead; a start number or station link is revoked by its own version.
+Without `--overwrite`, `put-parameter` refuses a name that exists; never pass it for this parameter. Changing the value invalidates every link issued with the previous one, and CloudFormation does not re-resolve a reference on its own: each function keeps the value it was deployed with until a deploy updates that function. Per-registration revocation increments `editTokenVersion` instead (a row stored without the field is at version 1); a start number or station link is revoked by its own version.
 
 If the signing secret is compromised, changing it is an intentional global revocation. Coordinate that operation with issuing replacement links to all affected participants, and make sure every function that reads the secret is updated by the deploy that follows.
 

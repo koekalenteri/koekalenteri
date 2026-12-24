@@ -398,7 +398,7 @@ export interface JsonRegistration extends JsonDbRecord {
   dog: JsonDog
   eventId: string
   eventType: string
-  /** Increment to revoke previously issued participant edit tokens. */
+  /** Increment to revoke previously issued participant edit tokens. A row stored without it is at version 1. */
   editTokenVersion?: number
   /** Raw participant edit token. Only present in participant-facing API responses. */
   editToken?: string

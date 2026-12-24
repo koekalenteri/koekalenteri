@@ -69,7 +69,8 @@ export function useRegistrationActions() {
       return saved
     },
 
-    reload: async ({ eventId, id }: Pick<Registration, 'eventId' | 'id'>) => getRegistration(eventId, id),
+    reload: async ({ editToken, eventId, id }: Pick<Registration, 'editToken' | 'eventId' | 'id'>) =>
+      getRegistration(eventId, id, editToken),
 
     save: async (reg: Registration, event: ConfirmedEvent, savedRegistration?: Registration | null) => {
       const regWithOverrides = withRegistrationOverrides(reg)
