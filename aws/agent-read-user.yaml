@@ -91,7 +91,7 @@ Resources:
               - !Sub arn:aws:apigateway:${AWS::Region}::/apis/*
               - !Sub arn:aws:apigateway:${AWS::Region}::/restapis
               - !Sub arn:aws:apigateway:${AWS::Region}::/restapis/*
-          # Only dev: the functions log what they write to the tables, contact details included.
+          # Only dev: the functions log the rows they write, to the tables refused below too.
           - Sid: DevFunctionLogs
             Effect: Allow
             Action:
@@ -164,15 +164,22 @@ Resources:
           - Sid: Never
             Effect: Deny
             Action:
+              - cloudformation:DescribeChangeSet
+              - cloudformation:DescribeEvents
               - cloudformation:DescribeStackEvents
+              - cloudformation:DescribeStackResourceDrifts
               - cognito-idp:AdminGetUser
+              - cognito-idp:DescribeIdentityProvider
+              - cognito-idp:DescribeUserPoolClient
               - cognito-idp:ListUsers
+              - cognito-idp:ListUsersInGroup
               - kms:Decrypt
               - lambda:GetFunction
               - lambda:GetFunctionConfiguration
               - lambda:InvokeFunction
               - lambda:ListFunctions
               - lambda:ListVersionsByFunction
+              - logs:DescribeQueries
               - s3:GetObject
               - s3:GetObjectVersion
               - secretsmanager:BatchGetSecretValue
