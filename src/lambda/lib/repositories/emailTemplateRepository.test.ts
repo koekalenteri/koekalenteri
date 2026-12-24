@@ -3,6 +3,7 @@ import { vi } from 'vitest'
 
 const mockRead = vi.fn()
 const mockReadAll = vi.fn()
+const mockUpdate = vi.fn()
 const mockWrite = vi.fn()
 const mockConstructor = vi.fn()
 
@@ -17,13 +18,13 @@ vi.doMock('../../utils/CustomDynamoClient', () => ({
     }
     read = (...args: unknown[]) => mockRead(...args)
     readAll = (...args: unknown[]) => mockReadAll(...args)
+    update = (...args: unknown[]) => mockUpdate(...args)
     write = (...args: unknown[]) => mockWrite(...args)
   },
 }))
 
-const { readEmailTemplate, readEmailTemplates, writeEmailTemplate, writeNewEmailTemplate } = await import(
-  './emailTemplateRepository'
-)
+const { readEmailTemplate, readEmailTemplates, writeEmailTemplate, writeEmailTemplateAsRead, writeNewEmailTemplate } =
+  await import('./emailTemplateRepository')
 
 const template: JsonEmailTemplate = {
   createdAt: '2026-10-01T10:00:00.000Z',
@@ -39,6 +40,7 @@ describe('emailTemplateRepository', () => {
   beforeEach(() => {
     mockRead.mockReset()
     mockReadAll.mockReset()
+    mockUpdate.mockReset()
     mockWrite.mockReset()
   })
 
@@ -103,6 +105,34 @@ describe('emailTemplateRepository', () => {
       mockWrite.mockRejectedValueOnce(new Error('write failed'))
 
       await expect(writeNewEmailTemplate(template)).rejects.toThrow('write failed')
+    })
+  })
+
+  // The condition runs against DynamoDB-local in emailTemplateRepository.integration.test.ts.
+  describe('writeEmailTemplateAsRead', () => {
+    it('writes the changes on condition that the row has not been saved since', async () => {
+      mockUpdate.mockResolvedValueOnce({})
+
+      await expect(writeEmailTemplateAsRead(template, { fi: 'Moi' })).resolves.toBe(true)
+      expect(mockUpdate).toHaveBeenCalledWith({ id: 'registration' }, { set: { fi: 'Moi' } }, undefined, {
+        expression: 'attribute_exists(#id) AND #modifiedAt = :foldedFrom',
+        names: { '#id': 'id', '#modifiedAt': 'modifiedAt' },
+        values: { ':foldedFrom': template.modifiedAt },
+      })
+    })
+
+    it('answers false when the row was saved meanwhile', async () => {
+      mockUpdate.mockRejectedValueOnce(
+        Object.assign(new Error('The conditional request failed'), { name: 'ConditionalCheckFailedException' })
+      )
+
+      await expect(writeEmailTemplateAsRead(template, { fi: 'Moi' })).resolves.toBe(false)
+    })
+
+    it('passes any other failure on to the caller', async () => {
+      mockUpdate.mockRejectedValueOnce(new Error('write failed'))
+
+      await expect(writeEmailTemplateAsRead(template, { fi: 'Moi' })).rejects.toThrow('write failed')
     })
   })
 })

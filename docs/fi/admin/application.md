@@ -82,5 +82,6 @@ painikkeiden yläpuolelle tulee ilmoitus, joka kertoo kielen ja syyn sekä rivin
 tiedossa, ja editori vaihtaa sen kielen välilehdelle. **{t:cancel}** palauttaa tallennetun version.
 
 Uusi viestipohja tulee koekalenterin version mukana valmiiksi kirjoitettuna, ja se on käytössä
-heti kun versio on otettu käyttöön. Muokattu pohja pysyy sellaisena kuin se tallennettiin: uusi
-versio ei koskaan korvaa jo olemassa olevaa pohjaa.
+heti kun versio on otettu käyttöön. Uusi versio ei korvaa jo olemassa olevaa pohjaa. Joukkueen rivi
+lisätään kerran koiran rivin edelle niihin pohjiin, joissa kenttää `teamName` ei vielä ole. Muu teksti
+pysyy ennallaan, ja rivin voi poistaa: se ei tule takaisin.

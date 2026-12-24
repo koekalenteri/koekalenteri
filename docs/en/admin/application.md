@@ -8,7 +8,7 @@ covers:
   - src/pages/admin/EmailTemplateListPage.tsx
   - src/pages/admin/emailTemplateListPage/**
   - src/lambda/lib/emailTemplateDefaults/**
-sourceHash: 98967e
+sourceHash: 672fe5
 ---
 
 The application administrator — SNJ's calendar contact — sees a section of their own at the foot
@@ -81,5 +81,6 @@ above the buttons naming the language and the reason, and the line when it is kn
 to that language's tab. **{t:cancel}** restores the saved version.
 
 A new template comes with the calendar's version already written, and is in use as soon as the
-version is deployed. An edited template stays as it was saved: a new version never replaces a
-template that already exists.
+version is deployed. A new version does not replace a template that already exists. The team's row is
+added once, before the dog's row, to the templates that do not have the field `teamName` yet. The rest
+of the text stays as it was, and the row can be removed: it does not come back.
