@@ -196,6 +196,21 @@ describe('paymentResultLoader', () => {
       expect(second.headers.get('Location')).toBe('/p/event-1/registration-1/access/stored-token')
     })
 
+    it('is there when a successful return is reopened', async () => {
+      keepPaymentEditToken('event-1', 'registration-1', 'stored-token')
+      vi.mocked(verifyPayment)
+        .mockResolvedValueOnce({ ...answer, editToken: 'stored-token', status: 'ok' })
+        .mockResolvedValueOnce({ ...answer, status: 'error' })
+      const address = 'https://example.test/p/success?checkout-status=ok&signature=signature'
+
+      await returnTo(address)
+      const second = await returnTo(address)
+
+      expect(second.headers.get('Location')).toBe(
+        '/r/event-1/registration-1/access/stored-token/saved?payment=verifying'
+      )
+    })
+
     it('is there for a second try after the verify request itself failed', async () => {
       keepPaymentEditToken('event-1', 'registration-1', 'stored-token')
       vi.mocked(verifyPayment)
