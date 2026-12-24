@@ -43,9 +43,28 @@ it('tells the registrant whether the B-trial is run with game or dummies (KOE-43
     </TestProvider>
   )
 
-  await expect.element(screen.getByText('Koe pidetään')).toBeVisible()
+  await expect.element(screen.getByText('Noudot')).toBeVisible()
   await expect.element(screen.getByText('dameilla')).toBeVisible()
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('registration-event-info-retrieve-type')
+})
+
+it('tells the registrant whether a training is held with game or dummies (KOE-1505)', async () => {
+  const screen = await render(
+    <TestProvider
+      initializeState={({ set }) => {
+        set(languageAtom, 'fi')
+        set(openedEventAtom(event.id), true)
+      }}
+    >
+      <Frame>
+        <RegistrationEventInfo event={{ ...event, classes: [], eventType: 'Koulutus', retrieveType: 'game' }} />
+      </Frame>
+    </TestProvider>
+  )
+
+  await expect.element(screen.getByText('Noudot')).toBeVisible()
+  await expect.element(screen.getByText('riistoilla')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('registration-event-info-retrieve-type-training')
 })
 
 it('tells the registrant who the entry is restricted to (KOE-524)', async () => {

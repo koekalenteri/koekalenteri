@@ -445,10 +445,11 @@
       "dogWithoutNumber_other": "{{dog}} ({{eventClass}}): {{count}} rastia",
       "title": "Kirjattuja pisteitä poistuu"
     },
-    "retrieveType": "Koe pidetään",
+    "retrieveType": "Noudot",
     "retrieveTypes": {
       "dummies": "dameilla",
-      "game": "riistoilla"
+      "game": "riistoilla",
+      "unspecified": "Ei määritelty"
     },
     "rotation": {
       "add": "Lisää ryhmä",

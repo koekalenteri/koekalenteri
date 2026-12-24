@@ -15,13 +15,8 @@ import type {
 } from '@/types'
 import type { BasicInfoEvent, PartialEvent, SectionProps } from './types'
 import Checkbox from '@mui/material/Checkbox'
-import FormControl from '@mui/material/FormControl'
 import FormControlLabel from '@mui/material/FormControlLabel'
-import FormHelperText from '@mui/material/FormHelperText'
-import FormLabel from '@mui/material/FormLabel'
 import Grid from '@mui/material/Grid'
-import Radio from '@mui/material/Radio'
-import RadioGroup from '@mui/material/RadioGroup'
 import TextField from '@mui/material/TextField'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -43,6 +38,7 @@ import {
   isOfficialEventType,
   OFFICIAL_EVENT_TYPES,
   ownClassCodes,
+  requiresRetrieveType,
 } from '@/lib/event'
 import { enteredClassCodes } from '@/lib/eventClass'
 import { hasOwnExerciseScoring } from '@/lib/exerciseScoring'
@@ -51,6 +47,7 @@ import CollapsibleSection from '@/pages/components/CollapsibleSection'
 import DateRange from '@/pages/components/DateRange'
 import { getRuleDate } from '@/rules'
 import { OFFICIAL_FORMATS } from '@/types'
+import RetrieveTypeChoice from './basicInfoSection/RetrieveTypeChoice'
 import { getTypeClasses } from './classes'
 import EventProperty from './components/EventProperty'
 import { withTrialDays } from './components/ownClassRows'
@@ -60,6 +57,8 @@ export interface Props extends Readonly<Omit<SectionProps, 'event'>> {
   readonly eventTypes?: string[]
   readonly eventTypeClasses?: Readonly<Record<string, readonly RegistrationClass[]>>
   readonly locations?: string[]
+  /** The event types flagged official: a type picked on the form is not yet `selectedEventType`. */
+  readonly officialEventTypes?: readonly string[]
   readonly officials?: User[]
   readonly organizers?: Organizer[]
   readonly secretaries?: User[]
@@ -76,12 +75,6 @@ export interface Props extends Readonly<Omit<SectionProps, 'event'>> {
 /** A stable default for `useLocalState`, so its initial-value effect does not fire on every render. */
 const EMPTY_TRANSLATIONS: Partial<Record<Language, string>> = {}
 
-const RETRIEVE_TYPES: RetrieveType[] = ['game', 'dummies']
-
-const RETRIEVE_TYPE_SET = new Set<string>(RETRIEVE_TYPES)
-
-const isRetrieveType = (value: string): value is RetrieveType => RETRIEVE_TYPE_SET.has(value)
-
 function BasicInfoSection({
   disabled,
   event,
@@ -91,6 +84,7 @@ function BasicInfoSection({
   eventTypes,
   eventTypeClasses,
   locations,
+  officialEventTypes,
   officials,
   open,
   onOpenChange,
@@ -190,9 +184,11 @@ function BasicInfoSection({
         official && (event.judges.length === 0 || !event.judges[0].official)
           ? [{ id: 0, name: '', official: true }, ...event.judges]
           : event.judges
-      // The game-or-dummies choice (KOE-439) is a B-trial's; a trial that changes format drops it, and
-      // one that becomes a B-trial starts with game (KOE-1570).
-      const retrieveType = hasRetrieveTypeChoice(eventType) ? (event.retrieveType ?? 'game') : null
+      const retrieveType = retrieveTypeOfNewType(
+        event,
+        eventType,
+        !!eventType && !!officialEventTypes?.includes(eventType)
+      )
       // Another type is another trial: the official type it follows is chosen anew (KOE-1718).
       onChange?.({
         classes,
@@ -206,7 +202,7 @@ function BasicInfoSection({
         ...(event.exerciseScoring ? { exerciseScoring: null } : {}),
       })
     },
-    [event, eventTypeClasses, onChange]
+    [event, eventTypeClasses, officialEventTypes, onChange]
   )
   // An unofficial trial may follow an official type (KOE-1718), and then runs by its format. Any
   // unofficial trial may also run classes of its own (KOE-674), whatever format it follows. Its classes
@@ -252,12 +248,6 @@ function BasicInfoSection({
       onChange?.({ classes, mockTrial: checked })
     },
     [event.classes, onChange]
-  )
-  const handleRetrieveTypeChange = useCallback(
-    (_e: ChangeEvent<HTMLInputElement>, value: string) => {
-      if (isRetrieveType(value)) onChange?.({ retrieveType: value })
-    },
-    [onChange]
   )
   const [name, setName] = useLocalState(event.name ?? '', (value) => onChange?.({ name: value }))
   const handleNameChange = useCallback((e: ChangeEvent<HTMLInputElement>) => setName(e.target.value), [setName])
@@ -358,39 +348,16 @@ function BasicInfoSection({
             </Grid>
           </Grid>
         ) : null}
-        {hasRetrieveTypeChoice(event.eventType) ? (
-          <Grid container spacing={1}>
-            <Grid sx={{ width: 600 }}>
-              <FormControl
-                disabled={disabled}
-                error={errorStates?.retrieveType}
-                required={fields?.required.retrieveType}
-              >
-                <FormLabel id="retrieveType-label">{t('event.retrieveType')}</FormLabel>
-                <RadioGroup
-                  aria-describedby={helperTexts?.retrieveType ? 'retrieveType-helper' : undefined}
-                  aria-labelledby="retrieveType-label"
-                  name="retrieveType"
-                  onChange={handleRetrieveTypeChange}
-                  row
-                  value={event.retrieveType ?? ''}
-                >
-                  {RETRIEVE_TYPES.map((type) => (
-                    <FormControlLabel
-                      control={<Radio />}
-                      key={type}
-                      label={t(`event.retrieveTypes.${type}`)}
-                      value={type}
-                    />
-                  ))}
-                </RadioGroup>
-                {helperTexts?.retrieveType ? (
-                  <FormHelperText id="retrieveType-helper">{helperTexts.retrieveType}</FormHelperText>
-                ) : null}
-              </FormControl>
-            </Grid>
-          </Grid>
-        ) : null}
+        <RetrieveTypeChoice
+          disabled={disabled}
+          error={errorStates?.retrieveType}
+          eventType={event.eventType}
+          helperText={helperTexts?.retrieveType}
+          official={selectedEventType?.official}
+          onChange={onChange}
+          required={fields?.required.retrieveType}
+          retrieveType={event.retrieveType}
+        />
         <Grid container spacing={1}>
           <Grid sx={{ width: 600 }}>
             <TextField
@@ -489,6 +456,21 @@ function BasicInfoSection({
 }
 
 export default memo(BasicInfoSection)
+
+/**
+ * The game-or-dummies choice after a change of type (KOE-439). A B-trial starts with game (KOE-1570). That
+ * may be only the default, so an unofficial event that was a B-trial says nothing until it is chosen;
+ * between unofficial types the choice stays (KOE-1505). The other official types have none.
+ */
+function retrieveTypeOfNewType(
+  event: Pick<BasicInfoEvent, 'eventType' | 'retrieveType'>,
+  eventType: string | undefined,
+  official: boolean
+): RetrieveType | null {
+  if (requiresRetrieveType(eventType)) return event.retrieveType ?? 'game'
+  if (requiresRetrieveType(event.eventType) || !hasRetrieveTypeChoice(eventType, official)) return null
+  return event.retrieveType ?? null
+}
 
 /**
  * The class days a trial keeps when its type or the format it follows changes: the days of its own

@@ -8,6 +8,7 @@ import { locales } from '@/i18n'
 import { EVENT_TYPE_CLASSES } from '@/lib/event'
 import { idTokenAtom } from '@/pages/state'
 import { TestProvider } from '@/test-utils/AtomProvider'
+import { describeInLanguage } from '@/test-utils/language'
 import BasicInfoSection from './BasicInfoSection'
 import { requiredFields, validateEventField } from './validation'
 
@@ -121,8 +122,48 @@ it('asks a B-trial without the choice to make it (KOE-1570)', async () => {
 
   await expect.element(screen.getByRole('radio', { name: 'riistoilla' })).not.toBeChecked()
   await expect.element(screen.getByRole('radio', { name: 'dameilla' })).not.toBeChecked()
-  await expect.element(screen.getByText('Tila "Luonnos": Koe pidetään on vaadittu tieto.')).toBeVisible()
+  await expect.element(screen.getByText('Tila "Luonnos": Noudot on vaadittu tieto.')).toBeVisible()
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('basic-info-section-retrieve-type-required')
+})
+
+// KOE-1505: an unofficial event may say it too, and one that has not says so.
+describe('the game-or-dummies choice of a training (KOE-1505)', () => {
+  const event = {
+    classes: [],
+    description: '',
+    endDate: '2026-06-01' as const,
+    eventType: 'Koulutus',
+    id: 'test',
+    judges: [],
+    name: 'Kevätkoulutus',
+    startDate: '2026-06-01' as const,
+  }
+  const renderTraining = () =>
+    render(
+      <TestProvider initializeState={({ set }) => set(idTokenAtom, 'id-token')}>
+        <Frame>
+          <BasicInfoSection event={event} eventTypes={['Koulutus']} open />
+        </Frame>
+      </TestProvider>
+    )
+
+  it('can be left unmade', async () => {
+    const screen = await renderTraining()
+
+    await expect.element(screen.getByRole('radiogroup', { name: 'Noudot' })).toBeVisible()
+    await expect.element(screen.getByRole('radio', { name: 'Ei määritelty' })).toBeChecked()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot('basic-info-section-retrieve-type-optional')
+  })
+
+  describeInLanguage('en', () => {
+    it('can be left unmade', async () => {
+      const screen = await renderTraining()
+
+      await expect.element(screen.getByRole('radiogroup', { name: 'Run with' })).toBeVisible()
+      await expect.element(screen.getByRole('radio', { name: 'Not specified' })).toBeChecked()
+      await expect(screen.getByTestId('visual-root')).toMatchScreenshot('basic-info-section-retrieve-type-optional-en')
+    })
+  })
 })
 
 it('lets a NOWT say it is a Mock trial, run in AVO and VOI (KOE-308)', async () => {

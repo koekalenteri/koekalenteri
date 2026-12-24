@@ -238,6 +238,12 @@ describe('kennelliittoResults', () => {
       expect(sent(buildKcResult(cleared, registration, koemuotoNOME_B)).tarkenne).toEqual('riistakoe')
     })
 
+    // An official type missing from the built-in list is no B-trial, whatever the trial form offers (KOE-1505).
+    it('asks for no trial type of an official type the app does not know', () => {
+      const outcome = buildKcResult(event('MEJÄ'), dog(result({ result: 'NOU1' })), koemuotoNOU)
+      expect(problemsOf(outcome).map((problem) => problem.code)).not.toContain('retrieveTypeNotAllowed')
+    })
+
     it('sends no points and no trial type with the other formats', () => {
       const body = sent(buildKcResult(event('NOU'), dog(result({ result: 'NOU1' })), koemuotoNOU))
       expect(Object.keys(body).sort((x, y) => x.localeCompare(y))).toEqual(

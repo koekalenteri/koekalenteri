@@ -285,8 +285,12 @@ describe('validation', () => {
       expect(errorOf(merge(event, { retrieveType: null }))).toEqual(missing)
     })
 
-    it('is not asked of the other event types', () => {
-      expect(errorOf({ ...emptyEvent, eventType: 'NOU', state: 'confirmed' })).toBe(false)
+    it.each([
+      ['the other official types', 'NOU'],
+      // KOE-1505: it may say it, but events published before the choice have none and still save.
+      ['an unofficial event', 'Koulutus'],
+    ])('is not asked of %s', (_name, eventType) => {
+      expect(errorOf({ ...emptyEvent, eventType, state: 'confirmed' })).toBe(false)
     })
   })
 

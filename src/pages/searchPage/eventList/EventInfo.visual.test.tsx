@@ -43,9 +43,36 @@ it('tells whether a B-trial is run with game or dummies (KOE-439)', async () => 
     </TestProvider>
   )
 
-  await expect.element(screen.getByText('Koe pidetään')).toBeVisible()
+  await expect.element(screen.getByText('Noudot')).toBeVisible()
   await expect.element(screen.getByText('riistoilla')).toBeVisible()
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('event-info-retrieve-type')
+})
+
+it('tells whether a training is held with game or dummies (KOE-1505)', async () => {
+  const screen = await render(
+    <TestProvider initializeState={({ set }) => set(languageAtom, 'fi')}>
+      <Frame>
+        <EventInfo event={{ ...event, classes: [], eventType: 'Koulutus', retrieveType: 'dummies' }} />
+      </Frame>
+    </TestProvider>
+  )
+
+  await expect.element(screen.getByText('Noudot')).toBeVisible()
+  await expect.element(screen.getByText('dameilla')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('event-info-retrieve-type-training')
+})
+
+it('says nothing of game or dummies when the training does not (KOE-1505)', async () => {
+  const screen = await render(
+    <TestProvider initializeState={({ set }) => set(languageAtom, 'fi')}>
+      <Frame>
+        <EventInfo event={{ ...event, classes: [], eventType: 'Koulutus', retrieveType: undefined }} />
+      </Frame>
+    </TestProvider>
+  )
+
+  await expect.element(screen.getByText('Ilmoittautumisaika')).toBeVisible()
+  expect(screen.getByText('Noudot').query()).toBeNull()
 })
 
 // A championship shows its ranking period from the first day it counts: an entry closing on 17.5.2026

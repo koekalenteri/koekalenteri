@@ -8,6 +8,7 @@ import {
   formatTypeOf,
   getEventSeason,
   hasEntries,
+  hasRetrieveTypeChoice,
   hasSharedReserveList,
   isClassShapeChange,
   isEntryOpen,
@@ -350,6 +351,17 @@ const settleExerciseScoring = (
     })
   }
   if (data.exerciseScoring && !effectiveExerciseScoring(data)) delete data.exerciseScoring
+}
+
+/**
+ * The game-or-dummies choice (KOE-439) is a B-trial's or an unofficial event's (`hasRetrieveTypeChoice`,
+ * KOE-1505). On the merged event a choice the type may not have is dropped, not refused, and so is the
+ * null a whole-event save clears it with. This knows the official types by the built-in list alone: a type
+ * only the event type table flags official (MEJÄ, say) counts as unofficial here, and the event form is
+ * what clears its choice.
+ */
+const settleRetrieveType = (data: JsonConfirmedEvent) => {
+  if (!data.retrieveType || !hasRetrieveTypeChoice(data.eventType)) delete data.retrieveType
 }
 
 /**
@@ -726,6 +738,7 @@ const putEventLambda = lambda('putEvent', async (event) => {
   checkMergedEvent(data, item, !!existing)
   settleTeamCompetition(data, item, existing)
   settleExerciseScoring(data, item, existing)
+  settleRetrieveType(data)
 
   // The registration-group lock is server-owned. Never accept it from an
   // admin payload, including when the stored event currently has no lock.

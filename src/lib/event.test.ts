@@ -106,6 +106,7 @@ import {
   placesFollowingDays,
   placesForClass,
   registrationDatesOutsideClass,
+  requiresRetrieveType,
   sanitizeDogEvent,
   shiftStations,
   shiftTeamDays,
@@ -2157,12 +2158,34 @@ describe('registrationDatesOutsideClass', () => {
   })
 
   describe('hasRetrieveTypeChoice', () => {
-    it.each(['NOME-B', 'NOME-B SM'])('is the B-trials (%s) that choose between game and dummies', (eventType) => {
+    it.each(['NOME-B', 'NOME-B SM'])(
+      'is true of the B-trials (%s), which choose between game and dummies',
+      (eventType) => {
+        expect(hasRetrieveTypeChoice(eventType)).toEqual(true)
+      }
+    )
+
+    it.each(['Koulutus', 'MEJÄ'])('is an unofficial event (%s) that may say it (KOE-1505)', (eventType) => {
       expect(hasRetrieveTypeChoice(eventType)).toEqual(true)
+      expect(hasRetrieveTypeChoice(eventType, false)).toEqual(true)
     })
 
-    it.each(['NOU', 'NOME-A', 'NOWT', 'NKM', 'Koulutus', '', undefined, null])('does not apply to %s', (eventType) => {
+    it('does not apply to a type flagged official', () => {
+      expect(hasRetrieveTypeChoice('MEJÄ', true)).toEqual(false)
+    })
+
+    it.each(['NOU', 'NOME-A', 'NOWT', 'NKM', '', undefined, null])('does not apply to %s', (eventType) => {
       expect(hasRetrieveTypeChoice(eventType)).toEqual(false)
+    })
+  })
+
+  describe('requiresRetrieveType', () => {
+    it.each(['NOME-B', 'NOME-B SM'])('is true of the B-trials (%s)', (eventType) => {
+      expect(requiresRetrieveType(eventType)).toEqual(true)
+    })
+
+    it.each(['NOU', 'NOWT', 'Koulutus', '', undefined, null])('is not true of %s', (eventType) => {
+      expect(requiresRetrieveType(eventType)).toEqual(false)
     })
   })
 

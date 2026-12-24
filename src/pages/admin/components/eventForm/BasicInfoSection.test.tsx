@@ -425,6 +425,116 @@ describe('BasicInfoSection', () => {
       expect(changeHandler).toHaveBeenCalledWith(expect.objectContaining({ eventType: picked, retrieveType }))
     })
 
+    // KOE-1505: an unofficial trial and a training may say it too, and need not.
+    describe('the game-or-dummies choice of an unofficial event', () => {
+      const training: PartialEvent = {
+        classes: [],
+        endDate: newEventStartDate,
+        eventType: 'Koulutus',
+        judges: [],
+        startDate: newEventStartDate,
+      }
+      const radio = (type: string) => screen.queryByRole('radio', { name: `event.retrieveTypes.${type}` })
+
+      it('is disabled and marked with the form', () => {
+        renderComponent({
+          disabled: true,
+          errorStates: { retrieveType: true },
+          event: training,
+          fields: { required: { retrieveType: true }, state: {} },
+          open: true,
+        })
+
+        expect(radio('game')).toBeDisabled()
+        expect(screen.getByText('event.retrieveType')).toHaveClass('Mui-error', 'Mui-required')
+      })
+
+      it('is offered with neither chosen', () => {
+        renderComponent({ event: training, open: true })
+
+        expect(radio('unspecified')).toBeChecked()
+        expect(radio('game')).not.toBeChecked()
+        expect(radio('dummies')).not.toBeChecked()
+      })
+
+      it('is offered whatever official type the trial follows', () => {
+        renderComponent({ event: { ...training, officialFormat: 'NOWT' }, open: true })
+
+        expect(radio('dummies')).toBeInTheDocument()
+      })
+
+      it.each([
+        ['chosen', undefined, 'dummies', 'dummies'],
+        ['cleared with a null, which removes the stored value', 'dummies' as const, 'unspecified', null],
+      ])('is %s', async (_name, stored, picked, retrieveType) => {
+        const changeHandler = vi.fn()
+        const { user } = renderComponent({
+          event: { ...training, retrieveType: stored },
+          onChange: changeHandler,
+          open: true,
+        })
+
+        await user.click(screen.getByRole('radio', { name: `event.retrieveTypes.${picked}` }))
+
+        expect(changeHandler).toHaveBeenCalledWith({ retrieveType })
+      })
+
+      it('leaves a B-trial no way to skip the choice', () => {
+        renderComponent({ event: { ...training, eventType: 'NOME-B', retrieveType: 'game' }, open: true })
+
+        expect(radio('game')).toBeChecked()
+        expect(radio('unspecified')).not.toBeInTheDocument()
+      })
+
+      it.each([
+        ['an official type', 'NOWT', false],
+        ['a type the Kennel Club knows', 'MEJÄ', true],
+      ])('is not offered for %s', (_name, eventType, official) => {
+        const selectedEventType: EventType = {
+          active: true,
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          createdBy: 'test',
+          description: { en: eventType, fi: eventType, sv: eventType },
+          eventType,
+          modifiedAt: new Date('2026-01-01T00:00:00Z'),
+          modifiedBy: 'test',
+          official,
+        }
+        renderComponent({ event: { ...training, eventType }, open: true, selectedEventType })
+
+        expect(radio('game')).not.toBeInTheDocument()
+      })
+
+      it.each([
+        [
+          'stays when a training becomes another unofficial event',
+          'Koulutus',
+          'dummies' as const,
+          'Harjoitus',
+          'dummies',
+        ],
+        ['stays unmade there too', 'Koulutus', undefined, 'Harjoitus', null],
+        ['starts with game when the event becomes a B-trial', 'Koulutus', undefined, 'NOME-B', 'game'],
+        ['goes when a B-trial becomes a training', 'NOME-B', 'game' as const, 'Koulutus', null],
+        ['goes when the event becomes a WT', 'Koulutus', 'dummies' as const, 'NOWT', null],
+        ['goes when the event becomes one the Kennel Club knows', 'Koulutus', 'dummies' as const, 'MEJÄ', null],
+      ])('%s', async (_name, eventType, stored, picked, retrieveType) => {
+        const changeHandler = vi.fn()
+        const { user } = renderComponent({
+          event: { ...training, eventType, retrieveType: stored },
+          eventTypes: ['Harjoitus', 'Koulutus', 'MEJÄ', 'NOME-B', 'NOWT'],
+          officialEventTypes: ['MEJÄ', 'NOME-B', 'NOWT'],
+          onChange: changeHandler,
+          open: true,
+        })
+
+        await user.click(screen.getByRole('combobox', { name: 'event.eventType' }))
+        await user.click(screen.getByRole('option', { name: picked }))
+
+        expect(changeHandler).toHaveBeenCalledWith(expect.objectContaining({ eventType: picked, retrieveType }))
+      })
+    })
+
     it('has no Mock trial mark for the other event types', () => {
       const testEvent: PartialEvent = {
         classes: [],

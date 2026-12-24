@@ -5,7 +5,7 @@ import type { EventFlag, EventFlags, FieldRequirements, PartialEvent } from './t
 import { getCostValue } from '@/lib/cost'
 import { dayOf, TIME_ZONE } from '@/lib/day'
 import { isDevEnv } from '@/lib/env'
-import { formatTypeOf, hasRetrieveTypeChoice, OFFICIAL_EVENT_TYPES, uniqueClasses } from '@/lib/event'
+import { formatTypeOf, OFFICIAL_EVENT_TYPES, requiresRetrieveType, uniqueClasses } from '@/lib/event'
 import { enteredClassCodes, ownClassErrors } from '@/lib/eventClass'
 import { judgesMockTrialIndependently, MIN_INDEPENDENT_MOCK_TRIAL_JUDGES } from '@/lib/judge'
 import { keysOf } from '@/lib/typeGuards'
@@ -71,7 +71,7 @@ const REQUIRED_BY_STATE: Record<EventState, EventFlags> = {
     eventType: true,
     organizer: true,
     // A B-trial says whether it runs on game or dummies (KOE-439); a new one starts with game (KOE-1570).
-    retrieveType: (event: PartialEvent) => hasRetrieveTypeChoice(event.eventType),
+    retrieveType: (event: PartialEvent) => requiresRetrieveType(event.eventType),
     secretary: true,
     startDate: true,
   },

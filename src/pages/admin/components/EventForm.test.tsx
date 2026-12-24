@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import type { DogEvent, Registration } from '@/types'
+import type { DogEvent, EventType, Registration } from '@/types'
 import { ThemeProvider } from '@mui/material'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
@@ -68,6 +68,20 @@ const eventType = (name: string, official: boolean) => ({
   modifiedBy: 'test',
   official,
 })
+
+/** Renders the form over the given event type table and changes the type of the event. */
+const changeEventType = async (event: DogEvent, types: EventType[], name: string) => {
+  const changeHandler = vi.fn()
+  const { user } = await renderForm({ canSave: true, event, onChange: changeHandler }, (store) => {
+    void store.set(adminEventTypesAtom, types)
+  })
+  await flushPromises()
+
+  await user.click(screen.getByRole('combobox', { name: 'event.eventType' }))
+  await user.click(screen.getByRole('option', { name }))
+  await flushPromises()
+  return changeHandler
+}
 
 describe('EventForm', () => {
   beforeAll(() => vi.useFakeTimers())
@@ -197,15 +211,8 @@ describe('EventForm', () => {
     })
 
     it('drops the list and the days when the trial becomes an official one', async () => {
-      const changeHandler = vi.fn()
-      const { user } = await renderForm({ canSave: true, event: ownClassEvent, onChange: changeHandler }, (store) => {
-        void store.set(adminEventTypesAtom, [eventType('WT-harjoitus', false), eventType('NOWT', true)])
-      })
-      await flushPromises()
-
-      await user.click(screen.getByRole('combobox', { name: 'event.eventType' }))
-      await user.click(screen.getByRole('option', { name: 'NOWT' }))
-      await flushPromises()
+      const types = [eventType('WT-harjoitus', false), eventType('NOWT', true)]
+      const changeHandler = await changeEventType(ownClassEvent, types, 'NOWT')
 
       // The form drops a field sent as null, as it drops a cleared official format.
       expect(changeHandler).toHaveBeenLastCalledWith(expect.objectContaining({ classes: [], eventType: 'NOWT' }))
@@ -301,6 +308,28 @@ describe('EventForm', () => {
       await flushPromises()
 
       expect(field).not.toBeVisible()
+    })
+  })
+
+  // KOE-1505: the event type table tells the form which types are official, so which have the choice.
+  describe('game or dummies when the type changes', () => {
+    const training: DogEvent = { ...eventWithEntryNotYetOpen, eventType: 'Koulutus', retrieveType: 'dummies' }
+    const types = [eventType('Koulutus', false), eventType('WT-harjoitus', false), eventType('MEJÄ', true)]
+
+    it('keeps the choice between two unofficial types', async () => {
+      const changeHandler = await changeEventType(training, types, 'WT-harjoitus')
+
+      expect(changeHandler).toHaveBeenLastCalledWith(
+        expect.objectContaining({ eventType: 'WT-harjoitus', retrieveType: 'dummies' })
+      )
+    })
+
+    it('drops the choice when the training becomes an official trial', async () => {
+      const changeHandler = await changeEventType(training, types, 'MEJÄ')
+
+      // The form drops a field sent as null, so the choice is absent and not null.
+      expect(changeHandler).toHaveBeenLastCalledWith(expect.objectContaining({ eventType: 'MEJÄ' }))
+      expect(changeHandler).toHaveBeenLastCalledWith(expect.not.objectContaining({ retrieveType: expect.anything() }))
     })
   })
 

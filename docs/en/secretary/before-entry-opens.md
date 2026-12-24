@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/EventCreatePage.tsx
   - src/pages/admin/EventEditPage.tsx
   - src/pages/admin/OrganizerListPage.tsx
-sourceHash: 02fb42
+sourceHash: 99ac74
 ---
 
 Once a trial has been created in the calendar, the secretary's job before entry opens is to make
@@ -65,6 +65,11 @@ required is in place. Go through the sections and check in particular:
   the trial classes or take them away. If it is changed after entries, the post and start number
   links must be sent again, and the entry times the entrants chose stay as they are. When the trial
   stops following NOWT or changes type, its own scoring of the exercises goes.
+- **{t:event.retrieveType}**: whether the trial or training is held with game or with dummies.
+  Entrants see it in the trial's details. A NOME-B trial has to say it. An unofficial trial or a
+  training can leave it at *{t:event.retrieveTypes.unspecified}*, and entrants are then shown nothing.
+  The other official trials do not have the choice. When a NOME-B trial is changed to an unofficial
+  one, the choice is cleared and can be made again,
 - **{t:event.ownClasses.title}**: an unofficial trial can have classes of its own, for example YKS
   and VET. **{t:event.ownClasses.add}** adds a class, which gets a code and a name in Finnish and,
   if wanted, in English. The code is written in capitals, starts with a letter, has at most 10
