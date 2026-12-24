@@ -1,5 +1,8 @@
 import type { JsonConfirmedEvent, JsonRegistration, Registration } from '../../types'
 import { vi } from 'vitest'
+import { eventWithParticipantsInvited } from '../../__mockData__/events'
+import { jsonRegistrationsToEventWithParticipantsInvited } from '../../__mockData__/registrations'
+import { CONFIG } from '../config'
 import { httpError } from '../lib/lambda'
 import { deliverToEntrant, everyEntrantWatching } from '../test-utils/entrantPages'
 import { answerRejections, constructPartialAPIGwEvent } from '../test-utils/helpers'
@@ -12,8 +15,8 @@ const setEventBody = (event: { body: string | null }, body: unknown) => {
 const mockLambda = vi.fn((_name, fn) => answerRejections(fn, mockResponse))
 const mockResponse = vi.fn()
 const mockAuthorizeWithMemberOf = vi.fn()
-const mockGetOrigin = vi.fn()
 const mockSendTemplatedEmailToEventRegistrations = vi.fn()
+const mockSendTemplatedMail = vi.fn()
 const mockSetReserveNotified = vi.fn()
 const mockGetReadyRegistrationsByEventId = vi.fn()
 const mockMarkParticipants = vi.fn()
@@ -44,14 +47,15 @@ vi.doMock('../lib/auth', () => ({
   authorizeWithMemberOf: mockAuthorizeWithMemberOf,
 }))
 
-vi.doMock('../lib/api-gw', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/api-gw')>()),
-  getOrigin: mockGetOrigin,
-}))
-
-vi.doMock('../lib/audit', () => ({
+vi.doMock('../lib/audit', async () => ({
+  ...(await vi.importActual<typeof import('../lib/audit')>('../lib/audit')),
   audit: mockAudit,
   eventAuditKey: mockEventAuditKey,
+}))
+
+vi.doMock('../lib/email', async () => ({
+  ...(await vi.importActual<typeof import('../lib/email')>('../lib/email')),
+  sendTemplatedMail: mockSendTemplatedMail,
 }))
 
 // What each entrant's page receives. The real publisher runs; every entrant has the page open (KOE-1567).
@@ -84,10 +88,12 @@ vi.doMock('../lib/event', async () => ({
   markParticipants: mockMarkParticipants,
 }))
 
-// lib/payment reads the stored row the entrant's patch is built from.
+// lib/payment reads the stored row the entrant's patch is built from; the real sender stores what it sent.
 vi.doMock('../lib/repositories/registrationRepository', () => ({
+  clearRegistrationEmailDeliveryStatus: vi.fn(),
   readEventRegistrations: mockReadEventRegistrations,
   readRegistration: mockReadRegistration,
+  updateRegistrationField: vi.fn(),
 }))
 
 vi.doMock('../lib/repositories/eventRepository', () => ({
@@ -96,6 +102,7 @@ vi.doMock('../lib/repositories/eventRepository', () => ({
 }))
 
 const { default: sendMessagesLambda } = await import('./handler')
+const actualRegistration = await vi.importActual<typeof import('../lib/registration')>('../lib/registration')
 const actualActions = await vi.importActual<typeof import('../lib/ws/actions')>('../lib/ws/actions')
 
 describe('sendMessagesLambda', () => {
@@ -135,6 +142,12 @@ describe('sendMessagesLambda', () => {
     state: 'draft',
   }
 
+  const { stageName } = CONFIG
+
+  afterEach(() => {
+    CONFIG.stageName = stageName
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     delete (mockEvent as Partial<JsonConfirmedEvent>).startListPublished
@@ -147,8 +160,6 @@ describe('sendMessagesLambda', () => {
       memberOf: ['org-1'],
       user: { id: 'user123', name: 'Test User' },
     })
-
-    mockGetOrigin.mockReturnValue('https://example.com')
 
     setEventBody(event, {
       contactInfo: { email: 'contact@example.com' },
@@ -226,7 +237,7 @@ describe('sendMessagesLambda', () => {
       'invitation',
       { ...mockEvent, contactInfo: { email: 'contact@example.com' } },
       mockRegistrations,
-      'https://example.com',
+      CONFIG.frontendURL,
       'Test message',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -270,6 +281,52 @@ describe('sendMessagesLambda', () => {
         state: mockEvent.state,
       },
       'org-1'
+    )
+  })
+
+  it.each([
+    [
+      'the configured frontend address when the request origin differs',
+      stageName,
+      'https://other.example',
+      CONFIG.frontendURL,
+    ],
+    ['the local frontend in the dev stage', 'dev', 'http://localhost:3000', 'http://localhost:3000'],
+  ])('links to %s', async (_address, stage, origin, address) => {
+    CONFIG.stageName = stage
+    const [registration] = jsonRegistrationsToEventWithParticipantsInvited
+    mockReadEvent.mockResolvedValueOnce({ ...eventWithParticipantsInvited, organizer: { id: 'org-1' } })
+    mockGetReadyRegistrationsByEventId.mockResolvedValueOnce([{ ...registration }])
+    mockSendTemplatedEmailToEventRegistrations.mockImplementationOnce(
+      actualRegistration.sendTemplatedEmailToEventRegistrations
+    )
+
+    await sendMessagesLambda(
+      constructPartialAPIGwEvent({
+        body: JSON.stringify({
+          contactInfo: {},
+          eventId: registration.eventId,
+          registrationIds: [registration.id],
+          template: 'invitation',
+          text: '',
+        }),
+        headers: { origin },
+      })
+    )
+
+    const path = `${registration.eventId}/${registration.id}/access/`
+    expect(mockSendTemplatedMail).toHaveBeenCalledTimes(1)
+    expect(mockSendTemplatedMail).toHaveBeenCalledWith(
+      'invitation',
+      registration.language,
+      CONFIG.emailFrom,
+      expect.any(Array),
+      expect.objectContaining({
+        invitationLink: expect.stringMatching(`^${address}/r/${path}`),
+        link: expect.stringMatching(`^${address}/r/${path}`),
+        paymentLink: expect.stringMatching(`^${address}/p/${path}`),
+      }),
+      expect.any(Array)
     )
   })
 

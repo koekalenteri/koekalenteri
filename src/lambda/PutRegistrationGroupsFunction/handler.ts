@@ -23,7 +23,7 @@ import {
 import { applyRegistrationGroupMoves, groupMoveError } from '../../lib/registrationGroups'
 import { requestDay } from '../../lib/storedDays'
 import { mapWithConcurrency } from '../../lib/utils'
-import { getOrigin } from '../lib/api-gw'
+import { getFrontendOrigin } from '../lib/api-gw'
 import { audit, registrationAuditKey } from '../lib/audit'
 import { authorizeWithMemberOf } from '../lib/auth'
 import { emailTo } from '../lib/email'
@@ -190,7 +190,7 @@ const assertGroupMovesAllowed = (
 const putRegistrationGroupsLambda = lambda('putRegistrationGroups', async (event) => {
   const { user, memberOf } = await authorizeWithMemberOf(event)
 
-  const origin = getOrigin(event)
+  const origin = getFrontendOrigin(event)
   const eventId = getParam(event, 'eventId')
   const moves = parseMoves(event.body)
 

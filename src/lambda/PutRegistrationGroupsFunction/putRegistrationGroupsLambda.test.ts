@@ -8,6 +8,7 @@ import {
 import { formatDate } from '../../i18n/dates'
 import { eventRegistrationDateKey } from '../../lib/event'
 import { finnishDayOf, legacyDayValue } from '../../test-utils/finnishDays'
+import { CONFIG } from '../config'
 import { httpError } from '../lib/lambda'
 import { deliverToEntrant, everyEntrantWatching } from '../test-utils/entrantPages'
 import { constructAPIGwEvent as constructRawAPIGwEvent } from '../test-utils/helpers'
@@ -31,11 +32,6 @@ const constructAPIGwEvent = (body: unknown, options?: Parameters<typeof construc
     options
   )
 
-vi.doMock('../lib/api-gw', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/api-gw')>()),
-  getOrigin: vi.fn(),
-}))
-
 vi.doMock('../lib/auth', () => ({
   authorizeWithMemberOf: vi.fn(),
 }))
@@ -57,6 +53,7 @@ const mockWriteRegistrationFields = vi.fn()
 const mockUpdateRegistrationField = vi.fn()
 const mockRemoveRegistrationField = vi.fn()
 vi.doMock('../lib/repositories/registrationRepository', () => ({
+  clearRegistrationEmailDeliveryStatus: vi.fn(),
   readEventRegistrations: mockReadEventRegistrations,
   readRegistration: mockReadRegistration,
   removeRegistrationField: mockRemoveRegistrationField,
@@ -95,9 +92,21 @@ vi.doMock('../lib/audit', () => ({
   audit: mockAudit,
 }))
 
+const libEmail = await import('../lib/email')
+
+const mockSendTemplatedMail = vi.fn()
+
+vi.doMock('../lib/email', () => ({
+  ...libEmail,
+  sendTemplatedMail: mockSendTemplatedMail,
+}))
+
 const libRegistration = await import('../lib/registration')
 
-const mockSend = vi.fn<(...args: any[]) => { failed: string[]; ok: string[] }>(() => ({ failed: [], ok: [] }))
+const mockSend = vi.fn<typeof libRegistration.sendTemplatedEmailToEventRegistrations>(async () => ({
+  failed: [],
+  ok: [],
+}))
 
 vi.doMock('../lib/registration', () => ({
   ...libRegistration,
@@ -159,10 +168,13 @@ describe('putRegistrationGroupsLambda', () => {
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
   const mockConsoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
+  const { stageName } = CONFIG
+
   afterEach(() => {
+    CONFIG.stageName = stageName
     vi.clearAllMocks()
     for (const write of Object.values(writeMocks)) write.mockReset()
-    mockSend.mockImplementation(() => ({ failed: [], ok: [] }))
+    mockSend.mockImplementation(async () => ({ failed: [], ok: [] }))
   })
 
   it('should return 401 if authorization fails', async () => {
@@ -827,7 +839,7 @@ describe('putRegistrationGroupsLambda', () => {
       'picked',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -837,7 +849,7 @@ describe('putRegistrationGroupsLambda', () => {
       'invitation',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -847,7 +859,7 @@ describe('putRegistrationGroupsLambda', () => {
       'reserve',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -857,7 +869,7 @@ describe('putRegistrationGroupsLambda', () => {
       'registration',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       'cancel'
@@ -902,7 +914,7 @@ describe('putRegistrationGroupsLambda', () => {
       'picked',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -912,7 +924,7 @@ describe('putRegistrationGroupsLambda', () => {
       'invitation',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -923,7 +935,7 @@ describe('putRegistrationGroupsLambda', () => {
       'reserve',
       event,
       [updated[6]],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -934,7 +946,7 @@ describe('putRegistrationGroupsLambda', () => {
       'registration',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       'cancel'
@@ -986,7 +998,7 @@ describe('putRegistrationGroupsLambda', () => {
         expect.objectContaining({ class: 'AVO', group: { key: 'reserve', number: 1 }, id: 'wt-2' }),
         expect.objectContaining({ class: 'VOI', group: { key: 'reserve', number: 2 }, id: 'wt-3' }),
       ],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -994,7 +1006,7 @@ describe('putRegistrationGroupsLambda', () => {
   })
 
   /** Lifts the first ALO reserve into the participants of a class that has already been invited. */
-  const liftFirstAloReserve = async (payment: Partial<JsonRegistration>) => {
+  const liftFirstAloReserve = async (payment: Partial<JsonRegistration>, origin = 'https://other.example') => {
     const event = JSON.parse(JSON.stringify(eventWithALOClassInvited))
     authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
 
@@ -1026,7 +1038,7 @@ describe('putRegistrationGroupsLambda', () => {
     const res = await putRegistrationGroupsLambda(
       constructAPIGwEvent(
         [{ eventId: event.id, group: updated[5].group, id: updated[5].id }] as JsonRegistrationGroupInfo[],
-        { pathParameters: { eventId: event.id } }
+        { headers: { origin }, pathParameters: { eventId: event.id } }
       )
     )
 
@@ -1041,7 +1053,7 @@ describe('putRegistrationGroupsLambda', () => {
       'picked',
       event,
       [updated[5]],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -1051,7 +1063,7 @@ describe('putRegistrationGroupsLambda', () => {
       'invitation',
       event,
       [updated[5]],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -1062,7 +1074,7 @@ describe('putRegistrationGroupsLambda', () => {
       'reserve',
       event,
       [{ ...updated[6], group: { ...updated[6].group, number: 1 } }],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -1073,13 +1085,50 @@ describe('putRegistrationGroupsLambda', () => {
       'registration',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       'cancel'
     )
     expect(mockSend).toHaveBeenCalledTimes(4)
     expect(res.statusCode).toBe(200)
+  })
+
+  it.each([
+    [
+      'the configured frontend address when the request origin differs',
+      stageName,
+      'https://other.example',
+      CONFIG.frontendURL,
+    ],
+    ['the local frontend in the dev stage', 'dev', 'http://localhost:3000', 'http://localhost:3000'],
+  ])('links to %s', async (_address, stage, origin, address) => {
+    CONFIG.stageName = stage
+    mockSend.mockImplementation(libRegistration.sendTemplatedEmailToEventRegistrations)
+
+    const { event, updated } = await liftFirstAloReserve({ paidAmount: 123, paymentStatus: 'SUCCESS' }, origin)
+
+    const linksTo = ({ id }: Pick<JsonRegistration, 'id'>) =>
+      expect.objectContaining({
+        link: expect.stringMatching(`^${address}/r/${event.id}/${id}/access/`),
+        paymentLink: expect.stringMatching(`^${address}/p/${event.id}/${id}/access/`),
+      })
+    const sent = [
+      { registration: updated[5], template: 'picked' },
+      { registration: updated[5], template: 'invitation' },
+      { registration: updated[6], template: 'reserve' },
+    ]
+    expect(mockSendTemplatedMail).toHaveBeenCalledTimes(sent.length)
+    for (const { registration, template } of sent) {
+      expect(mockSendTemplatedMail).toHaveBeenCalledWith(
+        template,
+        registration.language,
+        CONFIG.emailFrom,
+        expect.any(Array),
+        linksTo(registration),
+        expect.any(Array)
+      )
+    }
   })
 
   it('holds the "invitation" message back, when the place lifted from reserve is not paid for', async () => {
@@ -1091,7 +1140,7 @@ describe('putRegistrationGroupsLambda', () => {
       'picked',
       event,
       [updated[5]],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -1101,7 +1150,7 @@ describe('putRegistrationGroupsLambda', () => {
       'invitation',
       event,
       [],
-      undefined,
+      CONFIG.frontendURL,
       '',
       expect.objectContaining({ name: 'Test User' }),
       ''
@@ -1119,27 +1168,17 @@ describe('putRegistrationGroupsLambda', () => {
   it('should update counts when moved to cancelled', async () => {
     const event = JSON.parse(JSON.stringify(eventWithParticipantsInvited))
     authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
-    mockSend.mockImplementation(
-      (
-        template: string,
-        _event: unknown,
-        registrations: JsonRegistration[],
-        _origin: unknown,
-        _text: string,
-        _user: string,
-        context: string
-      ) => {
-        if (template === 'registration' && context === 'cancel') {
-          for (const registration of registrations) {
-            registration.lastEmail = 'Peruutus 1.1.2026 12:00'
-            registration.messagesSent = { ...(registration.messagesSent ?? {}), registration: true }
-          }
-          return { failed: [], ok: ['handler@example.com'] }
+    mockSend.mockImplementation(async (template, _event, registrations, _origin, _text, _user, context) => {
+      if (template === 'registration' && context === 'cancel') {
+        for (const registration of registrations) {
+          registration.lastEmail = 'Peruutus 1.1.2026 12:00'
+          registration.messagesSent = { ...(registration.messagesSent ?? {}), registration: true }
         }
-
-        return { failed: [], ok: [] }
+        return { failed: [], ok: ['handler@example.com'] }
       }
-    )
+
+      return { failed: [], ok: [] }
+    })
 
     // stored registrations before update
     mockReadEventRegistrations.mockResolvedValueOnce(jsonRegistrationsToEventWithParticipantsInvited)

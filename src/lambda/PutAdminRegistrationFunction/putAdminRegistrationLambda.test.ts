@@ -1,6 +1,7 @@
 import type { JsonDog, JsonRegistration, PatchOperation } from '../../types'
 import { vi } from 'vitest'
 import { ADMIN_PROTECTED_REGISTRATION_FIELDS, REGISTRATION_MONEY_FIELDS } from '../../lib/registration'
+import { CONFIG } from '../config'
 import { httpError, LambdaError } from '../lib/lambda'
 import { constructPartialAPIGwEvent } from '../test-utils/helpers'
 
@@ -235,7 +236,10 @@ describe('putAdminRegistrationLambda', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
   })
 
+  const { stageName } = CONFIG
+
   afterEach(() => {
+    CONFIG.stageName = stageName
     mockGetReadyRegistrationsByEventId.mockResolvedValue([])
     mockFixRegistrationGroups.mockImplementation(async (regs: JsonRegistration[]) => regs)
     mockUpdateRegistrations.mockResolvedValue({
@@ -863,6 +867,68 @@ describe('putAdminRegistrationLambda', () => {
 
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body)).not.toHaveProperty('emailDeliveryStatus')
+  })
+
+  /** The creation's follow-up phases are this request's to finish, on the registration as stored. */
+  const claimStoredRegistration = (stored: Partial<JsonRegistration>) =>
+    mockClaimNewRegistrationPostProcessing.mockResolvedValueOnce({
+      registration: { ...newRegistrationBody, state: 'ready', ...stored },
+      release: async () => undefined,
+      token: 'test-token',
+    })
+
+  const expectEmailLinkingTo = (address: string, id: string) =>
+    expect(mockSendTemplatedMail).toHaveBeenCalledWith(
+      'registration',
+      'fi',
+      CONFIG.emailFrom,
+      ['handler@example.com', 'owner@example.com'],
+      expect.objectContaining({
+        link: expect.stringMatching(`^${address}/r/event123/${id}/access/`),
+        paymentLink: expect.stringMatching(`^${address}/p/event123/${id}/access/`),
+      }),
+      expect.any(Array)
+    )
+
+  it.each([
+    [
+      'the configured frontend address when the request origin differs',
+      stageName,
+      'https://other.example',
+      CONFIG.frontendURL,
+    ],
+    ['the local frontend in the dev stage', 'dev', 'http://localhost:3000', 'http://localhost:3000'],
+  ])('links to %s', async (_address, stage, origin, address) => {
+    CONFIG.stageName = stage
+    const headers = { origin }
+    claimStoredRegistration({ id: 'new-reg' })
+
+    const edited = await putAdminRegistrationLambda({ ...notesEdit, headers })
+    const created = await putAdminRegistrationLambda({ ...event, body: JSON.stringify(newRegistrationBody), headers })
+
+    expect(edited.statusCode).toBe(200)
+    expect(created.statusCode).toBe(200)
+    expect(mockSendTemplatedMail).toHaveBeenCalledTimes(2)
+    expectEmailLinkingTo(address, 'reg456')
+    expectEmailLinkingTo(address, 'new-reg')
+  })
+
+  it('links to the configured frontend address when a retry finishes a creation that failed before its email', async () => {
+    const request = { ...newRegistrationBody, creationIdempotencyKey: 'same-key' }
+    const stored = { ...request, id: 'stored-reg', newRegistrationAuditAt: '2024-01-01T00:00:00.000Z', state: 'ready' }
+    mockfindExistingRegistrationToEventForDog.mockResolvedValueOnce(stored)
+    claimStoredRegistration(stored)
+
+    const result = await putAdminRegistrationLambda({
+      ...event,
+      body: JSON.stringify(request),
+      headers: { origin: 'https://other.example' },
+    })
+
+    expect(result.statusCode).toBe(200)
+    expect(mockWriteRegistration).not.toHaveBeenCalled()
+    expect(mockSendTemplatedMail).toHaveBeenCalledTimes(1)
+    expectEmailLinkingTo(CONFIG.frontendURL, 'stored-reg')
   })
 
   it('does not send email if handler or owner email is missing', async () => {
