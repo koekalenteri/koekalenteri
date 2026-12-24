@@ -29,14 +29,77 @@ OIDC federation by the jobs that run under the `dev`, `test` or `prod` deploymen
 written out in the template (KOE-1572) and keep the deploy to the `koekalenteri-dev`, `-test` and
 `-prod` stacks and their resources. A change to the template is deployed by hand with administrator
 credentials and no parameter overrides: a parameter left out keeps the value the stack has, and
-`ProviderExists` must stay `false`, because this stack owns the account's OIDC provider. Deploy it from
-a checkout that contains `origin/main` as it is after a `git fetch`, never from an older version: a template without a parameter
-drops the parameter, and what it required, without a word:
+`ProviderExists` must stay `false`, because this stack owns the account's OIDC provider. Merging it
+changes nothing in AWS. Take the template from `origin/main`, whatever the checkout holds: a template
+without a parameter drops the parameter, and what it required, without a word.
 
 ```sh
+git fetch origin
+git show origin/main:aws/github-deploy-role.yaml > "$TMPDIR/github-deploy-role.yaml"
 aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
-  --template-file aws/github-deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM
+  --template-file "$TMPDIR/github-deploy-role.yaml" --capabilities CAPABILITY_NAMED_IAM
 ```
+
+### The actions on Amplify, API Gateway and Cognito
+
+The role has the actions on these services one by one, not `amplify:*` and the like (KOE-1612). A
+resource type or a workflow call that needs another one fails `src/lambda/deployRole.test.ts`: add the
+action to the template and deploy it by hand **before** the merge, from the branch rebased on
+`origin/main` (its name in place of `origin/main` above), or the deploy of the change fails.
+
+It is taken into use in this order. The commands that change something in AWS have not been tried.
+
+1. Do it after a production release, not right before one, so that there is time to try it on dev and
+   test. Deploy the template from `origin/main` with the commands above.
+2. Check that it took effect:
+
+   ```sh
+   policy=$(aws iam list-policies --scope Local --output text \
+     --query "Policies[?PolicyName=='koekalenteri-github-deploy-iam'].Arn")
+   version=$(aws iam get-policy --policy-arn "$policy" --query Policy.DefaultVersionId --output text)
+   aws iam get-policy-version --policy-arn "$policy" --version-id "$version" --output json --query \
+     "PolicyVersion.Document.Statement[].Action | [] | {wholeServices: [?ends_with(@, ':*')], startsTheBuild: contains(@, 'amplify:StartJob')}"
+   ```
+
+   `wholeServices` must be an empty list and `startsTheBuild` `true`. Before the change they are the four
+   services and `false`.
+3. Deploy dev as the trial: re-run all jobs of the newest `CI` run on `main` that deployed both the
+   backend and the frontend, or let the next such push deploy it. The whole run must be green, the
+   frontend deploy included.
+4. Then test (`RELEASE.md`), and prod last, with its next release.
+
+A deploy calls only what it changes: a stack with no changes tries little more than the frontend build.
+The first change to a user pool, an API or the Amplify app after this can therefore still lack an action.
+
+A deploy that lacks an action fails with `AccessDenied`, which names it, in the job's log or the stack's
+events. The stack then rolls back with the same role, and the rollback may lack one too. Then:
+
+1. Put the previous version of the template back. This lists the commits that changed it, newest first:
+
+   ```sh
+   git log --oneline origin/main -- aws/github-deploy-role.yaml
+   ```
+
+   Take the version before the commit that wrote out the actions, with its hash for `<commit>`, and
+   deploy it with the `aws cloudformation deploy` command above:
+
+   ```sh
+   git show '<commit>^:aws/github-deploy-role.yaml' > "$TMPDIR/github-deploy-role.yaml"
+   ```
+
+   The check of step 2 then prints what it did before the change.
+2. If the stack is in `UPDATE_ROLLBACK_FAILED`, finish its rollback, here for dev:
+
+   ```sh
+   aws cloudformation continue-update-rollback --region eu-north-1 --stack-name koekalenteri-dev
+   ```
+
+3. Add the action to the template and its test, and start again from the first list.
+
+The role cannot delete a user pool (`cognito-idp:DeleteUserPool`) or the Amplify app
+(`amplify:DeleteApp`): no update of a stack needs it, and what they hold cannot be rebuilt from the
+repository. If the first deploy of a new stack fails after it created them, delete that stack with
+administrator credentials.
 
 ### The permissions boundary of the stacks' roles
 
@@ -53,7 +116,7 @@ boundary.
 It is taken into use in this order:
 
 1. **Before the change that attaches the boundary is merged**, rebase its branch on `origin/main` and
-   deploy the template from it with the command above. It creates the policy and requires nothing, so
+   deploy the template from it with the commands above, the branch in place of `origin/main`. It creates the policy and requires nothing, so
    every stack deploys as before. A stack that names a policy that does not exist fails to deploy and
    rolls back.
    From here until the merge, deploy the template only from that branch: `main` does not have the
@@ -77,11 +140,13 @@ It is taken into use in this order:
      | grep -E ':role/koekalenteri-(dev|test|prod)-' | grep -v ':policy/koekalenteri-stack-boundary$'
    ```
 
-   Then require it, from `main` after a `git fetch` and `git pull --ff-only`:
+   Then require it:
 
    ```sh
+   git fetch origin
+   git show origin/main:aws/github-deploy-role.yaml > "$TMPDIR/github-deploy-role.yaml"
    aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
-     --template-file aws/github-deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM \
+     --template-file "$TMPDIR/github-deploy-role.yaml" --capabilities CAPABILITY_NAMED_IAM \
      --parameter-overrides RequireBoundary=true
    ```
 
@@ -93,8 +158,8 @@ Once it is required, only a version that has the boundary change deploys, to any
 older one would take the boundary off the roles. A hotfix starts from a version that has it, and a
 branch dispatched to test is rebased on one.
 
-If an older version must go out all the same, run the last command with `RequireBoundary=false` first,
-from `main` and not from the older version. Afterwards deploy a version that has the boundary to that
+If an older version must go out all the same, run the last commands with `RequireBoundary=false` first,
+with the template from `origin/main` and not from the older version. Afterwards deploy a version that has the boundary to that
 stack, run the check of step 5 again, and set `RequireBoundary=true` again.
 
 A new grant in `template/` that the boundary does not cover fails `src/lambda/stackBoundary.test.ts`.

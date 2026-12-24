@@ -1,16 +1,19 @@
 # The role GitHub Actions deploys Koekalenteri with (KOE-1349), what it may do (KOE-1572), and the
 # permissions boundary of the roles it creates (KOE-1612).
-# Deployed by hand with administrator credentials, with no parameter overrides:
+# Deployed by hand with administrator credentials, as it is on origin/main and with no parameter
+# overrides:
 #
+#   git fetch origin
+#   git show origin/main:aws/github-deploy-role.yaml > "$TMPDIR/github-deploy-role.yaml"
 #   aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-github-deploy \
-#     --template-file aws/github-deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM
+#     --template-file "$TMPDIR/github-deploy-role.yaml" --capabilities CAPABILITY_NAMED_IAM
 #
 # A parameter left out keeps the value the stack has. The stack in the account owns the GitHub OIDC
 # provider, so ProviderExists stays false: with true, CloudFormation deletes the provider and no job
 # can assume the role. RequireBoundary is turned on when dev, test and prod have all been deployed
 # with the boundary on their roles, and off only to deploy a version from before it; the steps, and the
-# way back, are in aws/README.md. Deploy this file from a checkout that contains origin/main: an older
-# template drops the parameters it does not have.
+# way back, are in aws/README.md. An older template drops the parameters it does not have, and what
+# they required.
 #
 # The policies keep the deploy to the koekalenteri-dev, -test and -prod stacks and their resources.
 # While RequireBoundary is false they are a guard against mistakes, not a security boundary: the
@@ -412,15 +415,105 @@ Resources:
               - !Sub arn:aws:iam::${AWS::AccountId}:policy/*-koekalenteri-dev
               - !Sub arn:aws:iam::${AWS::AccountId}:policy/*-koekalenteri-test
               - !Sub arn:aws:iam::${AWS::AccountId}:policy/*-koekalenteri-prod
-          # API Gateway APIs, Cognito pools and Amplify apps get ids AWS generates, so they cannot
-          # be named here. The account and region hold no other application's.
-          - Sid: GeneratedIds
+          # Amplify apps, API Gateway APIs and Cognito pools get ids AWS generates, so the next statements
+          # cover all of the account's in the region, which holds no other application's. The actions are
+          # those CloudFormation's resource schemas list for the types the templates have; a new type needs
+          # its own, and src/lambda/deployRole.test.ts fails until it has them. The schemas also list actions
+          # of other services (KMS, CodeCommit, CloudFront, Secrets Manager) for settings the templates do
+          # not use: those are left out.
+          #
+          # cognito-idp:DeleteUserPool and amplify:DeleteApp are left out on purpose. No update of a stack
+          # deletes or replaces its user pool or app, and the repository cannot rebuild what they hold. When
+          # the first deploy of a new stack fails, its rollback stops at these two, and an administrator
+          # deletes the stack.
+          #
+          # StartJob and GetJob are the frontend build of release.yml, not CloudFormation's.
+          - Sid: AmplifyApps
             Effect: Allow
             Action:
-              - amplify:*
-              - apigateway:*
-              - cognito-identity:*
-              - cognito-idp:*
+              - amplify:CreateBranch
+              - amplify:DeleteBranch
+              - amplify:GetApp
+              - amplify:GetBranch
+              - amplify:GetJob
+              - amplify:ListBranches
+              - amplify:ListTagsForResource
+              - amplify:StartJob
+              - amplify:TagResource
+              - amplify:UntagResource
+              - amplify:UpdateApp
+              - amplify:UpdateBranch
+            Resource: !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*
+          # The REST API and the WebSocket API with everything under them. These ARNs have no account. Not
+          # covered: API keys, usage plans, domain names, VPC links and the account's settings. TagResource
+          # and UntagResource are in the schema of a WebSocket API's stage, not in IAM's own reference.
+          - Sid: Apis
+            Effect: Allow
+            Action:
+              - apigateway:DELETE
+              - apigateway:GET
+              - apigateway:PATCH
+              - apigateway:POST
+              - apigateway:PUT
+              - apigateway:TagResource
+              - apigateway:UntagResource
+              - apigateway:UpdateRestApiPolicy
+            Resource:
+              - !Sub arn:aws:apigateway:${AWS::Region}::/restapis
+              - !Sub arn:aws:apigateway:${AWS::Region}::/restapis/*
+              - !Sub arn:aws:apigateway:${AWS::Region}::/apis
+              - !Sub arn:aws:apigateway:${AWS::Region}::/apis/*
+              - !Sub arn:aws:apigateway:${AWS::Region}::/tags/*
+          - Sid: IdentityPools
+            Effect: Allow
+            Action:
+              - cognito-identity:DeleteIdentityPool
+              - cognito-identity:DescribeIdentityPool
+              - cognito-identity:GetIdentityPoolRoles
+              - cognito-identity:ListTagsForResource
+              - cognito-identity:TagResource
+              - cognito-identity:UntagResource
+              - cognito-identity:UpdateIdentityPool
+            Resource: !Sub arn:aws:cognito-identity:${AWS::Region}:${AWS::AccountId}:identitypool/*
+          # The settings of the pools, not their users.
+          - Sid: UserPools
+            Effect: Allow
+            Action:
+              - cognito-idp:AddCustomAttributes
+              - cognito-idp:CreateIdentityProvider
+              - cognito-idp:CreateUserPoolClient
+              - cognito-idp:CreateUserPoolDomain
+              - cognito-idp:DeleteIdentityProvider
+              - cognito-idp:DeleteUserPoolClient
+              - cognito-idp:DeleteUserPoolDomain
+              - cognito-idp:DescribeIdentityProvider
+              - cognito-idp:DescribeUserPool
+              - cognito-idp:DescribeUserPoolClient
+              - cognito-idp:GetUserPoolMfaConfig
+              - cognito-idp:ListIdentityProviders
+              - cognito-idp:ListTagsForResource
+              - cognito-idp:ListUserPoolClientSecrets
+              - cognito-idp:ListUserPoolClients
+              - cognito-idp:SetUserPoolMfaConfig
+              - cognito-idp:TagResource
+              - cognito-idp:UntagResource
+              - cognito-idp:UpdateIdentityProvider
+              - cognito-idp:UpdateUserPool
+              - cognito-idp:UpdateUserPoolClient
+              - cognito-idp:UpdateUserPoolDomain
+            Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
+          # The actions of these services that IAM authorizes on no resource.
+          - Sid: GeneratedIdsNoResource
+            Effect: Allow
+            Action:
+              - amplify:CreateApp
+              - amplify:ListApps
+              - cognito-identity:CreateIdentityPool
+              - cognito-identity:ListIdentityPools
+              - cognito-identity:SetIdentityPoolRoles
+              - cognito-idp:CreateUserPool
+              - cognito-idp:DescribeUserPoolDomain
+              - cognito-idp:ListUserPools
             Resource: '*'
           - Sid: ListIam
             Effect: Allow

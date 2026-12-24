@@ -466,6 +466,11 @@ and say which part of the aim the change serves when it adds something new.
   was deployed with the boundary and still uses it. The test reads the roles with
   `src/lambda/test-utils/templateRoles.ts`, which refuses a function property, event or policy it does
   not know: teach it what SAM generates for it.
+- The deploy role (`aws/github-deploy-role.yaml`) has its actions on Amplify, API Gateway and Cognito one
+  by one (KOE-1612). `src/lambda/deployRole.test.ts` fails on a resource type of these services that is
+  not in its table, and on a workflow's `aws` call to them that the role may not make: add the actions of
+  the type's CloudFormation schema to both, and deploy the template by hand before the merge
+  (`aws/README.md`), so say so in the PR.
 - The same walk names the environment variables the code reads (`process.env.X`), and the same test
   fails on a variable a function reads that neither the Globals nor its own `Environment` block set,
   naming the read and its call chain (`PaymentVerifyFunction reads REGISTRATION_EDIT_TOKEN_SECRET
