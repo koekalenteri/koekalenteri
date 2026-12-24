@@ -1,5 +1,5 @@
 import type { TestStore } from 'test-utils/AtomProvider'
-import type { passwordFormFields } from './loginPage/passwordFormFields'
+import type { loginFormFields } from './loginPage/loginFormFields'
 import { I18n } from '@aws-amplify/core'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { fetchAuthSession } from 'aws-amplify/auth'
@@ -13,7 +13,7 @@ import { idTokenAtom, languageAtom } from './state'
 const mockSignIn = vi.fn()
 
 interface AuthenticatorStubProps {
-  readonly formFields: ReturnType<typeof passwordFormFields>
+  readonly formFields: ReturnType<typeof loginFormFields>
 }
 
 vi.mock('@aws-amplify/ui-react', () => ({

@@ -109,7 +109,7 @@ const PASSWORD_POLICY =
   'the password policy check on sign up, new password and reset password (defaultServices validateFormPassword against passwordFormat in src/amplify-env.ts)'
 
 const shownOutsideTheLists: Record<string, string> = {
-  'Code *': 'label of the code field on confirm reset password and confirm verify user (formFields/defaults)',
+  'Code *': 'label of the code field on confirm verify user (formFields/defaults)',
   'Enter your email':
     'label and placeholder of the forgot password field, built from the email label (formFields/defaults)',
   'Incorrect username or password.':

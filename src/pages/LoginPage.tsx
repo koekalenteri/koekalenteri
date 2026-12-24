@@ -9,7 +9,7 @@ import { reportError } from '../lib/client/error'
 import Header from './components/Header'
 import { HiddenPageTitle } from './components/HiddenPageTitle'
 import { authenticatorComponents } from './loginPage/AuthenticatorHeaders'
-import { passwordFormFields } from './loginPage/passwordFormFields'
+import { loginFormFields } from './loginPage/loginFormFields'
 import { languageAtom } from './state'
 import { useUserActions } from './state/user/actions'
 
@@ -61,7 +61,7 @@ export function Component() {
   // effect that runs after that render.
   const formFields = useMemo(() => {
     I18n.setLanguage(language)
-    return passwordFormFields()
+    return loginFormFields()
   }, [language])
 
   return (
