@@ -91,6 +91,11 @@ Resources:
               - !Sub arn:aws:apigateway:${AWS::Region}::/apis/*
               - !Sub arn:aws:apigateway:${AWS::Region}::/restapis
               - !Sub arn:aws:apigateway:${AWS::Region}::/restapis/*
+          # The names tell that access logs arrive; the logs themselves are refused with every other file.
+          - Sid: DevAccessLogNames
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: arn:aws:s3:::koekalenteri-dev-bucket-logs
           # Only dev: the functions log the rows they write, to the tables refused below too.
           - Sid: DevFunctionLogs
             Effect: Allow

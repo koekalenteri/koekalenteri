@@ -77,6 +77,16 @@ describe('the agents’ read-only user', () => {
     expect(listField(denied, 'NotResource')).toEqual(logs)
   })
 
+  it('lists the files of the dev access log bucket only', () => {
+    const listing = statements.filter((item) =>
+      listField(item, 'Action').some((action) => /^s3:ListBucket/i.test(String(action)))
+    )
+
+    expect(listing.map((item) => [item.Sid, listField(item, 'Action'), listField(item, 'Resource')])).toEqual([
+      ['DevAccessLogNames', ['s3:ListBucket'], ['arn:aws:s3:::koekalenteri-dev-bucket-logs']],
+    ])
+  })
+
   // Written out, since a deny that loses an action, or gains a condition, refuses less without a word.
   it('is refused these actions whatever else is attached to it', () => {
     const denied = statements.filter(({ Effect }) => Effect === 'Deny')
@@ -152,6 +162,8 @@ describe('the agents’ read-only user', () => {
 
     expect(allowed.length).toBeGreaterThan(0)
     expect(statements.filter((item) => 'NotAction' in item)).toEqual([])
+    // A wildcard would open what the lists above look for by name.
+    expect(allowed.filter((action) => String(action).includes('*'))).toEqual([])
     expect(allowed.filter((action) => refused.includes(action) || String(action).startsWith('sts:'))).toEqual([])
     expect(
       allowed.filter(
