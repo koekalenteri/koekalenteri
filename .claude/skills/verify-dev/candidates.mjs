@@ -4,8 +4,9 @@
 // "On dev" means the newest commit on main that claims the issue (claimedKeys, the rule the CI
 // jira-testable job uses) is in the history of the newest main push run whose `deploy-dev / smoke`
 // job succeeded. Smoke is the last step of the deploy itself; `deploy-dev / e2e` runs after it and
-// can fail with the code already out, so its state is reported, not required. A cancelled or failed
-// deploy leaves no gap: the next push then builds and deploys both backend and frontend.
+// can fail with the code already out, so its state is reported, not required. A cancelled, failed
+// or unfinished deploy leaves no gap: ci.yml compares each side with the commit it was last deployed
+// from, so the next push deploys what is missing.
 //
 // Output: a header line naming the deploy, then one tab-separated line per issue:
 //   key  status  onDev  commit  prs  areas  summary
