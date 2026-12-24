@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { parse } from 'yaml'
 import { sesTemplateName } from '../lib/emailTemplate'
 import { CONFIG } from './config'
 import { isGranted, unusedGrants } from './test-utils/dynamoActions'
@@ -327,6 +328,32 @@ describe('template', () => {
 
     expect(provider).toMatch(/^ {6}ProviderName: "Google"$/m)
     expect(provider).not.toMatch(/IdpIdentifiers/)
+  })
+
+  // CustomHeaders is a YAML document inside a string, so a mistake in it leaves the template itself
+  // valid. The string is parsed here to see that every header is in it (KOE-1619).
+  it('serves every frontend response with the security headers', () => {
+    const app = resources.find((block) => block.startsWith('AmplifyApp:')) ?? ''
+    const customHeaders = /^ {6}CustomHeaders: !Sub \|-\n((?: {8}.*\n)+)/m.exec(app)?.[1] ?? ''
+
+    expect(parse(customHeaders)).toEqual({
+      customHeaders: [
+        {
+          headers: [
+            // SendMessageDialog compiles its message preview with Handlebars, which needs 'unsafe-eval'.
+            {
+              key: 'Content-Security-Policy',
+              value: expect.stringContaining("; script-src 'self' 'unsafe-eval'; "),
+            },
+            { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+            { key: 'X-Content-Type-Options', value: 'nosniff' },
+            { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+            { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          ],
+          pattern: '**',
+        },
+      ],
+    })
   })
 })
 
