@@ -1,0 +1,192 @@
+# The identity agents read the AWS account with. Deployed by hand with administrator credentials, as a
+# stack of its own; see aws/README.md.
+#
+# It may only read: how the stacks are set up and how they run (configuration, metrics, alarms), and
+# the function logs and the trial data of dev. What it can read is listed action by action, since AWS's
+# own ReadOnlyAccess would also open every table, every parameter and the functions' environment
+# variables. The Deny statements hold even if another policy is attached to the user later.
+# src/lambda/agentReadUser.test.ts keeps the tables here and those in template/tables together.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: The read-only user agents use in the Koekalenteri account. Deployed by hand.
+
+Resources:
+  AgentUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: koekalenteri-agent
+      # The password and the MFA device are set by hand in the console, and no access key is made:
+      # `aws login` turns the console sign-in into short-lived credentials.
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess
+        - !Ref AgentReadPolicy
+
+  AgentReadPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: koekalenteri-agent-read
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: Configuration
+            Effect: Allow
+            Action:
+              - amplify:GetBranch
+              - amplify:GetJob
+              - amplify:ListApps
+              - amplify:ListBranches
+              - amplify:ListJobs
+              - cloudformation:DescribeStackResource
+              - cloudformation:DescribeStackResources
+              - cloudformation:DescribeStacks
+              - cloudformation:GetTemplate
+              - cloudformation:GetTemplateSummary
+              - cloudformation:ListChangeSets
+              - cloudformation:ListStackResources
+              - cloudformation:ListStacks
+              - cloudwatch:DescribeAlarmHistory
+              - cloudwatch:DescribeAlarms
+              - cloudwatch:GetDashboard
+              - cloudwatch:GetMetricData
+              - cloudwatch:GetMetricStatistics
+              - cloudwatch:ListDashboards
+              - cloudwatch:ListMetrics
+              - dynamodb:DescribeContinuousBackups
+              - dynamodb:DescribeTable
+              - dynamodb:DescribeTimeToLive
+              - dynamodb:ListTables
+              - events:DescribeRule
+              - events:ListRules
+              - events:ListTargetsByRule
+              - iam:GetAccountSummary
+              - iam:GetPolicy
+              - iam:GetPolicyVersion
+              - iam:GetRole
+              - iam:GetRolePolicy
+              - iam:ListAttachedRolePolicies
+              - iam:ListPolicies
+              - iam:ListRolePolicies
+              - iam:ListRoles
+              - logs:DescribeLogGroups
+              - logs:DescribeMetricFilters
+              - s3:GetBucketPolicy
+              - s3:GetBucketPublicAccessBlock
+              - s3:GetEncryptionConfiguration
+              - s3:GetLifecycleConfiguration
+              - s3:ListAllMyBuckets
+              - ses:GetAccount
+              - ses:GetEmailIdentity
+              - ses:GetSendQuota
+              - ses:GetSendStatistics
+              - ses:GetTemplate
+              - ses:ListTemplates
+              - sns:GetTopicAttributes
+              - sns:ListTopics
+              - ssm:DescribeParameters
+            Resource: '*'
+          - Sid: Apis
+            Effect: Allow
+            Action: apigateway:GET
+            Resource:
+              - !Sub arn:aws:apigateway:${AWS::Region}::/apis
+              - !Sub arn:aws:apigateway:${AWS::Region}::/apis/*
+              - !Sub arn:aws:apigateway:${AWS::Region}::/restapis
+              - !Sub arn:aws:apigateway:${AWS::Region}::/restapis/*
+          # Only dev: the functions log the rows they write, to the tables refused below too.
+          - Sid: DevFunctionLogs
+            Effect: Allow
+            Action:
+              - logs:DescribeLogStreams
+              - logs:FilterLogEvents
+              - logs:GetLogEvents
+              - logs:StartQuery
+            Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/koekalenteri-dev-*
+          - Sid: NeverOtherLogs
+            Effect: Deny
+            Action:
+              - logs:FilterLogEvents
+              - logs:GetLogEvents
+              - logs:StartLiveTail
+              - logs:StartQuery
+              - logs:Unmask
+            NotResource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/koekalenteri-dev-*
+          - Sid: LogQueryResults
+            Effect: Allow
+            Action:
+              - logs:GetQueryResults
+              - logs:StopQuery
+            Resource: '*'
+          # Not dev's user, user link, judge, official and email suppression tables, the registers of
+          # people. The events and entries are readable with the contact details they hold.
+          - Sid: DevTrialData
+            Effect: Allow
+            Action:
+              - dynamodb:BatchGetItem
+              - dynamodb:GetItem
+              - dynamodb:Query
+              - dynamodb:Scan
+            Resource:
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/audit-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/data-version-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/dog-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/email-templates-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-registration-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-stats-table-v3-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-table-v3-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-type-table-v2-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/location-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/organizer-table-v3-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/transaction-table-koekalenteri-dev*
+          - Sid: NeverOtherData
+            Effect: Deny
+            Action:
+              - dynamodb:BatchGetItem
+              - dynamodb:ExportTableToPointInTime
+              - dynamodb:GetItem
+              - dynamodb:GetRecords
+              - dynamodb:PartiQLSelect
+              - dynamodb:Query
+              - dynamodb:ReadDataForReplication
+              - dynamodb:Scan
+            NotResource:
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/audit-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/data-version-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/dog-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/email-templates-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-registration-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-stats-table-v3-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-table-v3-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/event-type-table-v2-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/location-table-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/organizer-table-v3-koekalenteri-dev*
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/transaction-table-koekalenteri-dev*
+          # The functions' configuration and the stack events carry the environment variables, with the
+          # parameters' values in them.
+          - Sid: Never
+            Effect: Deny
+            Action:
+              - cloudformation:DescribeChangeSet
+              - cloudformation:DescribeEvents
+              - cloudformation:DescribeStackEvents
+              - cloudformation:DescribeStackResourceDrifts
+              - cognito-idp:AdminGet*
+              - cognito-idp:AdminList*
+              - cognito-idp:DescribeIdentityProvider
+              - cognito-idp:DescribeUserPoolClient
+              - cognito-idp:List*
+              - kms:Decrypt
+              - lambda:GetFunction
+              - lambda:GetFunctionConfiguration
+              - lambda:InvokeFunction
+              - lambda:ListFunctions
+              - lambda:ListVersionsByFunction
+              - logs:DescribeQueries
+              - s3:GetObject
+              - s3:GetObjectVersion
+              - secretsmanager:BatchGetSecretValue
+              - secretsmanager:GetSecretValue
+              - ssm:GetParameter
+              - ssm:GetParameterHistory
+              - ssm:GetParameters
+              - ssm:GetParametersByPath
+              - sts:AssumeRole
+            Resource: '*'

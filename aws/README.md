@@ -102,3 +102,31 @@ Add it to `StackBoundary` and deploy the template by hand **before** the merge: 
 without it, and IAM would refuse the calls. Take a grant out of the boundary, or narrow one, only when
 no stack runs a version that was deployed with the boundary and still uses it. Until then the test's
 `STILL_DEPLOYED` names it. A version from before the boundary does not count: its roles have none.
+
+## The agents' read-only user
+
+`agent-read-user.yaml` is the user `koekalenteri-agent`, which agents read the account with. It reads
+the configuration, metrics and alarms of all three stacks, and the function logs and the trial data of
+dev, with the contact details that dev's events and entries hold. It cannot change anything, and it is
+refused the tables and function logs of test and prod (the functions log the rows they write), dev's
+user, user link, judge, official and email suppression tables, parameter and secret values, the
+functions' environment variables, the stack events, which carry them too, and the files in the buckets.
+Dev's logs hold the rows the functions write one at a time, so a user, a judge or a suppressed address written in dev
+is seen there although its table is refused.
+Deploy it by hand with administrator credentials, as a stack of its own:
+
+```sh
+aws cloudformation deploy --region eu-north-1 --stack-name koekalenteri-agent-read \
+  --template-file aws/agent-read-user.yaml --capabilities CAPABILITY_NAMED_IAM
+```
+
+Then give the user a console password and an MFA device in the IAM console. It gets no access key: sign
+in with `aws login`, which keeps short-lived credentials in a profile of their own, and choose
+`koekalenteri-agent` in the browser:
+
+```sh
+aws login --profile koekalenteri-agent --region eu-north-1
+```
+
+Agents use it with `AWS_PROFILE=koekalenteri-agent`. A command that names no profile runs with the
+default one, so do not leave an administrator signed in there.

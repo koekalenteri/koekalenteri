@@ -122,8 +122,6 @@ jobs:
     if: ${{ needs.setup.outputs.deploy_backend == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ needs.setup.outputs.env }}
-    env:
-      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -161,19 +159,11 @@ jobs:
       - uses: aws-actions/setup-sam@341eee193f458fa5aae5d52c94b0c5cf3a1c5a52 # v3
         with:
           use-installer: true
-      # With the deploy role's ARN in the repository secrets, the job authenticates through GitHub's
-      # OIDC federation and no long-lived key exists anywhere (KOE-1349; the role is
-      # aws/github-deploy-role.yaml). Until the secret is set, the access key is used as before.
+      # The job signs in through GitHub's OIDC federation as the role of aws/github-deploy-role.yaml
+      # (KOE-1349). No access key stands in for it, so without the secret the job fails (KOE-1578).
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' }}
         with:
-          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN == '' }}
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION }}
       - name: Configure variables
         shell: bash
@@ -314,8 +304,6 @@ jobs:
     if: ${{ always() && !failure() && !cancelled() && needs.setup.outputs.deploy_frontend == 'true' && needs.setup.outputs.frontend_after_backend == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ needs.setup.outputs.env }}
-    env:
-      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
     # What the smoke job expects the served page to be stamped with: the commit Amplify is asked to
     # build and its package.json version, not the commit that triggered this run (dev builds the
     # newest main).
@@ -328,19 +316,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      # With the deploy role's ARN in the repository secrets, the job authenticates through GitHub's
-      # OIDC federation and no long-lived key exists anywhere (KOE-1349; the role is
-      # aws/github-deploy-role.yaml). Until the secret is set, the access key is used as before.
+      # The job signs in through GitHub's OIDC federation as the role of aws/github-deploy-role.yaml
+      # (KOE-1349). No access key stands in for it, so without the secret the job fails (KOE-1578).
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' }}
         with:
-          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN == '' }}
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Deploy to amplify
@@ -405,8 +385,6 @@ jobs:
     if: ${{ needs.setup.outputs.deploy_frontend == 'true' && needs.setup.outputs.frontend_after_backend != 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ needs.setup.outputs.env }}
-    env:
-      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
     outputs: *deploy-frontend-outputs
     steps: *deploy-frontend-steps
 
@@ -422,8 +400,6 @@ jobs:
     if: ${{ always() && !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     environment: ${{ needs.setup.outputs.env }}
-    env:
-      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -432,15 +408,8 @@ jobs:
         with:
           node-version: 24
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' }}
         with:
-          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN == '' }}
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION }}
       - name: Read the API URL from the stack
         id: stack
@@ -488,8 +457,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ needs.setup.outputs.env }}
-    env:
-      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -507,15 +474,8 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: npm ci
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' }}
         with:
-          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN == '' }}
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION }}
       # The setup waits until the API lists the event it wrote, so it needs the API as smoke reads it.
       - name: Read the event table and the API URL from the stack

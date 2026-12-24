@@ -140,9 +140,7 @@ The `dev` environment is automatically updated whenever changes are pushed to th
 
 The release workflow requires the following secrets to be configured in your GitHub repository settings (`Settings > Secrets and variables > Actions`):
 
-- `AWS_DEPLOY_ROLE_ARN`: The `RoleArn` output of the `koekalenteri-github-deploy` stack (`aws/github-deploy-role.yaml`). The deploy jobs assume this role through GitHub's OIDC federation, and use the access key below only when it is unset. With its parameter `RequireBoundary` at `true`, only a version whose templates attach the permissions boundary deploys, so a hotfix, or a branch dispatched to test, cannot start from an older one (`aws/README.md`).
-- `AWS_ACCESS_KEY_ID`: Your AWS access key.
-- `AWS_SECRET_ACCESS_KEY`: Your AWS secret key.
+- `AWS_DEPLOY_ROLE_ARN`: The `RoleArn` output of the `koekalenteri-github-deploy` stack (`aws/github-deploy-role.yaml`). The deploy jobs assume this role through GitHub's OIDC federation, and fail when it is unset. With its parameter `RequireBoundary` at `true`, only a version whose templates attach the permissions boundary deploys, so a hotfix, or a branch dispatched to test, cannot start from an older one (`aws/README.md`).
 - `AWS_REGION`: The AWS region for your resources (e.g., `eu-west-1`).
 - `AMPLIFY_APP_ID`: The App ID of your AWS Amplify application. This is retrieved from the CloudFormation stack outputs of the `prod` and `test` environments.
 - `GITHUB_TOKEN`: A GitHub token with permissions to create and push branches. The default `GITHUB_TOKEN` provided by Actions should suffice.
