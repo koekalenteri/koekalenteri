@@ -3,7 +3,7 @@ import type { EmailTemplate, Registration } from '@/types'
 import { ThemeProvider } from '@mui/material'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { ConfirmProvider } from 'material-ui-confirm'
 import { Suspense } from 'react'
 import { TestProvider as Provider } from 'test-utils/AtomProvider'
@@ -76,6 +76,12 @@ const createWrapper =
       </Provider>
     </ThemeProvider>
   )
+
+/** The previewed email: jsdom does not load `srcdoc`, so the document is parsed from the attribute. */
+const previewFrame = () => screen.getByTitle<HTMLIFrameElement>('eventManagement.sendMessageDialog.preview')
+const previewBody = () =>
+  within(new DOMParser().parseFromString(previewFrame().getAttribute('srcdoc') ?? '', 'text/html').body)
+const hrefOf = (link: string) => previewBody().getByText(link).getAttribute('href')
 
 describe('SendMessageDialog', () => {
   let consoleError: import('vitest').MockInstance<typeof console.error>
@@ -151,7 +157,30 @@ describe('SendMessageDialog', () => {
 
     expect(screen.getByRole('button', { name: 'send' })).toBeEnabled()
     expect(baseElement).toHaveTextContent(/eventManagement\.sendMessageDialog\.subject:\s*Ilmoittautuminen NOU/)
-    expect(screen.getByRole('heading', { name: registrationWithStaticDates.dog.name })).toBeInTheDocument()
+    expect(previewBody().getByText('Dog Name 10').tagName).toBe('H1')
+  })
+
+  it('renders the preview in a frame that runs no scripts and opens its links in a new tab (KOE-1628)', async () => {
+    await renderSuspended(
+      <SendMessageDialog
+        registrations={[registrationWithStaticDates]}
+        open={true}
+        event={eventWithStaticDates}
+        templateId="registration"
+      />,
+      { wrapper: createWrapper({ emailTemplates: [registrationTemplate] }) }
+    )
+    await flushPromises()
+
+    expect(
+      previewFrame()
+        .getAttribute('sandbox')
+        ?.split(' ')
+        .sort((a, b) => a.localeCompare(b))
+    ).toEqual(['allow-popups', 'allow-popups-to-escape-sandbox', 'allow-same-origin'])
+    expect(previewFrame().getAttribute('srcdoc')).toContain('<base target="_blank">')
+    expect(previewFrame().getAttribute('srcdoc')).toContain('<html lang="fi">')
+    expect(screen.queryByRole('heading', { name: registrationWithStaticDates.dog.name })).not.toBeInTheDocument()
   })
 
   it("marks the preview's links to the registrant's pages as opened from the admin side (KOE-1512)", async () => {
@@ -176,16 +205,10 @@ describe('SendMessageDialog', () => {
 
     // Following one keeps the secretary's language; the same links in the sent email stay unmarked.
     const registrationPath = `/${registrationWithStaticDates.eventId}/${registrationWithStaticDates.id}`
-    expect(screen.getByRole('link', { name: 'open' })).toHaveAttribute('href', `/r${registrationPath}?from=admin`)
-    expect(screen.getByRole('link', { name: 'cancel' })).toHaveAttribute(
-      'href',
-      `/r${registrationPath}/cancel?from=admin`
-    )
-    expect(screen.getByRole('link', { name: 'pay' })).toHaveAttribute('href', `/p${registrationPath}?from=admin`)
-    expect(screen.getByRole('link', { name: 'invitation' })).toHaveAttribute(
-      'href',
-      `/r${registrationPath}/invitation?from=admin`
-    )
+    expect(hrefOf('open')).toBe(`/r${registrationPath}?from=admin`)
+    expect(hrefOf('cancel')).toBe(`/r${registrationPath}/cancel?from=admin`)
+    expect(hrefOf('pay')).toBe(`/p${registrationPath}?from=admin`)
+    expect(hrefOf('invitation')).toBe(`/r${registrationPath}/invitation?from=admin`)
   })
 
   it('shows the event invitation attachment when sending invitations', async () => {

@@ -50,12 +50,24 @@ jolla hän ilmoittautui.
 | *{t:emailTemplate.access}* | kun käyttäjälle annetaan rooli |
 
 Pohjat ovat Handlebars-muotoa: viestin tiedot kirjoitetaan kaksoisaaltosulkeisiin, ja editori
-ehdottaa kunkin viestin käytettävissä olevia kenttiä sitä mukaa kuin kirjoitat. Kenttä, jota
-viestillä ei ole, alleviivataan virheeksi ennen tallennusta, samoin sulkematta jäänyt lohko tai
-aaltosulje. Löydökset saa myös luettelona editorin alle näppäimillä Ctrl-Shift-M (Macissa
-Cmd-Shift-M). **{t:save}** ottaa pohjan käyttöön heti seuraavasta viestistä alkaen; jos pohja ei
-kelpaa, painikkeiden yläpuolelle tulee ilmoitus, joka kertoo kielen, rivin ja syyn, ja editori
-vaihtaa sen kielen välilehdelle. **{t:cancel}** palauttaa tallennetun version.
+ehdottaa kunkin viestin käytettävissä olevia kenttiä sitä mukaa kuin kirjoitat. Kentästä, jota
+viestillä ei ole, editori varoittaa, mutta varoitus ei estä tallennusta.
+
+Virheet editori alleviivaa, eikä pohja tallennu ennen kuin ne on korjattu. Virhe on sulkematta
+jäänyt lohko tai aaltosulje, ja lisäksi
+
+- kolmoisaaltosulkeisiin, siis ilman HTML-merkkien suojausta, kirjoitettu muu kenttä kuin palvelimen
+  muodostama linkki `link`, `paymentLink` tai `invitationLink`; `#each`-lohkon sisällä niitäkään ei
+  voi kirjoittaa näin
+- muu lohko kuin `if`, `unless` tai `each`
+- osapohja (`{{> nimi}}`).
+
+Aiemmin tallennettu pohja toimii ennallaan, kunnes se tallennetaan uudelleen.
+
+Löydökset saa myös luettelona editorin alle näppäimillä Ctrl-Shift-M (Macissa Cmd-Shift-M).
+**{t:save}** ottaa pohjan käyttöön heti seuraavasta viestistä alkaen; jos pohja ei kelpaa,
+painikkeiden yläpuolelle tulee ilmoitus, joka kertoo kielen ja syyn sekä rivin silloin, kun se on
+tiedossa, ja editori vaihtaa sen kielen välilehdelle. **{t:cancel}** palauttaa tallennetun version.
 
 Uusi viestipohja tulee koekalenterin version mukana valmiiksi kirjoitettuna, ja se on käytössä
 heti kun versio on otettu käyttöön. Muokattu pohja pysyy sellaisena kuin se tallennettiin: uusi

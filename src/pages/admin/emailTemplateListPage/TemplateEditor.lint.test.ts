@@ -74,6 +74,21 @@ describe('TemplateEditor.lint', () => {
     })
   })
 
+  it('marks a field written unescaped as an error (KOE-1628)', async () => {
+    const lint = getLintSource(schema)
+    const doc = 'Hello\n{{{event.name}}}'
+    const diagnostics = await lint(makeView(doc))
+
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        from: doc.indexOf('event.name'),
+        message: expect.stringContaining('{{event.name}}'),
+        severity: 'error',
+        to: doc.indexOf('}}}'),
+      }),
+    ])
+  })
+
   describe('syntax errors', () => {
     it('marks the block that is closed with the wrong tag, and the unknown field after it', async () => {
       const lint = getLintSource(schema)

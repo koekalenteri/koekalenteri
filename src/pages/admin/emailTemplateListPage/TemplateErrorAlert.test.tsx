@@ -1,5 +1,10 @@
 import { render, screen } from '@testing-library/react'
+import { describeWithTranslations } from '@/test-utils/language'
 import { TemplateErrorAlert } from './TemplateErrorAlert'
+
+vi.mock('react-i18next', async (importOriginal) =>
+  (await import('@/test-utils/language')).spyOnUseTranslation(importOriginal)
+)
 
 describe('TemplateErrorAlert', () => {
   it.each([
@@ -23,5 +28,15 @@ describe('TemplateErrorAlert', () => {
     render(<TemplateErrorAlert error={error} />)
 
     expect(screen.getByRole('alert')).toHaveTextContent(key)
+  })
+
+  describeWithTranslations('en', () => {
+    it('shows the braces of a reason as they are written (KOE-1628)', () => {
+      render(<TemplateErrorAlert error={{ language: 'en', message: 'Write {{reg.notes}} and {{message}}' }} />)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Error in the English template: Write {{reg.notes}} and {{message}}'
+      )
+    })
   })
 })

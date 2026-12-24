@@ -6,7 +6,7 @@ import {
   TemplateDoesNotExistException,
   UpdateTemplateCommand,
 } from '@aws-sdk/client-ses'
-import { explainTemplateRejection, findEmailTemplateError } from '../../lib/emailTemplate'
+import { explainTemplateRejection, findEmailTemplateError, findGeneratedTemplateError } from '../../lib/emailTemplate'
 import { EMAIL_TEMPLATE_IDS } from '../../lib/emailTemplateIds'
 import { stageTitle } from '../../lib/env'
 import { mapWithConcurrency } from '../../lib/utils'
@@ -65,23 +65,27 @@ const updateOrCreateTemplate = async (language: Language, template: EmailTemplat
  * "(dev) Ilmoittautumisen vahvistus", so a tester's mailbox tells a dev mail from a prod mail the
  * way a tab title does (KOE-1671). A template saved before this keeps its subject until it is saved
  * again: SES renders the stored template, and sending cannot change the subject.
+ * Generated parts the check refuses are a 400 naming the language.
  */
 const sesTemplate = async (id: string, language: Language, source: string): Promise<EmailTemplateContent> => {
   const template = await markdownToTemplate(`${id}-${CONFIG.stackName}-${language}`, source)
+  const message = findGeneratedTemplateError(template)
+  if (message) throw httpError(400, { language, message })
   return { ...template, SubjectPart: stageTitle(template.SubjectPart ?? '', CONFIG.stageName) }
 }
 
 /**
  * Checks both sources, then makes the template's SES copies, `<id>-<stack>-<language>`, the names a
- * send uses, and answers them for the row's `ses` field. Both sources are checked before either
- * reaches SES, so a broken English template never leaves the Finnish one updated there and the
- * table untouched. A source that does not parse, or one SES refuses, is a 400 naming the language.
+ * send uses, and answers them for the row's `ses` field. Both sources and the parts generated from
+ * them are checked before either reaches SES, so a broken English template never leaves the Finnish
+ * one updated there and the table untouched. A source or a part the check refuses, or one SES
+ * refuses, is a 400 naming the language.
  */
 export const putSesTemplates = async (
   template: Pick<JsonEmailTemplate, 'id' | 'fi' | 'en'>
 ): Promise<NonNullable<JsonEmailTemplate['ses']>> => {
-  const syntaxError = findEmailTemplateError(template)
-  if (syntaxError) throw httpError(400, syntaxError)
+  const error = findEmailTemplateError(template)
+  if (error) throw httpError(400, error)
 
   const result = {
     en: await sesTemplate(template.id, 'en', template.en),

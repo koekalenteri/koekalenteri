@@ -1,6 +1,6 @@
 import type { Diagnostic, LintSource } from '@codemirror/lint'
 import { EditorSelection } from '@uiw/react-codemirror'
-import { findTemplateSyntaxError } from '@/lib/emailTemplate'
+import { findTemplateError } from '@/lib/emailTemplate'
 import { elemOf, isObj, resolveForCompletion, resolveScopeBaseForPath } from './TemplateEditor.utils'
 
 const HELPERS = new Set(['if', 'unless', 'each', 'else'])
@@ -55,12 +55,13 @@ const lineStart = (doc: string, line: number): number => {
 }
 
 /**
- * Where Handlebars stops on the document, as an error: the exact span when it names one, and
- * otherwise the whole line, since the parser knows the line but not the column (KOE-1434). Saving
- * would fail on this, so it is shown as you type, ahead of the field warnings.
+ * What would stop a save, as an error shown as you type, ahead of the field warnings: where
+ * Handlebars stops on the document, or what a template may not use (KOE-1628). It marks the exact
+ * span when there is one, and otherwise the whole line, since the parser knows the line but not the
+ * column (KOE-1434).
  */
-const syntaxDiagnostic = (doc: string): Diagnostic | undefined => {
-  const error = findTemplateSyntaxError(doc)
+const saveBlockingDiagnostic = (doc: string): Diagnostic | undefined => {
+  const error = findTemplateError(doc)
   if (!error) return undefined
 
   const start = lineStart(doc, error.line)
@@ -78,8 +79,8 @@ export const getLintSource =
     const diagnostics: Diagnostic[] = []
     const doc = view.state.doc.toString()
 
-    const syntax = syntaxDiagnostic(doc)
-    if (syntax) diagnostics.push(syntax)
+    const blocking = saveBlockingDiagnostic(doc)
+    if (blocking) diagnostics.push(blocking)
 
     for (const m of doc.matchAll(mustacheRe)) {
       const inner = m[1]

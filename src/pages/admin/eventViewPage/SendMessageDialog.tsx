@@ -40,6 +40,7 @@ import { validIdTokenAtom } from '../../state'
 import { adminEmailTemplatesAtom, adminEventAtom } from '../state'
 import { useAdminRegistrationActions } from '../state/registrations/actions'
 import ContactInfoGroup from './sendMessageDialog/ContactInfoGroup'
+import { MessagePreview } from './sendMessageDialog/MessagePreview'
 
 interface Props {
   readonly registrations: Registration[]
@@ -303,8 +304,7 @@ export default function SendMessageDialog({ event, registrations, templateId, op
             <Typography variant="h3">{t('eventManagement.sendMessageDialog.preview')}</Typography>
             <Paper sx={{ p: 1, width: '100%' }}>
               {t('eventManagement.sendMessageDialog.subject')}:&nbsp;{preview.subject}
-              {/** biome-ignore lint/security/noDangerouslySetInnerHtml: yolo */}
-              <div className="preview" dangerouslySetInnerHTML={{ __html: preview.html }} />
+              {preview.html && <MessagePreview html={preview.html} />}
             </Paper>
           </Box>
         </Stack>

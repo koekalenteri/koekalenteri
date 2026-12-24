@@ -38,10 +38,10 @@ defaults; an id leaves it when it gets its defaults, and none joins it.
 - It reads the table once. A default whose id has a row is left alone, whatever the row holds: an
   organizer's edit is never replaced, and changing a default later reaches no environment that
   already has the template.
-- For each default whose id has no row, one at a time: both sources are checked as the templates
-  page checks them, the SES templates `<id>-<stack>-fi` and `<id>-<stack>-en` (the names a send
-  uses) are created, and then the row is written on condition that the table still holds none
-  (`writeNewEmailTemplate`). The row is stamped `createdBy` and `modifiedBy` `system`.
+- For each default whose id has no row, one at a time: both sources and the parts generated from
+  them are checked as on a save from the templates page, the SES templates `<id>-<stack>-fi` and
+  `<id>-<stack>-en` (the names a send uses) are created, and then the row is written on condition
+  that the table still holds none (`writeNewEmailTemplate`). The row is stamped `createdBy` and `modifiedBy` `system`.
 - SES comes before the row, as on a save: a failure there leaves no row, and the next deploy tries
   the template again. A failed template answers 500, which fails the deploy step; the others are
   still seeded.

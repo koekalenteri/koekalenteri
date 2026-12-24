@@ -8,7 +8,7 @@ interface Props {
 
 /**
  * Why the template was not saved, under the editor where the author is looking: which language's
- * template, the line and column when Handlebars knows them, and the reason in its own words.
+ * template, the line and column when they are known, and the reason.
  */
 export const TemplateErrorAlert = ({ error }: Props) => {
   const { t } = useTranslation()
