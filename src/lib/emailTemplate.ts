@@ -1,4 +1,4 @@
-import type { EmailTemplate, EmailTemplateContent, EmailTemplateError, TemplateSyntaxError } from '../types'
+import type { EmailTemplate, EmailTemplateContent, EmailTemplateError, TemplateError } from '../types'
 import Handlebars from 'handlebars/dist/cjs/handlebars.js'
 import { LANGUAGES } from '../types'
 
@@ -30,7 +30,7 @@ const explainParseError = (expecting: string): string => {
 
 const isNumber = (value: unknown): value is number => typeof value === 'number'
 
-const describe = (e: unknown): TemplateSyntaxError => {
+const describe = (e: unknown): TemplateError => {
   const located: LocatedException = typeof e === 'object' && e !== null ? e : {}
   const message = typeof located.message === 'string' ? located.message : 'Invalid template'
 
@@ -63,11 +63,11 @@ const nameOf = (node: NamedNode): string =>
 
 /**
  * Walks a parsed template and keeps the first thing in it that a template may not use: a field
- * written unescaped that is not one of the server's links, an unknown block, a partial or a
- * decorator.
+ * written unescaped that is not one of the server's links, an unknown block, a raw block, a partial
+ * or a decorator.
  */
 class ContentCheck extends Handlebars.Visitor {
-  error: TemplateSyntaxError | undefined
+  error: TemplateError | undefined
   /** False inside a list, or where block params are declared: there a name may mean something else. */
   private atRoot = true
 
@@ -95,7 +95,11 @@ class ContentCheck extends Handlebars.Visitor {
     this.refuse(path, `Write {{${nameOf(path)}}}: only ${allowed} can be unescaped, and not inside #each`)
   }
 
-  BlockStatement({ inverse, path, program }: hbs.AST.BlockStatement) {
+  BlockStatement({ inverse, openStrip, path, program }: hbs.AST.BlockStatement) {
+    // The parser leaves the content of a raw block, {{{{if x}}}}, unparsed, and gives it no strip flags.
+    if (typeof openStrip.open !== 'boolean') {
+      this.refuse(path, `"${path.original}" is a raw block, which a template cannot use: write {{#${path.original}}}`)
+    }
     if (!BLOCKS.has(path.original)) {
       this.refuse(path, `Unknown block "${path.original}": the blocks are ${[...BLOCKS].join(', ')}`)
     }
@@ -126,7 +130,7 @@ class ContentCheck extends Handlebars.Visitor {
  * server runs before it touches SES, because SES itself only ever says "Handlebars compilation
  * failed for input Template Content" (KOE-1434).
  */
-export const findTemplateError = (source: string): TemplateSyntaxError | undefined => {
+export const findTemplateError = (source: string): TemplateError | undefined => {
   try {
     const check = new ContentCheck()
     check.accept(Handlebars.parse(source))

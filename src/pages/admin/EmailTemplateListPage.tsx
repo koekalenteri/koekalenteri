@@ -81,9 +81,9 @@ export default function EmailTemplateListPage() {
     }
     // The check the server makes, made here first: an error the editor can name itself needs no
     // round trip, and the server's answer is shown the same way when it finds one of its own.
-    const syntaxError = findEmailTemplateError(template)
-    if (syntaxError) {
-      showError(syntaxError)
+    const templateError = findEmailTemplateError(template)
+    if (templateError) {
+      showError(templateError)
       return
     }
     actions.save(template).then(

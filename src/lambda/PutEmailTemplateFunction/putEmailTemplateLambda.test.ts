@@ -472,22 +472,24 @@ describe('putEmailTemplateLambda', () => {
   })
 
   // The parts SES would store are checked too, not only the Markdown source (KOE-1628).
+  const fine = '# {{title}}\n\n[x]({{{link}}}/edit)'
   it.each([
-    ['an escaped brace', '\\{{{reg.notes}}}'],
-    ['a brace escaped inside', '{\\{{reg.notes}\\}}'],
-    ['a subject', '[subject]: # (A \\{{{reg.notes}}})\n\nx'],
-    ['a plain-text part', '{*{{reg.notes}}*}'],
-  ])('answers 400 before SES is touched when the converted English template has %s', async (_name, en) => {
+    ['English template has an escaped brace', 'en', { en: '\\{{{reg.notes}}}', fi: fine }],
+    ['English template has a brace escaped inside', 'en', { en: '{\\{{reg.notes}\\}}', fi: fine }],
+    ['English template has a subject', 'en', { en: '[subject]: # (A \\{{{reg.notes}}})\n\nx', fi: fine }],
+    ['English template has a plain-text part', 'en', { en: '{*{{reg.notes}}*}', fi: fine }],
+    ['Finnish template has an escaped brace', 'fi', { en: fine, fi: '\\{{{reg.notes}}}' }],
+  ])('answers 400 before SES is touched when the converted %s', async (_name, language, sources) => {
     const { markdownToTemplate } =
       await vi.importActual<typeof import('../utils/email/markdown')>('../utils/email/markdown')
     mockMarkdownToTemplate.mockImplementation(markdownToTemplate)
-    setEventBody(event, { en, fi: '# {{title}}\n\n[x]({{{link}}}/edit)', id: 'test-template' })
+    setEventBody(event, { ...sources, id: 'test-template' })
 
     await putEmailTemplateLambda(event)
 
     expect(mockResponse).toHaveBeenCalledWith(
       400,
-      { language: 'en', message: expect.stringContaining('{{reg.notes}}') },
+      { language, message: expect.stringContaining('{{reg.notes}}') },
       event
     )
     expect(mockSend).not.toHaveBeenCalled()

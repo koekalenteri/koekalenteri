@@ -91,6 +91,8 @@ describe('emailTemplate', () => {
       ['a link inside if and unless', '{{#if reg.notes}}{{#unless reg.cancelled}}{{{link}}}{{/unless}}{{/if}}'],
       ['a link in the else of a list', '{{#each qualifyingResults}}{{this.type}}{{else}}{{{link}}}{{/each}}'],
       ['every known block', '{{^if text}}-{{/if}}{{#each reg.dates as |d|}}{{d.date}}{{/each}}'],
+      ['an else if', '{{#if text}}-{{else if reg.notes}}{{reg.notes}}{{/if}}'],
+      ['blocks that strip the space around them', '{{~#if text~}}-{{~/if~}}'],
       ['a lookup', '{{lookup reg "notes"}}'],
     ])('accepts %s', (_name, source) => {
       expect(errorIn(source)).toBeUndefined()
@@ -104,6 +106,10 @@ describe('emailTemplate', () => {
       ['a field in an else', '{{#if text}}-{{else}}{{{reg.notes}}}{{/if}}', 'reg.notes'],
       ['a field inside each', '{{#each qualifyingResults}}{{{this.judge}}}{{/each}}', 'this.judge'],
       ['a name a list item gives another meaning', '{{#each qualifyingResults}}{{{link}}}{{/each}}', 'link'],
+      ['a link in a block inside a list', '{{#each a}}{{#if b}}{{{link}}}{{/if}}{{/each}}', 'link'],
+      ['a data variable named after a link', '{{{@link}}}', '@link'],
+      ['a link of the scope above', '{{{../link}}}', '../link'],
+      ['the first of two fields', '{{{reg.a}}} {{{reg.b}}}', 'reg.a'],
       ['a name block params give another meaning', '{{#if reg as |link|}}{{{link}}}{{/if}}', 'link'],
       ['a link of another object', '{{{reg.link}}}', 'reg.link'],
       ['a field under a link', '{{{link.notes}}}', 'link.notes'],
@@ -120,6 +126,16 @@ describe('emailTemplate', () => {
       expect(findEmailTemplateError({ en: 'Hi\n\nNotes: {{{reg.notes}}}', fi: 'Hei' })).toEqual(
         expect.objectContaining({ column: 10, endColumn: 19, language: 'en', line: 3 })
       )
+    })
+
+    it('refuses a raw block, whose content is not parsed, with its position', () => {
+      expect(errorIn('Hei\n\nx {{{{if text}}}}{{reg.notes}}{{{{/if}}}}')).toEqual({
+        column: 6,
+        endColumn: 8,
+        language: 'fi',
+        line: 3,
+        message: '"if" is a raw block, which a template cannot use: write {{#if}}',
+      })
     })
 
     it.each([

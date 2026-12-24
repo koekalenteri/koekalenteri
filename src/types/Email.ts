@@ -42,7 +42,7 @@ export type JsonEmailTemplate = Omit<EmailTemplate, keyof DbRecord> & JsonDbReco
  * known (a mismatched block, a refused field or block); a parse error names the line alone, and the
  * lexer's caret is not to be trusted past a line's first twenty characters.
  */
-export interface TemplateSyntaxError {
+export interface TemplateError {
   line: number
   column?: number
   endColumn?: number
@@ -54,7 +54,7 @@ export interface TemplateSyntaxError {
  * body, naming the language it stopped on, and the client builds the same shape for a failure it
  * found itself or one it could only name.
  */
-export interface EmailTemplateError extends Partial<TemplateSyntaxError> {
+export interface EmailTemplateError extends Partial<TemplateError> {
   language?: Language
   message: string
 }

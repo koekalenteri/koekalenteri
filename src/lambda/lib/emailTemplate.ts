@@ -84,8 +84,8 @@ const sesTemplate = async (id: string, language: Language, source: string): Prom
 export const putSesTemplates = async (
   template: Pick<JsonEmailTemplate, 'id' | 'fi' | 'en'>
 ): Promise<NonNullable<JsonEmailTemplate['ses']>> => {
-  const syntaxError = findEmailTemplateError(template)
-  if (syntaxError) throw httpError(400, syntaxError)
+  const error = findEmailTemplateError(template)
+  if (error) throw httpError(400, error)
 
   const result = {
     en: await sesTemplate(template.id, 'en', template.en),

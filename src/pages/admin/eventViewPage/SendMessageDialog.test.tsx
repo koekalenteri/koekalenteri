@@ -179,6 +179,7 @@ describe('SendMessageDialog', () => {
         .sort((a, b) => a.localeCompare(b))
     ).toEqual(['allow-popups', 'allow-popups-to-escape-sandbox', 'allow-same-origin'])
     expect(previewFrame().getAttribute('srcdoc')).toContain('<base target="_blank">')
+    expect(previewFrame().getAttribute('srcdoc')).toContain('<html lang="fi">')
     expect(screen.queryByRole('heading', { name: registrationWithStaticDates.dog.name })).not.toBeInTheDocument()
   })
 
