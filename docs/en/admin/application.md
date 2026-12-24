@@ -8,7 +8,7 @@ covers:
   - src/pages/admin/EmailTemplateListPage.tsx
   - src/pages/admin/emailTemplateListPage/**
   - src/lambda/lib/emailTemplateDefaults/**
-sourceHash: 4284ed
+sourceHash: 1d8064
 ---
 
 The application administrator — SNJ's calendar contact — sees a section of their own at the foot
@@ -50,13 +50,19 @@ on the left names the messages, and the chosen template opens for editing on two
 | *{t:emailTemplate.access}* | when a user is given a role |
 
 The templates are in Handlebars form: the message's data is written in double braces, and the
-editor suggests the fields each message has as you type. A field the message does not have is
-underlined as an error before saving, and so is a block or a brace left open. Only the links the server
-builds, `link`, `paymentLink` and `invitationLink`, can be written in triple braces, that is, without
-escaping HTML characters, and not inside an `#each` block. The blocks in use are `if`, `unless` and
-`each`; a template cannot use other blocks or partials (`{{> name}}`). The editor underlines these
-too, and the template is not saved until they are corrected. A template saved earlier keeps working as
-it is until it is saved again.
+editor suggests the fields each message has as you type. The editor warns about a field the message
+does not have, but the warning does not stop the save.
+
+The editor underlines errors, and the template is not saved until they are corrected. An error is a
+block or a brace left open, and also
+
+- a field written in triple braces, that is, without escaping HTML characters, other than the links
+  the server builds, `link`, `paymentLink` and `invitationLink`; inside an `#each` block these cannot
+  be written so either
+- a block other than `if`, `unless` or `each`
+- a partial (`{{> name}}`).
+
+A template saved earlier keeps working as it is until it is saved again.
 
 Ctrl-Shift-M (Cmd-Shift-M on a Mac) also lists the findings under the editor. **{t:save}** puts
 the template into use from the next message on; a template that is not accepted leaves a notice

@@ -50,14 +50,19 @@ jolla hän ilmoittautui.
 | *{t:emailTemplate.access}* | kun käyttäjälle annetaan rooli |
 
 Pohjat ovat Handlebars-muotoa: viestin tiedot kirjoitetaan kaksoisaaltosulkeisiin, ja editori
-ehdottaa kunkin viestin käytettävissä olevia kenttiä sitä mukaa kuin kirjoitat. Kenttä, jota
-viestillä ei ole, alleviivataan virheeksi ennen tallennusta, samoin sulkematta jäänyt lohko tai
-aaltosulje. Kolmoisaaltosulkeisiin, siis ilman HTML-merkkien suojausta, voi kirjoittaa vain
-palvelimen muodostamat linkit `link`, `paymentLink` ja `invitationLink`, eikä niitäkään
-`#each`-lohkon sisällä. Lohkoista käytössä ovat `if`, `unless` ja `each`; muita lohkoja tai
-osapohjia (`{{> nimi}}`) pohjassa ei voi käyttää. Nämäkin editori alleviivaa, eikä pohja tallennu
-ennen kuin ne on korjattu. Aiemmin tallennettu pohja toimii ennallaan, kunnes se tallennetaan
-uudelleen.
+ehdottaa kunkin viestin käytettävissä olevia kenttiä sitä mukaa kuin kirjoitat. Kentästä, jota
+viestillä ei ole, editori varoittaa, mutta varoitus ei estä tallennusta.
+
+Virheet editori alleviivaa, eikä pohja tallennu ennen kuin ne on korjattu. Virhe on sulkematta
+jäänyt lohko tai aaltosulje, ja lisäksi
+
+- kolmoisaaltosulkeisiin, siis ilman HTML-merkkien suojausta, kirjoitettu muu kenttä kuin palvelimen
+  muodostama linkki `link`, `paymentLink` tai `invitationLink`; `#each`-lohkon sisällä niitäkään ei
+  voi kirjoittaa näin
+- muu lohko kuin `if`, `unless` tai `each`
+- osapohja (`{{> nimi}}`).
+
+Aiemmin tallennettu pohja toimii ennallaan, kunnes se tallennetaan uudelleen.
 
 Löydökset saa myös luettelona editorin alle näppäimillä Ctrl-Shift-M (Macissa Cmd-Shift-M).
 **{t:save}** ottaa pohjan käyttöön heti seuraavasta viestistä alkaen; jos pohja ei kelpaa,

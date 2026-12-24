@@ -108,6 +108,8 @@ describe('emailTemplate', () => {
       ['a link of another object', '{{{reg.link}}}', 'reg.link'],
       ['a field under a link', '{{{link.notes}}}', 'link.notes'],
       ['a helper', '{{{lookup reg "notes"}}}', 'lookup'],
+      ['a link with a parameter', '{{{link reg.notes}}}', 'link'],
+      ['a link with a named parameter', '{{{link to=reg.notes}}}', 'link'],
     ])('refuses %s unescaped, naming the field', (_name, source, field) => {
       expect(errorIn(source)).toEqual(
         expect.objectContaining({ language: 'fi', line: 1, message: expect.stringContaining(`{{${field}`) })
