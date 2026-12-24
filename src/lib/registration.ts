@@ -1155,6 +1155,7 @@ export const getRegistrationEmailTemplateData = (
     reserveText,
     selectedServices,
     subject: t('registration.email.subject', { context, defaultValue: '' }),
+    teamName: registration.teamEntry?.name ?? '',
     text,
     title: t('registration.email.title', { context, defaultValue: '' }),
   }

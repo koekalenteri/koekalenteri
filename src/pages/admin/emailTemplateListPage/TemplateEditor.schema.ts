@@ -133,6 +133,7 @@ export const defaultSchema = {
   reserveText: 'string',
   selectedServices: 'string',
   subject: 'string',
+  teamName: 'string',
   text: 'string',
   title: 'string',
 }

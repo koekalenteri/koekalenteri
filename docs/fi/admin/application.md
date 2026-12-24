@@ -53,6 +53,18 @@ Pohjat ovat Handlebars-muotoa: viestin tiedot kirjoitetaan kaksoisaaltosulkeisii
 ehdottaa kunkin viestin käytettävissä olevia kenttiä sitä mukaa kuin kirjoitat. Kentästä, jota
 viestillä ei ole, editori varoittaa, mutta varoitus ei estä tallennusta.
 
+Kenttä `teamName` on ilmoittautumisella annettu joukkueen nimi, ja se on tyhjä, jos joukkuetta ei ole
+annettu. Taulukon rivin saa näkymään vain silloin, kun sillä on kerrottavaa, kirjoittamalla ehdon
+näin:
+
+```
+{{#if teamName}}Joukkue            :| {{teamName}}
+{{/if}}Koira              :| {{reg.dog.regNo}} {{reg.dog.name}}
+```
+
+Lopettava `{{/if}}` kuuluu seuraavan rivin alkuun, ei omalle rivilleen: omalla rivillään se jättää
+viestin taulukkoon tyhjän rivin.
+
 Virheet editori alleviivaa, eikä pohja tallennu ennen kuin ne on korjattu. Virhe on sulkematta
 jäänyt lohko tai aaltosulje, ja lisäksi
 

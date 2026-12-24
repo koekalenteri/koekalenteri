@@ -2326,6 +2326,21 @@ describe('putRegistrationLabmda', () => {
         expect(mockPatchRegistration).toHaveBeenCalledWith(stored.eventId, stored.id, stored, saved)
       })
 
+      it.each([
+        ['no longer names the team taken off', removing(['teamEntry']), ''],
+        ['names the team left on', operating({ path: ['notes'], type: 'CHANGE', value: 'uusi' }), 'Kultaiset'],
+      ])('sends an email that %s (KOE-1762)', async (_name, request, teamName) => {
+        asking(true)
+        mockGetRegistration.mockResolvedValueOnce(structuredClone(stored))
+
+        const res = await putRegistrationLabmda(request)
+
+        expect(res.statusCode).toBe(200)
+        expect(mockSES.send).toHaveBeenCalledWith(
+          expect.objectContaining({ TemplateData: expect.stringContaining(`"teamName":"${teamName}"`) })
+        )
+      })
+
       it('stores the entry without the first-team mark where the event no longer asks for a team', async () => {
         asking(false)
         mockGetRegistration.mockResolvedValueOnce(structuredClone(stored))
