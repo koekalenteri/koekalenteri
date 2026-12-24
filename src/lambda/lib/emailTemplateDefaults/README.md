@@ -47,6 +47,11 @@ defaults; an id leaves it when it gets its defaults, and none joins it.
 - SES comes before the row, as on a save: a failure there leaves no row, and the next deploy tries
   the template again. A failed template answers 500, which fails the deploy step; the others are
   still seeded.
+- After the seeding, once per environment, it adds the row of the entry's team (`teamName`) before the
+  dog's row in the templates that are already there (`SeedEmailTemplatesFunction/teamRow.ts`,
+  [KOE-1762](https://koekalenteri.atlassian.net/browse/KOE-1762)). `beforeTeamRow` on the row marks
+  the template as handled and keeps the old text. Its failure is a warning, and the next deploy tries
+  again.
 - A written row bumps the `emailTemplates` data version and tells the admins watching, so a list a
   browser holds cached is fetched again instead of showing the empty placeholder.
 

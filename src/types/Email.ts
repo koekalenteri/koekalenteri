@@ -32,6 +32,11 @@ export interface EmailTemplate extends DbRecord {
     fi: EmailTemplateContent
     en: EmailTemplateContent
   }
+  /**
+   * The mark that a deploy has handled the team's row (KOE-1762), holding the source from before it
+   * in each language that got the row. Goes with SeedEmailTemplatesFunction/teamRow.ts.
+   */
+  beforeTeamRow?: Partial<Record<Language, string>>
 }
 
 export type JsonEmailTemplate = Omit<EmailTemplate, keyof DbRecord> & JsonDbRecord

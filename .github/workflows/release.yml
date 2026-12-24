@@ -214,11 +214,12 @@ jobs:
             --no-confirm-changeset --no-fail-on-empty-changeset
       # Email template defaults (KOE-1363): each template that has a default in the repo
       # (src/lambda/lib/emailTemplateDefaults) and no row in the table gets its row and its SES
-      # templates; a row that exists is never touched. First after the deploy, because the code that
-      # sends a new template is live from here on. A default that could not be put in place answers
-      # 500 and fails the job, so the frontend that offers the template is not published; no row was
-      # written for it, and the next deploy tries again. A second run is harmless (the write is
-      # conditional), so the CLI keeps its retries.
+      # templates; no default is put over a row that exists. The function also adds the team's row to the
+      # stored templates once (KOE-1762), and only says so in its answer when that fails. First after the
+      # deploy, because the code that sends a new template is live from here on. A default that could not
+      # be put in place answers 500 and fails the job, so the frontend that offers the template is not
+      # published; no row was written for it, and the next deploy tries again. A second run is harmless
+      # (the writes are conditional), so the CLI keeps its retries.
       - name: Seed email templates
         run: |
           function_name=$(aws cloudformation describe-stack-resource \

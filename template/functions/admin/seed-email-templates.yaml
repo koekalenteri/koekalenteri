@@ -9,7 +9,8 @@
       # One template at a time, with a second's pause before each SES call.
       Timeout: 120
       Policies:
-        # The rows the table holds, and a conditional put of a missing one.
+        # The rows the table holds, and a conditional put of a missing one, and the team's row added once
+        # to those stored before it (KOE-1762).
         - DynamoDBCrudPolicy:
             TableName: !Ref EmailTemplatesTable
         # A seeded row bumps the templates' data version and tells the admins watching.

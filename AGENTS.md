@@ -295,6 +295,9 @@ and say which part of the aim the change serves when it adds something new.
   never touches it — the incremental fetch (`changedSince` in `src/lambda/lib/incremental.ts`)
   reads `updatedAt`, and a row rewritten without moving it would never reach clients that already
   hold the event. `modifiedAt` stays untouched: it records a user's edit, which a migration is not.
+- The team row added to the stored email templates (KOE-1762) is in `SeedEmailTemplatesFunction`
+  instead: it writes SES too, which `RunMigrationFunction` may not, and its failure must not fail the
+  deploy.
 - `scripts/migrate.sh` and `aws/README.md` cover a different job — copying whole tables between
   stacks — not changing data in place.
 
@@ -308,7 +311,7 @@ and say which part of the aim the change serves when it adds something new.
 - The deploy puts them in place: the `Seed email templates` step of `deploy-backend` in `release.yml`
   runs right after `sam deploy` and invokes `SeedEmailTemplatesFunction` directly. For each default
   whose id has no row it creates the SES templates and then writes the row on condition that none
-  exists; a row that exists is never touched, so a changed default reaches no environment that
+  exists; a default is never put over a row that exists, so a changed one reaches no environment that
   already has the template. A default that could not be put in place fails the job before the
   frontend is published, and the next deploy tries it again. The folder's README has the details.
 
