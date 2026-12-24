@@ -395,12 +395,11 @@ describe('environment', () => {
   })
 })
 
-// The SSM and SES grants were Resource '*' in every function that had one, so the public dog lookup
-// could read every SecureString parameter in the account (KOE-1617). Each function now gets the
-// actions its code sends and the parameters its code reads, as the walk finds them (the SDK commands
-// it builds, and the names it hands getSSMParams), and nothing on every resource where the action
-// takes one. A function that starts reading a Paytrail secret through lib code fails here, not in an
-// AccessDenied after the deploy.
+// Every function that had an SSM or SES grant had it on Resource '*', whatever it used (KOE-1617).
+// Each function now gets the actions its code sends and the parameters its code reads, as the walk
+// finds them (the SDK commands it builds, and the names it hands getSSMParams), and nothing on every
+// resource where the action takes one. A function that starts reading a Paytrail secret through lib
+// code fails here, not in an AccessDenied after the deploy.
 describe('service policies', () => {
   const { functions } = templateTables(template)
 

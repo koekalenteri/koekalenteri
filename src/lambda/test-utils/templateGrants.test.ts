@@ -168,6 +168,16 @@ describe('templateTables', () => {
       /not Allow/,
     ],
     [
+      'a statement of every action but the named ones',
+      '        - Statement:\n            - Effect: Allow\n              NotAction: dynamodb:GetItem\n              Resource: !GetAtt UserTable.Arn',
+      /NotAction or NotResource/,
+    ],
+    [
+      'a statement on every resource but the named ones',
+      '        - Statement:\n            - Effect: Allow\n              Action: ses:SendTemplatedEmail\n              NotResource: !GetAtt UserTable.Arn',
+      /NotAction or NotResource/,
+    ],
+    [
       'a resource it cannot read as written',
       '        - Statement:\n            - Effect: Allow\n              Action: ses:SendTemplatedEmail\n              Resource: !Join [":", [a, b]]',
       /is not one this check reads/,
