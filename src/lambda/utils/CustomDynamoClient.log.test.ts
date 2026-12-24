@@ -224,7 +224,7 @@ describe('CustomDynamoClient log lines', () => {
   })
 
   it('names the index, the key and the filter of a query, and the key a page starts from', async () => {
-    const startKey = { ...key, bytes: new Uint8Array([1]), season: '2026' }
+    const startKey = { ...key, season: '2026' }
     send.mockImplementationOnce(async () => ({ LastEvaluatedKey: startKey }))
 
     await registrations.query({
@@ -244,7 +244,7 @@ describe('CustomDynamoClient log lines', () => {
       message: 'DB.query',
       table,
     }
-    expect(lines()).toEqual([line, { ...line, startKey: { ...key, bytes: '[binary]', season: hashIdentity('2026') } }])
+    expect(lines()).toEqual([line, { ...line, startKey: { ...key, season: hashIdentity('2026') } }])
   })
 
   it('names the table, the key and the change of each write of a transaction', async () => {

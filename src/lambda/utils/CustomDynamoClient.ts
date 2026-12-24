@@ -96,8 +96,8 @@ const fromSamLocalTable = (table: string) => table.replaceAll(/([a-zA-Z])(?=[A-Z
 /**
  * The key fields of each table and its indexes that a log line shows as they are, by the table's name
  * in the template: ids, days and codes, never a person's contact details. Any other key field is
- * hashed, so `EmailSuppressionTable` and the user table's email index show no address (KOE-1769).
- * `template.test.ts` fails on a table that is not here.
+ * hashed, or left out of a put's `key`, so `EmailSuppressionTable` and the user table's email index
+ * show no address (KOE-1769). `template.test.ts` fails on a table that is not here.
  */
 export const PLAIN_LOG_KEYS: Record<string, string[]> = {
   AuditTable: ['auditKey', 'timestamp'],
@@ -238,33 +238,32 @@ const denormalizeSets = <T extends object>(item: T): T => {
   return item
 }
 
+/** Key values: every key field in the template is a string or a number. */
+type LoggedKey = Record<string, number | string | undefined>
+
 /** The parameters of the SDK commands that a log line is made from. */
 interface LoggedParams {
   ConditionExpression?: string
-  ExclusiveStartKey?: Record<string, unknown>
+  ExclusiveStartKey?: LoggedKey
   ExpressionAttributeNames?: Record<string, string>
-  ExpressionAttributeValues?: Record<string, unknown>
+  ExpressionAttributeValues?: LoggedKey
   FilterExpression?: string
   IndexName?: string
   Item?: Record<string, unknown>
-  Key?: Record<string, unknown>
+  Key?: LoggedKey
   KeyConditionExpression?: string
   Limit?: number
   TableName?: string
   UpdateExpression?: string
 }
 
-/** A key's value as a hash. DynamoDB's third key type, binary, is named only; no table here has one. */
-const hashKeyValue = (value: unknown) =>
-  typeof value === 'string' || typeof value === 'number' ? hashIdentity(String(value)) : '[binary]'
-
 /** A key as a log line shows it: a field not known to be plain in the table is hashed. */
-const describeKey = (table: string, key: Record<string, unknown>) => {
+const describeKey = (table: string, key: LoggedKey) => {
   const plain = plainKeysOf(table)
   return Object.fromEntries(
     Object.entries(key).map(([name, value]) => [
       name,
-      value === undefined || plain.has(name) ? value : hashKeyValue(value),
+      value === undefined || plain.has(name) ? value : hashIdentity(String(value)),
     ])
   )
 }

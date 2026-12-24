@@ -33,10 +33,10 @@ export const hashIdentity = (identity: string): string =>
   createHash('sha256').update(identity.trim().toLowerCase()).digest('hex').slice(0, 16)
 
 /**
- * An email address, back to the last character an unquoted one cannot hold. None ends in `/` before the
- * `@`, so the `node_modules/@scope/` paths of a stack trace are left alone.
+ * An email address, back to the last character an unquoted one cannot hold. Its domain has a dot, so a
+ * package scope (`node_modules/@scope/`) is none.
  */
-const EMAIL = /[^\s"<>,:;@]{0,63}[^\s"<>,:;@/]@[^\s/"'<>(),:;@]{1,255}/g
+const EMAIL = /[^\s"<>,:;@]{1,64}@[^\s/"'<>(),:;@.]{1,63}\.[^\s/"'<>(),:;@]{1,255}/g
 
 /** The piece of the text, a few characters either side of the error, that `JSON.parse` quotes in its message. */
 const JSON_EXCERPT = /(?:\.\.\.)?".{0,60}?"(?:\.\.\.)? is not valid JSON/gs

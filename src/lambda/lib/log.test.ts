@@ -70,12 +70,21 @@ describe('log', () => {
       ])
     })
 
-    it.each(["o'brien", 'sales/fi', 'a!b', 'first(last', 'a+b.c'])(
+    it.each(["o'brien", 'sales/fi', 'a!b', 'first(last', 'a+b.c', 'a/'])(
       'should leave no part of %s@ in a field',
       (local) => {
         logger.info('failed', { text: `refused ${local}@example.com, try again` })
 
         expect(lines).toEqual([expect.objectContaining({ text: 'refused [email], try again' })])
+      }
+    )
+
+    it.each(["Cannot find '@aws-sdk/client-ses'", 'at send (@scope/x)'])(
+      'should keep the package name in %s',
+      (text) => {
+        logger.info('failed', { text })
+
+        expect(lines).toEqual([expect.objectContaining({ text })])
       }
     )
 
