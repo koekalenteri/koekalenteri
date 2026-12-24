@@ -99,16 +99,6 @@ One deploy of the template does both, once, after the production release that co
 Until that release, do not deploy the template from `origin/main` or a branch rebased on it: every
 deploy of it narrows the role to the written-out actions.
 
-**Before that release**, try on dev that the functions can read their encrypted parameters under the
-boundary, which is concluded from the documentation:
-
-- Kennelliitto (`KL_API_UID` and `KL_API_PWD`): look up a dog that is not in the calendar yet, more
-  than an hour after a deploy. A running function keeps these parameters for that long.
-- Paytrail (`koekalenteri-dev-PAYTRAIL_MERCHANT_ID` and `koekalenteri-dev-PAYTRAIL_SECRET`): start a
-  payment with a function started after a deploy. A running function keeps these parameters for as
-  long as it lives, so check in the payment function's log that the request went to a log stream that
-  began, with an `INIT_START` line, after the deploy.
-
 **Before the deploy**, check that no role of the three stacks is without the boundary. It only reads,
 and takes about a minute:
 
