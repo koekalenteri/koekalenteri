@@ -8,7 +8,7 @@ covers:
   - src/pages/admin/EmailTemplateListPage.tsx
   - src/pages/admin/emailTemplateListPage/**
   - src/lambda/lib/emailTemplateDefaults/**
-sourceHash: 1d8064
+sourceHash: 98967e
 ---
 
 The application administrator — SNJ's calendar contact — sees a section of their own at the foot
@@ -52,6 +52,17 @@ on the left names the messages, and the chosen template opens for editing on two
 The templates are in Handlebars form: the message's data is written in double braces, and the
 editor suggests the fields each message has as you type. The editor warns about a field the message
 does not have, but the warning does not stop the save.
+
+The field `teamName` is the team's name given on the entry, and it is empty when no team was given. To
+make a table row show only when it has something to say, write the condition like this:
+
+```
+{{#if teamName}}Team           :| {{teamName}}
+{{/if}}Dog            :| {{reg.dog.regNo}} {{reg.dog.name}}
+```
+
+The closing `{{/if}}` belongs at the start of the next row, not on a line of its own: on its own line
+it leaves an empty row in the message's table.
 
 The editor underlines errors, and the template is not saved until they are corrected. An error is a
 block or a brace left open, and also

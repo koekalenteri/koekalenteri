@@ -22,7 +22,9 @@ it by hand on the Viestipohjat page of each environment.
    ```
 
    A backtick in the content is written `` \` `` and a `${` is written `\${`; everything else,
-   Handlebars' `{{ }}` included, is written as it is.
+   Handlebars' `{{ }}` included, is written as it is. A table row shown only when a field has a value
+   opens its `{{#if}}` in its own label and closes it at the start of the next row's label; on a line
+   of its own either tag becomes an empty row.
 3. Import both into `EMAIL_TEMPLATE_DEFAULTS` in `defaults.ts`.
 
 `defaults.test.ts` fails on a template id that is not legacy and lacks a Finnish or an English

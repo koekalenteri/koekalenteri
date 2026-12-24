@@ -1483,6 +1483,18 @@ describe('lib/registration', () => {
       expect(result.groupNumber).toBe(10)
     })
 
+    // KOE-1762: always there, since SES refuses to render a template that prints a missing field.
+    it.each([
+      ['the team the entry names', { name: 'Golden Ring' }, 'Golden Ring'],
+      ['empty for an entry without a team', undefined, ''],
+    ])('gives the team name: %s', (_name, teamEntry, expected) => {
+      const registration = asJsonRegistration({ dates: [], dog: {}, qualifyingResults: [], teamEntry })
+
+      const result = getRegistrationEmailTemplateData(registration, asJsonEvent({}), undefined, '', undefined, t)
+
+      expect(result).toHaveProperty('teamName', expected)
+    })
+
     it('should handle missing data gracefully', () => {
       const registration = asJsonRegistration({
         dates: [],
