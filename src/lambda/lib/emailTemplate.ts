@@ -20,7 +20,7 @@ import { publishAdminDataInvalidation } from './ws/actions'
 const ses = new SESClient()
 
 /** A template's source in both languages, as the defaults hold it. */
-export type EmailTemplateSource = Record<Language, string>
+type EmailTemplateSource = Record<Language, string>
 
 /** The default content of the templates that have one, by id (`emailTemplateDefaults/defaults.ts`). */
 export type EmailTemplateDefaults = Partial<Record<EmailTemplateId, EmailTemplateSource>>
@@ -93,7 +93,7 @@ export const putSesTemplates = async (
 }
 
 /** A default the seeding could not put in place, and why, in words. */
-export interface SeedFailure {
+interface SeedFailure {
   id: EmailTemplateId
   language?: Language
   reason: string
