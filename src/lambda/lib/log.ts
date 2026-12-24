@@ -32,8 +32,11 @@ export const withLogContext = <T>(context: LogContext, fn: () => T): T => storag
 export const hashIdentity = (identity: string): string =>
   createHash('sha256').update(identity.trim().toLowerCase()).digest('hex').slice(0, 16)
 
-/** An email address. No `/` in it, so the `node_modules/@scope/` paths of a stack trace are none. */
-const EMAIL = /[^\s/"'<>(),:;@]{1,64}@[^\s/"'<>(),:;@]{1,255}/g
+/**
+ * An email address, back to the last character an unquoted one cannot hold. None ends in `/` before the
+ * `@`, so the `node_modules/@scope/` paths of a stack trace are left alone.
+ */
+const EMAIL = /[^\s"<>,:;@]{0,63}[^\s"<>,:;@/]@[^\s/"'<>(),:;@]{1,255}/g
 
 /** The piece of the text, a few characters either side of the error, that `JSON.parse` quotes in its message. */
 const JSON_EXCERPT = /(?:\.\.\.)?".{0,60}?"(?:\.\.\.)? is not valid JSON/gs
@@ -43,8 +46,11 @@ const JSON_EXCERPT = /(?:\.\.\.)?".{0,60}?"(?:\.\.\.)? is not valid JSON/gs
  * refuses, and `JSON.parse` quotes the body it could not read (KOE-1769). A safety net under the rule
  * that no call passes personal data: it knows no names or phone numbers.
  */
-const withoutQuotedData = (text: string) =>
-  text.replaceAll(EMAIL, '[email]').replaceAll(JSON_EXCERPT, '[text] is not valid JSON')
+const withoutQuotedData = (text: string) => {
+  // Few strings hold either mark, and looking for it costs far less than running the pattern.
+  const masked = text.includes('@') ? text.replaceAll(EMAIL, '[email]') : text
+  return masked.includes(' is not valid JSON') ? masked.replaceAll(JSON_EXCERPT, '[text] is not valid JSON') : masked
+}
 
 /**
  * An Error does not survive JSON.stringify — it serializes to `{}`, message, stack and all. Unpack

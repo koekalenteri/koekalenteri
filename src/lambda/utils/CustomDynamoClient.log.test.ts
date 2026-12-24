@@ -125,6 +125,7 @@ describe('CustomDynamoClient log lines', () => {
         ]),
     ],
     ['DB.batchWrite', BatchWriteCommand, () => registrations.batchWrite([registration])],
+    ['DB.batchWrite', BatchWriteCommand, () => suppressions.batchDelete([{ email }])],
     ['DB.delete', DeleteCommand, () => suppressions.delete({ email })],
     ['DB.get', GetCommand, () => suppressions.read({ email })],
     ['DB.batchGet', BatchGetCommand, () => registrations.batchGet([{ email }])],
@@ -148,6 +149,8 @@ describe('CustomDynamoClient log lines', () => {
   const expectNoPersonalData = () => {
     const output = JSON.stringify(lines())
     for (const value of personal) expect(output).not.toContain(value)
+    // The logger's own mask would hide an address that reached a line.
+    expect(output).not.toContain('[email]')
   }
 
   it.each(calls)('%s (%#) logs no value of the row', async (operation, Command, call) => {
@@ -221,27 +224,27 @@ describe('CustomDynamoClient log lines', () => {
   })
 
   it('names the index, the key and the filter of a query, and the key a page starts from', async () => {
-    const startKey = { ...key, season: '2026' }
+    const startKey = { ...key, bytes: new Uint8Array([1]), season: '2026' }
     send.mockImplementationOnce(async () => ({ LastEvaluatedKey: startKey }))
 
     await registrations.query({
       filterExpression: '#state = :state',
       index: 'gsiEvent',
-      key: 'eventId = :eventId',
+      key: 'eventId = :eventId AND startDate <= :endDate',
       names: { '#state': 'state' },
-      values: { ':eventId': key.eventId, ':state': 'ready' },
+      values: { ':endDate': '2026-12-31', ':eventId': key.eventId, ':state': 'ready' },
     })
 
     const line = {
       filter: '(attribute_not_exists(deletedAt)) AND (state = :state)',
       index: 'gsiEvent',
       key: { eventId: key.eventId },
-      keyCondition: 'eventId = :eventId',
+      keyCondition: 'eventId = :eventId AND startDate <= :endDate',
       level: 'info',
       message: 'DB.query',
       table,
     }
-    expect(lines()).toEqual([line, { ...line, startKey: { ...key, season: hashIdentity('2026') } }])
+    expect(lines()).toEqual([line, { ...line, startKey: { ...key, bytes: '[binary]', season: hashIdentity('2026') } }])
   })
 
   it('names the table, the key and the change of each write of a transaction', async () => {
@@ -266,5 +269,34 @@ describe('CustomDynamoClient log lines', () => {
     await registrations.batchGet([key])
 
     expect(lines()).toEqual([{ keys: [key], level: 'info', message: 'DB.batchGet', table }])
+  })
+
+  it('hashes the address in the key of a query, a batch read and a failed delete', async () => {
+    const hashed = { email: hashIdentity(email) }
+
+    await suppressions.query({ index: 'gsiEmail', key: 'email = :email', values: { ':email': email } })
+    await suppressions.batchGet([{ email }])
+    send.mockRejectedValueOnce(new Error('failed'))
+    await suppressions.delete({ email })
+
+    expect(lines()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: hashed, message: 'DB.query' }),
+        expect.objectContaining({ keys: [hashed], message: 'DB.batchGet' }),
+        expect.objectContaining({ key: hashed, message: 'error deleting item' }),
+      ])
+    )
+  })
+
+  it('knows a deployed table by the start of its name, and hashes the whole key of an unknown one', async () => {
+    await new CustomDynamoClient('event-registration-table-koekalenteri-dev').read(key)
+    await new CustomDynamoClient('event-table-v3-koekalenteri-dev').read({ id: 'event-1' })
+    await new CustomDynamoClient('some-table-koekalenteri-dev').read(key)
+
+    expect(lines()).toEqual([
+      expect.objectContaining({ key }),
+      expect.objectContaining({ key: { id: 'event-1' } }),
+      expect.objectContaining({ key: { eventId: hashIdentity(key.eventId), id: hashIdentity(key.id) } }),
+    ])
   })
 })

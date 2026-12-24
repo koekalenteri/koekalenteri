@@ -2116,7 +2116,7 @@ describe('runMigrationLambda', () => {
               class: 'ALO',
               eventId: 'event1',
               index: 0,
-              judge: 'Tuomari',
+              judge: 7,
               number: 1,
               points: 10,
               recalled: true,

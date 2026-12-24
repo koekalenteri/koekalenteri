@@ -70,6 +70,15 @@ describe('log', () => {
       ])
     })
 
+    it.each(["o'brien", 'sales/fi', 'a!b', 'first(last', 'a+b.c'])(
+      'should leave no part of %s@ in a field',
+      (local) => {
+        logger.info('failed', { text: `refused ${local}@example.com, try again` })
+
+        expect(lines).toEqual([expect.objectContaining({ text: 'refused [email], try again' })])
+      }
+    )
+
     it('should keep the paths of a stack trace whole', () => {
       const error = new Error('boom')
       error.stack = 'Error: boom\n    at send (/var/task/node_modules/@aws-sdk/client-ses/index.js:1:2)'
@@ -79,20 +88,23 @@ describe('log', () => {
       expect(lines).toEqual([expect.objectContaining({ error: expect.objectContaining({ stack: error.stack }) })])
     })
 
-    it('should leave the text a JSON syntax error quotes out of the line', () => {
-      let error: unknown
-      try {
-        JSON.parse('Maija Maksaja, +358401110003')
-      } catch (e) {
-        error = e
+    it.each(['Maija Maksaja, +358401110003', 'Maija\nMaksaja'])(
+      'should leave the text a JSON syntax error quotes out of the line: %j',
+      (text) => {
+        let error: unknown
+        try {
+          JSON.parse(text)
+        } catch (e) {
+          error = e
+        }
+
+        logger.error('failed', { error })
+
+        expect(error).toMatchObject({ message: expect.stringContaining('Maija') })
+        expect(JSON.stringify(lines)).not.toContain('Maija')
+        expect(lines).toEqual([expect.objectContaining({ error: expect.objectContaining({ name: 'SyntaxError' }) })])
       }
-
-      logger.error('failed', { error })
-
-      expect(error).toMatchObject({ message: expect.stringContaining('Maija') })
-      expect(JSON.stringify(lines)).not.toContain('Maija')
-      expect(lines).toEqual([expect.objectContaining({ error: expect.objectContaining({ name: 'SyntaxError' }) })])
-    })
+    )
 
     it('should unpack an Error nested in a field', () => {
       logger.error('failed', { results: [{ error: new TypeError('nope') }] })

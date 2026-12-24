@@ -1,7 +1,7 @@
 import type { JsonEmailSuppression, JsonRegistration, Patch } from '../../types'
 import { getRegistrationOwners } from '../../lib/registration'
 import { normalizeEmail } from './email'
-import { LambdaError } from './lambda'
+import { httpError } from './lambda'
 import { readEmailSuppression } from './repositories/emailSuppressionRepository'
 
 const getRegistrationEmails = (registration: JsonRegistration) =>
@@ -84,9 +84,6 @@ export const assertRegistrationEmailsNotSuppressed = async (
   const suppression = suppressions[0]
 
   if (suppression) {
-    throw new LambdaError(
-      409,
-      JSON.stringify({ email: suppression.email, error: 'emailSuppressed', reason: suppression.reason })
-    )
+    throw httpError(409, { email: suppression.email, error: 'emailSuppressed', reason: suppression.reason })
   }
 }

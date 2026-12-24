@@ -1,5 +1,8 @@
 import type { JsonRegistration, RegistrationOwner } from '../../types'
 import { vi } from 'vitest'
+import { constructPartialAPIGwEvent } from '../test-utils/helpers'
+import { loggedLines } from '../test-utils/logs'
+import { lambda } from './lambda'
 
 const mockReadEmailSuppression = vi.fn()
 vi.doMock('./repositories/emailSuppressionRepository', () => ({
@@ -127,13 +130,32 @@ describe('assertRegistrationEmailsNotSuppressed', () => {
     )
 
     await expect(assertRegistrationEmailsNotSuppressed(registration())).rejects.toMatchObject({
-      error: JSON.stringify({
-        email: 'owner@example.com',
-        error: 'emailSuppressed',
-        reason: 'smtp; 550 user unknown',
-      }),
+      body: { email: 'owner@example.com', error: 'emailSuppressed', reason: 'smtp; 550 user unknown' },
       status: 409,
     })
+  })
+
+  it('answers with the address and the reason, and logs neither', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    mockReadEmailSuppression.mockImplementation(async (email: string) =>
+      email === "o'brien@example.com" ? suppressed(email) : undefined
+    )
+    const handler = lambda('save', async () => {
+      await assertRegistrationEmailsNotSuppressed(registration({ owner: person("o'brien@example.com") }))
+      return { body: '', statusCode: 200 }
+    })
+
+    const answer = await handler(constructPartialAPIGwEvent({}))
+
+    expect(answer).toMatchObject({
+      body: '{"email":"o\'brien@example.com","error":"emailSuppressed","reason":"smtp; 550 user unknown"}',
+      statusCode: 409,
+    })
+    const lines = loggedLines(infoSpy)
+    expect(lines).toContainEqual(
+      expect.objectContaining({ error: 'emailSuppressed', message: 'request rejected', status: 409 })
+    )
+    expect(JSON.stringify(lines)).not.toMatch(/brien|\[email\]|550/)
   })
 
   it('rejects an update that introduces a suppressed address', async () => {

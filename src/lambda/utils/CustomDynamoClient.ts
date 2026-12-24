@@ -254,13 +254,17 @@ interface LoggedParams {
   UpdateExpression?: string
 }
 
+/** A key's value as a hash. DynamoDB's third key type, binary, is named only; no table here has one. */
+const hashKeyValue = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? hashIdentity(String(value)) : '[binary]'
+
 /** A key as a log line shows it: a field not known to be plain in the table is hashed. */
 const describeKey = (table: string, key: Record<string, unknown>) => {
   const plain = plainKeysOf(table)
   return Object.fromEntries(
     Object.entries(key).map(([name, value]) => [
       name,
-      value === undefined || plain.has(name) ? value : hashIdentity(String(value)),
+      value === undefined || plain.has(name) ? value : hashKeyValue(value),
     ])
   )
 }
@@ -273,7 +277,10 @@ const requestedKey = (table: string, params: LoggedParams, keyCondition: string 
     return Object.fromEntries(Object.entries(params.Item).filter(([name]) => plain.has(name)))
   }
   if (!keyCondition) return undefined
-  const equalities = [...keyCondition.matchAll(/(\w+) = (:\w+)/g)]
+  const equalities = keyCondition.split(' AND ').flatMap((part) => {
+    const equality = /^(\w+) = (:\w+)$/.exec(part)
+    return equality ? [equality] : []
+  })
   return describeKey(
     table,
     Object.fromEntries(equalities.map(([, name, value]) => [name, params.ExpressionAttributeValues?.[value]]))

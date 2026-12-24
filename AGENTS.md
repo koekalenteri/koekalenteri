@@ -536,8 +536,10 @@ and say which part of the aim the change serves when it adds something new.
 - The database client (`utils/CustomDynamoClient.ts`) logs each operation without a row's values: the
   message is the operation (`DB.write`), and the fields are `table`, `key`, `fields` (the names a put
   writes), `update`, `condition`, `filter` and `keyCondition` (the expressions, aliases resolved and
-  values left as placeholders). A key field shows as it is only when `PLAIN_LOG_KEYS` names it for the
-  table; any other is hashed. A new table goes on that list, which `template.test.ts` checks.
+  values left as placeholders). A transaction lists the same of each write in `writes`, a batch read has
+  `keys`, and a batch write only counts its items. A key field shows as it is only when `PLAIN_LOG_KEYS`
+  names it for the table; any other is hashed, or left out of a put's `key`. A new table goes on that
+  list, which `template.test.ts` checks.
 - The answer of a third party is not logged as text when the request carried personal data, since it
   may quote it: log its status and size, as `lib/paytrail.ts` does.
 - As a safety net the logger replaces email addresses with `[email]` and drops the text a JSON syntax
