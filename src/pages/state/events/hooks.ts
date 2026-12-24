@@ -35,8 +35,7 @@ type RangePreparation<T> = {
 }
 
 type RangeStrategy =
-  | { kind: 'fetch'; isCold: boolean; request: RangeRequest }
-  | { kind: 'throttled'; request: RangeRequest }
+  { kind: 'fetch'; isCold: boolean; request: RangeRequest } | { kind: 'throttled'; request: RangeRequest }
 
 function mergeAndSortByDate<T extends DogEventSortKey>(existing: T[], incoming: T[]): T[] {
   const byId = new Map(existing.map((e) => [e.id, e]))

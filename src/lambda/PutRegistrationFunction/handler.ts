@@ -105,8 +105,7 @@ const applyPublicPatchRequest = (
  * body, merged onto the stored row where there is one.
  */
 type PublicRegistrationRequest =
-  | { registration: JsonRegistration; whole: true }
-  | { registration: Patch<JsonRegistration>; whole: false }
+  { registration: JsonRegistration; whole: true } | { registration: Patch<JsonRegistration>; whole: false }
 
 /**
  * The registration to store and what the participant's request did to it: an edit of the details,

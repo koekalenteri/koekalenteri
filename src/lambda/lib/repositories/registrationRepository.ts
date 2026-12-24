@@ -206,10 +206,7 @@ export const writeDogRegNo = async (
 
 /** The steps after a new registration is stored that must each run once, however many attempts arrive. */
 export type NewRegistrationPhase =
-  | 'newRegistrationPublishedAt'
-  | 'newRegistrationAuditAt'
-  | 'newRegistrationEmailSentAt'
-  | 'newRegistrationProcessedAt'
+  'newRegistrationPublishedAt' | 'newRegistrationAuditAt' | 'newRegistrationEmailSentAt' | 'newRegistrationProcessedAt'
 
 const NEW_REGISTRATION_LEASE_DURATION_MS = 90 * 1000
 

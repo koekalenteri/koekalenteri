@@ -9,12 +9,10 @@ export type ValidationError<T extends object, NS extends keyof ValidationErrorKe
 export type ValidationResult<T extends object, NS extends keyof ValidationErrorKey> = false | ValidationError<T, NS>
 
 type WideValidationError<T extends object, NS extends keyof ValidationErrorKey> =
-  | keyof ValidationErrorKey[NS]
-  | ValidationError<T, NS>
+  keyof ValidationErrorKey[NS] | ValidationError<T, NS>
 
 export type WideValidationResult<T extends object, NS extends keyof ValidationErrorKey> =
-  | boolean
-  | WideValidationError<T, NS>
+  boolean | WideValidationError<T, NS>
 
 type Validator2<T extends object, NS extends keyof ValidationErrorKey, T2 extends object> = (
   value: T,

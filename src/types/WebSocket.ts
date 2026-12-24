@@ -2,13 +2,7 @@ import type { JsonDogEvent, JsonPublicDogEvent } from './Event'
 import type { Patch } from './utility'
 
 export type AdminDataCollection =
-  | 'emailTemplates'
-  | 'eventTypes'
-  | 'judges'
-  | 'locations'
-  | 'officials'
-  | 'organizers'
-  | 'users'
+  'emailTemplates' | 'eventTypes' | 'judges' | 'locations' | 'officials' | 'organizers' | 'users'
 
 /** An event patch as the admin pages receive it ('admin:event-patch'). */
 export type JsonEventPatch = Patch<JsonDogEvent> & { eventId: string }
