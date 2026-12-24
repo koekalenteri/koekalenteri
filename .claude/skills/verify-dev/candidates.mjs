@@ -6,7 +6,7 @@
 // job succeeded. Smoke is the last step of the deploy itself; `deploy-dev / e2e` runs after it and
 // can fail with the code already out, so its state is reported, not required. A cancelled, failed
 // or unfinished deploy leaves no gap: ci.yml compares each side with the commit it was last deployed
-// from, so the next push deploys what is missing.
+// from, so the next push with a backend, frontend or e2e change of its own deploys what is missing.
 //
 // Output: a header line naming the deploy, then one tab-separated line per issue:
 //   key  status  onDev  commit  prs  areas  summary

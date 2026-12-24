@@ -234,7 +234,10 @@ jobs:
           else
             BACKEND="$FILTER_BACKEND"
             FRONTEND="$FILTER_FRONTEND"
-            if [[ "$EVENT" == "push" ]]; then
+            # A push with nothing of its own deploys nothing, so it cancels no running deploy either.
+            # What is missing then goes with the next push that deploys. Its merge queue run built no
+            # backend, and building one here would let a newer push deploy first and be overwritten.
+            if [[ "$EVENT" == "push" && "$FILTER_BACKEND$FILTER_FRONTEND$FILTER_E2E" == *true* ]]; then
               if [[ "$PENDING_BACKEND" != "false" ]]; then BACKEND=true; fi
               if [[ "$PENDING_FRONTEND" != "false" ]]; then FRONTEND=true; fi
             fi
@@ -244,15 +247,11 @@ jobs:
               echo "e2e=$FILTER_E2E"
             } >> "$GITHUB_OUTPUT"
             # The merge_group run compared against the main it was queued on, so its scope holds
-            # this push's. It built the backend only if that scope had something in it: a push with
-            # nothing of its own that carries an earlier push's backend builds and tests it here.
+            # this push's, and it built the backend, which it does for any scope that is not empty.
+            # What an earlier push left out was tested in that push's own run and is in this commit.
             # After a failed main run the scope above is the full one, which the merge queue did
             # not test, so the tests run here.
-            if [[ -n "$MERGE_QUEUE_RUN_ID" && "$BACKEND" == "true" \
-              && "$FILTER_BACKEND$FILTER_FRONTEND$FILTER_E2E" != *true* ]]; then
-              echo "Merge queue run $MERGE_QUEUE_RUN_ID built no backend to deploy; building it here."
-              echo "tested=false" >> "$GITHUB_OUTPUT"
-            elif [[ -n "$MERGE_QUEUE_RUN_ID" ]]; then
+            if [[ -n "$MERGE_QUEUE_RUN_ID" ]]; then
               echo "Merge queue run $MERGE_QUEUE_RUN_ID tested this commit; skipping the tests."
               echo "tested=true" >> "$GITHUB_OUTPUT"
             else
