@@ -30,7 +30,7 @@ const passwordFields: Partial<Record<FormFieldComponents, Partial<Record<Passwor
   signUp: { confirm_password: {}, password: {} },
 }
 
-/** The Authenticator's `formFields`, its password fields labelled in the language `I18n` is set to. */
+/** The password fields of the Authenticator's `formFields` (`loginFormFields`), labelled in the language `I18n` is set to. */
 export const passwordFormFields = (): Partial<Record<FormFieldComponents, Record<string, PasswordFieldOptions>>> => {
   const labels = {
     passwordIsHiddenLabel: translate('Password is hidden'),

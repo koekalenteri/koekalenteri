@@ -9,15 +9,16 @@ import { fiAuthenticationDict } from './auth'
 const amplifyTexts = new Set<string>([...Object.keys(translations.en), ...Object.values(DefaultTexts)])
 
 /**
- * Texts the login can never show in this app, each with the reason. The user pool has no MFA, no
- * phone number, no passwordless sign-in and no sign-up attributes beyond the email
- * (`template/cognito.yaml`); the Authenticator signs in with email and Google only
- * (`src/pages/LoginPage.tsx`).
+ * Texts the login can never show in this app, each with the reason. The user pool has no phone
+ * number, no passwordless sign-in and no sign-up attributes beyond the email, and its MFA is optional
+ * with no view for setting it up (`template/cognito.yaml`); the Authenticator signs in with email and
+ * Google only (`src/pages/LoginPage.tsx`).
  */
-const NO_MFA = 'MFA is off in the user pool: the confirm sign in, select MFA and setup routes are never reached'
+const NO_MFA =
+  'MFA is optional and the app has no view for setting it up: the confirm sign in, select MFA and setup routes are never reached'
 const NO_PHONE = 'the user pool has no phone number and sends no SMS'
 const NO_PASSWORDLESS =
-  'the pool client allows USER_PASSWORD_AUTH only, so the passwordless and passkey views never open'
+  'the login signs in with SRP and the client does not allow USER_AUTH, so the passwordless and passkey views never open'
 const NO_ATTRIBUTE = 'sign-up asks for the email and password only, and the pool requires no other attribute'
 const NO_PROVIDER = 'Google is the only social provider'
 const NO_USERNAME = 'the login mechanism is the email, never a username'
@@ -108,9 +109,11 @@ const PASSWORD_POLICY =
   'the password policy check on sign up, new password and reset password (defaultServices validateFormPassword against passwordFormat in src/amplify-env.ts)'
 
 const shownOutsideTheLists: Record<string, string> = {
-  'Code *': 'label of the code field on confirm reset password and confirm verify user (formFields/defaults)',
+  'Code *': 'label of the code field on confirm verify user (formFields/defaults)',
   'Enter your email':
     'label and placeholder of the forgot password field, built from the email label (formFields/defaults)',
+  'Incorrect username or password.':
+    'Cognito error for a wrong password and, with PreventUserExistenceErrors, an unknown email, shown as is',
   'Invalid verification code provided, please try again.': 'Cognito error for a wrong code, shown as is',
   'New Password': 'label and placeholder of the new password on confirm reset password (formFields/defaults)',
   'Password is hidden': 'state of a password field, passed to it by src/pages/loginPage/passwordFormFields.ts',

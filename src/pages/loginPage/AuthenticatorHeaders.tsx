@@ -1,7 +1,8 @@
 import type { AuthenticatorProps } from '@aws-amplify/ui-react'
 import type { ReactNode } from 'react'
 import { authenticatorTextUtil } from '@aws-amplify/ui'
-import { Heading, useAuthenticator } from '@aws-amplify/ui-react'
+import { Heading, Text, useAuthenticator } from '@aws-amplify/ui-react'
+import { useTranslation } from 'react-i18next'
 
 interface RouteHeadingProps {
   readonly children: ReactNode
@@ -32,6 +33,20 @@ const ResetPasswordHeader = () => (
   <RouteHeading look={3}>{authenticatorTextUtil.getResetYourPasswordText()}</RouteHeading>
 )
 
+/**
+ * Cognito answers a reset request alike for every address, so the form opens also when no code was sent.
+ * The hint is the same for every address too.
+ */
+const ConfirmResetPasswordHeader = () => {
+  const { t } = useTranslation()
+  return (
+    <>
+      <ResetPasswordHeader />
+      <Text>{t('passwordResetHint')}</Text>
+    </>
+  )
+}
+
 const ForceNewPasswordHeader = () => (
   <RouteHeading look={4}>{authenticatorTextUtil.getChangePasswordText()}</RouteHeading>
 )
@@ -41,11 +56,12 @@ const AccountRecoveryHeader = () => (
 )
 
 /**
- * The routes this user pool can reach that carry a heading. Sign in and sign up have none; the MFA
- * and passkey routes stay Amplify's own, since the pool has neither.
+ * The routes a user of this app can reach that carry a heading. Sign in and sign up have none; the MFA
+ * and passkey routes stay Amplify's own, since the app has no view for setting up MFA and the pool has
+ * no passkeys.
  */
 export const authenticatorComponents = {
-  ConfirmResetPassword: { Header: ResetPasswordHeader },
+  ConfirmResetPassword: { Header: ConfirmResetPasswordHeader },
   ConfirmSignUp: { Header: ConfirmSignUpHeader },
   ConfirmVerifyUser: { Header: AccountRecoveryHeader },
   ForceNewPassword: { Header: ForceNewPasswordHeader },

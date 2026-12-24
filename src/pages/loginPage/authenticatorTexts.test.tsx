@@ -15,6 +15,19 @@ describe('the Authenticator in Finnish', () => {
     ).toBeInTheDocument()
   })
 
+  // The message of Cognito's NotAuthorizedException, which the login shows through its vocabulary.
+  it('tells in Finnish that the sign-in failed', async () => {
+    await openRoute('signIn', undefined, {
+      handleSignIn: () => Promise.reject(new Error('Incorrect username or password.')),
+    })
+
+    await user.type(screen.getByLabelText('Sähköposti'), 'h@e.fi')
+    await user.type(screen.getByLabelText('Salasana'), 'Salasana1')
+    await user.click(screen.getByRole('button', { name: 'Kirjaudu' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Väärä sähköpostiosoite tai salasana.')
+  })
+
   // The user pool's password policy, checked before Cognito refuses the password in English.
   it.each([
     ['Sala1', 'Salasanassa on oltava vähintään 8 merkkiä'],

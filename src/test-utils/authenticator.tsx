@@ -106,15 +106,22 @@ const routes = {
   signUp: { field: 'Salasana uudelleen', initialState: 'signUp' },
 } satisfies Record<string, Route>
 
-/** Renders the Authenticator as the login page configures it and opens `route`. */
-export const openRoute = async (route: keyof typeof routes, formFields?: AuthenticatorProps['formFields']) => {
+/**
+ * Renders the Authenticator as the login page configures it and opens `route`. `answers` replaces some of
+ * Cognito's answers, for a test of what the route shows then.
+ */
+export const openRoute = async (
+  route: keyof typeof routes,
+  formFields?: AuthenticatorProps['formFields'],
+  answers?: AuthenticatorProps['services']
+) => {
   const { field, initialState, reach }: Route = routes[route]
   const view = render(
     <Authenticator
       formFields={formFields}
       initialState={initialState}
       loginMechanisms={['email']}
-      services={services}
+      services={{ ...services, ...answers }}
       socialProviders={['google']}
     />
   )

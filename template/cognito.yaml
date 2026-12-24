@@ -16,14 +16,19 @@
           RequireNumbers: true
           RequireSymbols: false
           RequireUppercase: true
+      # A user who has set up an authenticator app is asked for its code; nobody else is. The login
+      # has no view for setting one up yet.
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
       # Verification codes must come from the SES domain identity, not from an
       # address on snj.fi: only koekalenteri.snj.fi has DKIM signing and a custom
       # MAIL FROM, so only it produces a DMARC-aligned message. Sending from
       # snj.fi left the codes unauthenticated and they landed in spam (KOE-1122).
       # This block also has to stay here rather than being set in the console:
-      # Cognito replaces the whole pool on update, so an unrelated change to this
-      # resource would silently revert sending to Cognito's shared address and its
-      # 50 messages per day cap.
+      # an update of the pool sets every setting it leaves out to its default (the
+      # pool and its users stay), so an unrelated change to this resource would
+      # silently revert sending to Cognito's shared address and its 50 messages
+      # per day cap.
       EmailConfiguration:
         EmailSendingAccount: DEVELOPER
         SourceArn: !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/koekalenteri.snj.fi'
@@ -41,8 +46,6 @@
         name: "name"
         email: "email"
         username: "sub"
-      IdpIdentifiers:
-        - String
       ProviderDetails:
         client_id: !Ref GoogleClientId
         client_secret: !Ref GoogleClientSecret
@@ -60,12 +63,20 @@
       # The frontend uses the code flow (responseType: 'code'); the implicit flow
       # is deprecated and leaks tokens via URL fragments, so it stays disabled.
       AllowedOAuthFlows: ['code']
-      CallbackURLs: ['http://localhost:3000/login', !Join ['', ['https://', !Ref Branch, '.', !GetAtt AmplifyApp.DefaultDomain, '/login']], !Join ['', ['https://', !Ref CustomDomain, '/login']]]
-      LogoutURLs: ['http://localhost:3000/logout', !Join ['', ['https://', !Ref Branch, '.', !GetAtt AmplifyApp.DefaultDomain, '/logout']], !Join ['', ['https://', !Ref CustomDomain, '/logout']]]
+      # A locally run frontend signs in against dev only.
+      CallbackURLs:
+        - !If [IsDevStage, 'http://localhost:3000/login', !Ref AWS::NoValue]
+        - !Join ['', ['https://', !Ref Branch, '.', !GetAtt AmplifyApp.DefaultDomain, '/login']]
+        - !Join ['', ['https://', !Ref CustomDomain, '/login']]
+      LogoutURLs:
+        - !If [IsDevStage, 'http://localhost:3000/logout', !Ref AWS::NoValue]
+        - !Join ['', ['https://', !Ref Branch, '.', !GetAtt AmplifyApp.DefaultDomain, '/logout']]
+        - !Join ['', ['https://', !Ref CustomDomain, '/logout']]
       SupportedIdentityProviders: ['COGNITO', 'Google']
       AllowedOAuthScopes: ['email', 'openid', 'profile']
       ExplicitAuthFlows:
       - USER_PASSWORD_AUTH
+      PreventUserExistenceErrors: ENABLED
 
   KoekalenteriDomain:
     Type: AWS::Cognito::UserPoolDomain

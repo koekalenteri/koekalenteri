@@ -1,5 +1,5 @@
 import type { TestStore } from 'test-utils/AtomProvider'
-import type { passwordFormFields } from './loginPage/passwordFormFields'
+import type { loginFormFields } from './loginPage/loginFormFields'
 import { I18n } from '@aws-amplify/core'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { fetchAuthSession } from 'aws-amplify/auth'
@@ -13,13 +13,17 @@ import { idTokenAtom, languageAtom } from './state'
 const mockSignIn = vi.fn()
 
 interface AuthenticatorStubProps {
-  readonly formFields: ReturnType<typeof passwordFormFields>
+  readonly formFields: ReturnType<typeof loginFormFields>
 }
 
 vi.mock('@aws-amplify/ui-react', () => ({
-  // The label the page hands Amplify for the sign-in password's show-password switch.
+  // The labels the page hands Amplify for the sign-in password's show-password switch and for the reset
+  // form's code field.
   Authenticator: ({ formFields }: AuthenticatorStubProps) => (
-    <div>AUTHENTICATOR {formFields.signIn?.password.showPasswordButtonLabel}</div>
+    <>
+      <div>AUTHENTICATOR {formFields.signIn?.password.showPasswordButtonLabel}</div>
+      <div>RESET CODE {formFields.confirmResetPassword?.confirmation_code?.label}</div>
+    </>
   ),
   useAuthenticator: () => ({ route: 'authenticated' }),
 }))
@@ -134,6 +138,12 @@ describe('LoginPage', () => {
     act(() => store?.set(languageAtom, 'en'))
 
     expect(await screen.findByText('AUTHENTICATOR Show password')).toBeInTheDocument()
+  })
+
+  it('hands Amplify the label of the reset form code field', async () => {
+    renderLoginPage()
+
+    expect(await screen.findByText('RESET CODE Code')).toBeInTheDocument()
   })
 
   it('names the page in an h1', async () => {

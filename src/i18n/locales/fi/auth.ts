@@ -29,6 +29,7 @@ export const fiAuthenticationDict = {
   'Forgot password?': 'Unohditko salasanasi?',
   'Forgot your password?': 'Unohditko salasanasi?',
   'Hide password': 'Piilota salasana',
+  'Incorrect username or password.': 'Väärä sähköpostiosoite tai salasana.',
   'Invalid verification code provided, please try again.': 'Virheellinen koodi, yritä uudelleen.',
   'It may take a minute to arrive': 'Sen saapumisessa voi kestää hetki',
   Loading: 'Ladataan',

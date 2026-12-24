@@ -285,6 +285,47 @@ describe('template', () => {
     expect(logsPolicy).toMatch(/^ {6}Bucket: !Ref S3BucketLogs$/m)
     expect(logsPolicy).toMatch(/^ {14}Service: logging\.s3\.amazonaws\.com$/m)
   })
+
+  // Only a locally run frontend against dev signs in from localhost, so the other stages' client does
+  // not list it (KOE-1618).
+  it.each([
+    ['CallbackURLs', 'login'],
+    ['LogoutURLs', 'logout'],
+  ])('lists localhost in %s on dev only, and the hosted addresses on every stage', (property, path) => {
+    const [client] = resourcesOfType('AWS::Cognito::UserPoolClient')
+    // Every line up to the next property, so an address after a comment or a blank line counts too.
+    const list = new RegExp(String.raw`^ {6}${property}:\n((?:(?! {0,6}\w).*\n)*)`, 'm').exec(client)?.[1] ?? ''
+    const urls = list.split('\n').filter((line) => !/^\s*(?:#|$)/.test(line))
+
+    expect(urls).toEqual([
+      `        - !If [IsDevStage, 'http://localhost:3000/${path}', !Ref AWS::NoValue]`,
+      `        - !Join ['', ['https://', !Ref Branch, '.', !GetAtt AmplifyApp.DefaultDomain, '/${path}']]`,
+      `        - !Join ['', ['https://', !Ref CustomDomain, '/${path}']]`,
+    ])
+    expect(template.split('http://localhost')).toHaveLength(3)
+    expect(template).toMatch(/^ {2}IsDevStage: !Equals \[!Ref StageNameParam, dev\]$/m)
+  })
+
+  it('answers a failed sign-in with one error', () => {
+    const [client] = resourcesOfType('AWS::Cognito::UserPoolClient')
+
+    expect(client).toMatch(/^ {6}PreventUserExistenceErrors: ENABLED$/m)
+  })
+
+  it('allows an authenticator app as an optional second factor, and no SMS', () => {
+    const [pool] = resourcesOfType('AWS::Cognito::UserPool')
+
+    expect(pool).toMatch(/^ {6}MfaConfiguration: OPTIONAL$/m)
+    expect(pool).toMatch(/^ {6}EnabledMfas: \[SOFTWARE_TOKEN_MFA\]$/m)
+    expect(pool).not.toMatch(/^ {6}SmsConfiguration:/m)
+  })
+
+  it('gives the Google provider no identifiers', () => {
+    const [provider] = resourcesOfType('AWS::Cognito::UserPoolIdentityProvider')
+
+    expect(provider).toMatch(/^ {6}ProviderName: "Google"$/m)
+    expect(provider).not.toMatch(/IdpIdentifiers/)
+  })
 })
 
 // A lambda that reaches a table its policies do not grant fails here, not in dev (KOE-1492). The
