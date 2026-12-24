@@ -80,7 +80,8 @@ export const useAdminUserActions = () => {
         }
       } catch (e) {
         reportError(e)
-        // The http client shows a message of its own for a request that got no answer.
+        // The http client shows its own message for a network failure, but none for an error answer or a
+        // timeout.
         if (e instanceof APIError) {
           const ownRoles = refusalCode(e) === 'ownRoles'
           enqueueSnackbar(t(ownRoles ? 'user.ownRolesRefused' : 'user.addFailed'), errorSnackbarOptions)
