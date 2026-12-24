@@ -140,7 +140,7 @@ const cliCalls = (script: string) => {
   const calls = script
     .replaceAll(/\\\n\s*/g, ' ')
     .matchAll(
-      /\baws +(?:--[\w-]+(?:[= ][^\s-]\S*)? +)*(amplify|apigateway|apigatewayv2|cognito-identity|cognito-idp) +([a-z][a-z\d-]*)/g
+      /\baws +(?:--[\w-]+(?:[= ](?:"[^"]*"|\$\{\{.*?\}\}|[^\s-]\S*))? +)*(amplify|apigateway|apigatewayv2|cognito-identity|cognito-idp) +([a-z][a-z\d-]*)/g
     )
   return [...calls].map(([, service, command]) => {
     const name = command.replaceAll(/(?:^|-)([a-z])/g, (_, letter: string) => letter.toUpperCase())
@@ -163,6 +163,8 @@ describe('the calls of the workflows', () => {
     ['aws --region eu-north-1 cognito-idp list-users', ['cognito-idp:ListUsers']],
     ['aws --region="$REGION" --no-cli-pager cognito-idp list-users', ['cognito-idp:ListUsers']],
     ['aws \\\n  --output json \\\n  apigatewayv2 get-apis', ['apigatewayv2:GetApis']],
+    [`aws --region \${{ secrets.AWS_REGION }} cognito-idp admin-delete-user`, ['cognito-idp:AdminDeleteUser']],
+    ['aws --query "Pools[0].Id" --profile "a b" cognito-identity list-identities', ['cognito-identity:ListIdentities']],
     ['aws lambda invoke --function-name amplify get-job', []],
   ])('are read from %j', (script, calls) => {
     expect(cliCalls(script)).toEqual(calls)

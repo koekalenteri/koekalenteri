@@ -34,7 +34,8 @@ from `origin/main`, or, before a merge that needs it, from that branch rebased o
 (`origin/<branch>` in the command). An older template drops the parameters it does not have, and what
 they required, without a word. Outside the last section, give no parameter overrides: a parameter left
 out keeps the value the stack has, and `ProviderExists` must stay `false`, because this stack owns the
-account's OIDC provider.
+account's OIDC provider. Before the first such deploy, read when it may be done, in "Taking the
+written-out actions and the boundary into use" below.
 
 ```sh
 git fetch origin && git show origin/main:aws/github-deploy-role.yaml > "$TMPDIR/github-deploy-role.yaml" &&
@@ -85,8 +86,8 @@ Once it is required, only a version that has the boundary change deploys, to any
 older one would take the boundary off the roles, as it does while nothing requires it. A hotfix starts
 from a version that has it, and a branch dispatched to test is rebased on one.
 
-If an older version must go out all the same, first run the command of the next section with
-`RequireBoundary=false`. Afterwards deploy a version that has the boundary to that stack, and take it
+If an older version must go out all the same, first run the deploy command of the next section with
+`false` in place of `true`. Afterwards deploy a version that has the boundary to that stack, and take it
 into use again as below.
 
 Take a grant out of the boundary, or narrow one, only when no stack runs a version that was deployed
@@ -97,7 +98,8 @@ names it. A version from before the boundary does not count: its roles have none
 
 One deploy of the template does both, once, after the production release that contains the boundary.
 Until that release, do not deploy the template from `origin/main` or a branch rebased on it: every
-deploy of it narrows the role to the written-out actions.
+deploy of it narrows the role to the written-out actions. A change that needs a new right waits for the
+release.
 
 **Before the deploy**, check that no role of the three stacks is without the boundary. It only reads,
 and takes about a minute:

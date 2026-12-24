@@ -5,6 +5,7 @@ describe('covers', () => {
     ['*', 'a:b/c'],
     ['table/*-dev', 'table/event-dev'],
     ['table/*', 'table/*-dev'],
+    ['a?', 'a?'],
   ])('%s covers %s', (pattern, value) => {
     expect(covers(pattern, value)).toBe(true)
   })
