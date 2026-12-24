@@ -46,7 +46,7 @@ This is the standard process for all production and pre-release deployments. The
     ```
 
     `npm run check-docs` refuses a `package.json` version that has no notes, so the version bump
-    commit cannot be made without them. The same Finnish text becomes the GitHub Release's
+    commit cannot be made without them. The English text becomes the GitHub Release's
     description when the release is published (below); nothing needs to be typed into the form.
 
 1.  **Create a Git Tag**: Create and push a new tag for your release. Use semantic versioning (e.g., `v1.2.3` for a release, `v1.2.3-beta.1` for a pre-release).
@@ -68,7 +68,7 @@ This is the standard process for all production and pre-release deployments. The
 #### Automation:
 
 - Publishing the release triggers the `Release` workflow.
-- The workflow sets the release's description from `docs/fi/whats-new/<version>.md`.
+- The workflow sets the release's description from `docs/en/whats-new/<version>.md`.
 - The workflow determines the environment (`prod` or `test`) based on whether it's a pre-release.
 - For production releases, the tag is force-pushed to the `release/prod` branch.
 - For pre-releases, the tag is force-pushed to the `release/test` branch.
