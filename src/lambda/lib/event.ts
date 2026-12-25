@@ -236,8 +236,7 @@ const writeClassFields = (
     work: async (stored) => {
       const write = decide(stored)
       if (writesNothing(write)) return stored
-      await writeEventClassFields(stored, write)
-      return getEvent<JsonConfirmedEvent>(initial.id, true)
+      return writeEventClassFields(stored, write)
     },
   })
 
@@ -266,8 +265,9 @@ const risingStates = (
 /**
  * Marks that the participants of the classes in `scope` have been told of `state`. The event's own state
  * rises when every class has reached it. `'all'` is the event as a whole, for a classless trial, and
- * raises the event's state alone; a list never means it, an empty one marks nothing. Answers with the
- * event as stored after.
+ * raises the event's state alone; a list never means it, an empty one marks nothing. For `'invited'`
+ * `hideUnsetStartList` has to run first, or the marking makes the list of an event without a publication
+ * flag public. Answers with the event as stored after.
  */
 export const markParticipants = async (
   eventId: string,

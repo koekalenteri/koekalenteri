@@ -96,9 +96,10 @@ describe('writeEventClassFields against DynamoDB-local', () => {
   it('changes the named fields and nothing else of the row', async () => {
     const row = await seed()
 
-    await writeEventClassFields(row, inviteBoth)
+    const written = await writeEventClassFields(row, inviteBoth)
 
-    await expect(readEvent(row.id, true)).resolves.toEqual({
+    await expect(readEvent(row.id, true)).resolves.toEqual(written)
+    expect(written).toEqual({
       ...row,
       classes: row.classes.map((item) => ({ ...item, state: 'invited' })),
       state: 'invited',

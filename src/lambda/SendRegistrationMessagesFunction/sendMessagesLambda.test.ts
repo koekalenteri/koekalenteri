@@ -437,6 +437,8 @@ describe('sendMessagesLambda', () => {
     await sendMessagesLambda(event)
 
     expect(mockMarkParticipants).not.toHaveBeenCalled()
+    // The invitations that did go out must not publish the list either.
+    expect(mockHideUnsetStartList).toHaveBeenCalledWith('event123')
     expect(mockReadEvent).toHaveBeenLastCalledWith('event123', true)
     const { classes, state } = mockEvent
     expect(mockPublishEventPatch).toHaveBeenCalledWith(
@@ -955,7 +957,11 @@ describe('sendMessagesLambda', () => {
     expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['DERBY'])
   })
 
-  it('handles registrations with no class by using eventType', async () => {
+  it.each([
+    ['the whole event of a classless trial', [], 'all'],
+    ['no class of an event that has classes', mockEvent.classes, []],
+  ])('marks %s for registrations without a class', async (_what, classes, scope) => {
+    mockReadEvent.mockResolvedValueOnce({ ...mockEvent, classes })
     // Create registrations with no class
     const noClassRegistrations: Partial<Registration>[] = [
       {
@@ -987,8 +993,8 @@ describe('sendMessagesLambda', () => {
 
     await sendMessagesLambda(event)
 
-    // The whole event, since NOME is not a class of it
-    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', 'all')
+    expect(mockMarkParticipants).toHaveBeenCalledTimes(1)
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', scope)
   })
 
   it('uses the correct state when marking participants based on template', async () => {

@@ -51,9 +51,10 @@ const updateMessageState = async (
     : []
   if (!classesToMark.length) return getEvent<JsonConfirmedEvent>(eventId, true)
 
-  // The classes of the event, own classes among them (KOE-674); a classless trial's key is its format.
+  // The classes of the event, own classes among them (KOE-674). A classless trial is marked as a whole;
+  // in an event with classes an entry without one completes no class, and marks nothing.
   const classes = classesToMark.filter((key) => isEventClass(confirmedEvent, key))
-  return markParticipants(eventId, getStateFromTemplate(template), classes.length ? classes : 'all')
+  return markParticipants(eventId, getStateFromTemplate(template), confirmedEvent.classes?.length ? classes : 'all')
 }
 
 const publishMessageUpdates = async (

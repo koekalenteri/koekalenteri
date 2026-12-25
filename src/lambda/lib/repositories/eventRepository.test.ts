@@ -351,14 +351,23 @@ describe('eventRepository', () => {
       state: 'picked' as const,
     }
 
+    // The row as another request left it: the write answers with it, not with the reading.
+    const after = { ...stored, startListPublished: false }
+
+    beforeEach(() => {
+      mockUpdate.mockResolvedValue({ Attributes: after })
+    })
+
     it('writes the states on condition of the classes and the states they were raised from', async () => {
-      await writeEventClassFields(stored, {
+      const written = await writeEventClassFields(stored, {
         classes: [
           { index: 0, set: { state: 'invited' } },
           { index: 1, set: { state: 'invited' } },
         ],
         event: { state: 'invited' },
       })
+
+      expect(written).toEqual(after)
 
       expect(mockUpdate).toHaveBeenCalledWith(
         { id: 'event-1' },
@@ -370,7 +379,7 @@ describe('eventRepository', () => {
             updatedAt: expect.any(String),
           },
         },
-        undefined,
+        'ALL_NEW',
         {
           expression:
             'attribute_exists(#id) AND #state = :foldedFrom' +
@@ -391,7 +400,7 @@ describe('eventRepository', () => {
       expect(mockUpdate).toHaveBeenCalledWith(
         { id: 'event-1' },
         { set: { 'classes.1.entries': 3, 'classes.1.members': 1, entries: 5, updatedAt: expect.any(String) } },
-        undefined,
+        'ALL_NEW',
         {
           expression: 'attribute_exists(#id) AND #classes[1].#class = :readClass1',
           names: { '#class': 'class', '#classes': 'classes', '#id': 'id' },
@@ -406,7 +415,7 @@ describe('eventRepository', () => {
       expect(mockUpdate).toHaveBeenCalledWith(
         { id: 'event-1' },
         { set: { entries: 5, updatedAt: expect.any(String) } },
-        undefined,
+        'ALL_NEW',
         { expression: 'attribute_exists(#id)', names: { '#id': 'id' }, values: {} }
       )
     })

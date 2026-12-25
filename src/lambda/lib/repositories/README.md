@@ -33,12 +33,13 @@ The epic was [KOE-1405](https://koekalenteri.atlassian.net/browse/KOE-1405), clo
   (`gsiSeasonUpdatedAt`): `writeEventFields` stamps it with the current time unless the changes set
   their own, and a whole-row `writeEvent` carries the caller's. The workflow locks are the one write
   that leaves it ([KOE-1668](https://koekalenteri.atlassian.net/browse/KOE-1668)).
-- An event's `classes` is a list several requests change at once: the marking of a class's state, the
-  counts, the event form. A write of a class's state or counts goes through `writeEventClassFields`,
-  which writes only the named paths (`classes[i].state`) on condition that the class is still at its
-  place, never the whole list from a reading; `markParticipants` and `updateRegistrations` in
-  `lib/event.ts` work it out again once when the condition fails
-  ([KOE-1521](https://koekalenteri.atlassian.net/browse/KOE-1521)).
+- An event's `classes` is a list several requests change at once. The marking of the classes' states
+  (`markParticipants`) and the recount of the entries (`updateRegistrations`), both in `lib/event.ts`,
+  write through `writeEventClassFields`: only the named paths (`classes[i].state`), on condition that
+  the class is still at its place, worked out once more when the condition fails
+  ([KOE-1521](https://koekalenteri.atlassian.net/browse/KOE-1521)). A new writer of a class's state or
+  counts does the same. The event form is the exception: `patchEvent` still replaces the whole list
+  ([KOE-1764](https://koekalenteri.atlassian.net/browse/KOE-1764)).
 - `src/lambda/lib/ws/connectionRepository.ts` follows the same convention and stays in the ws
   domain.
 

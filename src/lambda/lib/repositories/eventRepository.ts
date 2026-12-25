@@ -2,6 +2,7 @@ import type {
   ClassOrNone,
   DayKey,
   EventClass,
+  JsonConfirmedEvent,
   JsonDogEvent,
   JsonKcState,
   JsonStationTurn,
@@ -235,16 +236,20 @@ const classCondition = (stored: EventClass, { index, set }: EventClassWrite['cla
   }
 }
 
+/** The database answers `ALL_NEW` with the whole row, which its types leave open. */
+const isWholeEvent = (row: object | undefined): row is JsonConfirmedEvent => !!row && 'id' in row
+
 /**
  * Writes the named fields of the event's classes, and of the event beside them, and nothing else of the
  * row: whatever another request stores meanwhile stays (KOE-1521). The write was worked out from the
  * reading `stored`, so it lands only while the row exists, every class written is still at its place,
- * and a state it changes is still the one read. Throws the condition failure otherwise.
+ * and a state it changes is still the one read. Throws the condition failure otherwise. Answers with the
+ * event as the row holds it after the write.
  */
 export const writeEventClassFields = async (
   stored: Pick<JsonDogEvent, 'classes' | 'id' | 'state'>,
   { classes, event }: EventClassWrite
-) => {
+): Promise<JsonConfirmedEvent> => {
   const conditions = classes.map((change) => classCondition(stored.classes[change.index], change))
   const set: Record<string, unknown> = { ...event, updatedAt: new Date().toISOString() }
   for (const { index, set: fields } of classes) {
@@ -252,13 +257,15 @@ export const writeEventClassFields = async (
   }
   const eventState = event.state === undefined ? undefined : foldedFrom('#state', { '#state': 'state' }, stored.state)
 
-  await dynamoDB.update({ id: stored.id }, { set }, undefined, {
+  const { Attributes } = await dynamoDB.update({ id: stored.id }, { set }, 'ALL_NEW', {
     expression: [eventState?.expression ?? 'attribute_exists(#id)', ...conditions.flatMap(({ checks }) => checks)].join(
       ' AND '
     ),
     names: Object.assign({ '#id': 'id' }, eventState?.names, ...conditions.map(({ names }) => names)),
     values: Object.assign({}, eventState?.values, ...conditions.map(({ values }) => values)),
   })
+  if (!isWholeEvent(Attributes)) throw new Error(`event ${stored.id}: the write answered without the row`)
+  return Attributes
 }
 
 /**

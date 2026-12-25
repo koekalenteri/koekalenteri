@@ -80,12 +80,14 @@ const writeMocks = {
 const expectNothingWritten = () => {
   for (const write of Object.values(writeMocks)) expect(write).not.toHaveBeenCalled()
 }
-/** Records each write by its step, in the order the writes land. */
+/** Records each write by its step, in the order the writes land; each still answers as it did. */
 const recordWrites = (steps: string[]) => {
   for (const [step, write] of Object.entries(writeMocks)) {
-    write.mockImplementation(async () => {
+    const answer = write.getMockImplementation()
+    write.mockImplementation(async (...args) => {
       await Promise.resolve()
       steps.push(step)
+      return answer?.(...args)
     })
   }
 }
@@ -182,6 +184,7 @@ describe('putRegistrationGroupsLambda', () => {
     mockWriteEventClassFields.mockImplementation(async (stored: JsonConfirmedEvent, write: EventClassWrite) => {
       for (const { index, set } of write.classes) Object.assign(stored.classes[index], set)
       Object.assign(stored, write.event)
+      return stored
     })
   })
 

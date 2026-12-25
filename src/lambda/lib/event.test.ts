@@ -441,16 +441,20 @@ describe('lib/event', () => {
 
   /**
    * The row the event repository reads and writes. A write lands as the repository's does, field by
-   * field; its condition is the repository's own test's business, refused here with `refuseOnce`.
+   * field; its condition is the repository's own test's business, refused here with `refuseOnce`. A read
+   * that does not ask for the last write gets the row as it was seeded, whatever has changed since.
    */
   const storeRow = (event: object) => {
     const row = structuredClone(event) as JsonConfirmedEvent
     mockReadEvent.mockReset()
     mockWriteEventClassFields.mockReset()
-    mockReadEvent.mockImplementation(async () => structuredClone(row))
+    mockReadEvent.mockImplementation(async (_id: string, consistent?: boolean) =>
+      structuredClone(consistent ? row : event)
+    )
     mockWriteEventClassFields.mockImplementation(async (_stored: JsonConfirmedEvent, write: EventClassWrite) => {
       for (const { index, set } of write.classes) Object.assign(row.classes[index], set)
       Object.assign(row, write.event)
+      return structuredClone(row)
     })
     return row
   }
@@ -531,7 +535,8 @@ describe('lib/event', () => {
       expect(mockWriteEventClassFields).toHaveBeenCalledTimes(1)
       expect(mockWriteEventClassFields).toHaveBeenCalledWith(read, write)
       expect(marked).toEqual(row)
-      expect(mockReadEvent).toHaveBeenCalledWith('e1', true)
+      // The write answers with the row, so nothing after it can fail the send.
+      expect(mockReadEvent).toHaveBeenCalledTimes(1)
       expect(mockWriteEventFields).not.toHaveBeenCalled()
     })
 
@@ -555,9 +560,19 @@ describe('lib/event', () => {
       const row = storeRow({ classes: [{ class: 'ALO' }], id: 'e1', startListPublished: true, state: 'confirmed' })
       mockWriteEventClassFields.mockImplementationOnce(async () => {
         row.startListPublished = false
+        return structuredClone(row)
       })
 
       await expect(markParticipants('e1', 'invited', ['ALO'])).resolves.toMatchObject({ startListPublished: false })
+    })
+
+    it('works from the row as last written', async () => {
+      const row = storeRow({ classes: [{ class: 'ALO', state: 'picked' }], id: 'e1', state: 'picked' })
+      Object.assign(row, { classes: [{ class: 'ALO', state: 'started' }], state: 'started' })
+
+      await expect(markParticipants('e1', 'invited', ['ALO'])).resolves.toMatchObject({ state: 'started' })
+
+      expect(mockWriteEventClassFields).not.toHaveBeenCalled()
     })
 
     it('works the write out again from the row as stored when the classes moved', async () => {
@@ -649,7 +664,6 @@ describe('lib/event', () => {
       })
       // The counts the caller broadcasts come off what this returns (KOE-1277, KOE-1340).
       expect(result).toEqual(row)
-      expect(mockReadEvent).toHaveBeenCalledWith('e3', true)
       expect(mockReadEventRegistrations).toHaveBeenCalledWith('e3', true)
     })
 
@@ -671,6 +685,15 @@ describe('lib/event', () => {
       ])
 
       await expect(updateRegistrations('e3')).resolves.toEqual(row)
+
+      expect(mockWriteEventClassFields).not.toHaveBeenCalled()
+    })
+
+    it('compares with the counts as last written', async () => {
+      const row = storeRow({ classes: [{ class: 'ALO', entries: 3, members: 1 }], entries: 3, id: 'e3', members: 1 })
+      Object.assign(row, { classes: [{ class: 'ALO', entries: 0, members: 0 }], entries: 0, members: 0 })
+
+      await expect(updateRegistrations('e3', [])).resolves.toEqual(row)
 
       expect(mockWriteEventClassFields).not.toHaveBeenCalled()
     })
