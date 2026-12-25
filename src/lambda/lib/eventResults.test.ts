@@ -289,6 +289,17 @@ describe('eventResults', () => {
       expect(mockAudit).not.toHaveBeenCalled()
     })
 
+    it("refuses a retirement at an exercise only the trial's other day has", async () => {
+      const event = asJsonConfirmedEvent({
+        ...trial('NOWT'),
+        stations: [...stations, { date: '2026-09-13', id: 'post-5', number: 5 }],
+      })
+
+      await expect(
+        save(event, dog('AVO'), { retirement: { ...injury, exercise: 5 }, tasks: [] })
+      ).rejects.toMatchObject({ status: 422 })
+    })
+
     it('refuses the whole batch for one such result, before any dog is written', async () => {
       const [good, bad] = [dog('AVO'), { ...dog('AVO'), id: 'reg-2' }]
       registrations.store([good, bad])
@@ -375,11 +386,17 @@ describe('eventResults', () => {
         expect(savedResult().tasks).toEqual([expect.objectContaining({ points: 8, recalled: true })])
       })
 
-      it("does not carry a zero's reason over to other points", async () => {
+      it.each<[string, object, NonNullable<Submitted['tasks']>[number]]>([
+        ["a zero's reason carried to other points", { zeroFault: 'eyeWipe' }, { ...task(1, 12), zeroFault: 'eyeWipe' }],
+        [
+          'another reason on the same points',
+          { zeroFault: 'eyeWipe' },
+          { ...task(1, 10), zeroFault: 'failedRetrieve' },
+        ],
+        ['a recall added to a stored VOI score', {}, { ...task(1, 10), recalled: true }],
+      ])('is no cover for %s', async (_name, extra, sent) => {
         await expect(
-          save(trial('NOWT'), dog('VOI', { tasks: [taskStored({ zeroFault: 'eyeWipe' })] }), {
-            tasks: [{ ...task(1, 12), zeroFault: 'eyeWipe' }],
-          })
+          save(trial('NOWT'), dog('VOI', { tasks: [taskStored(extra)] }), { tasks: [sent] })
         ).rejects.toMatchObject({ status: 422 })
       })
 
@@ -414,7 +431,8 @@ describe('eventResults', () => {
         })
       })
 
-      // Post 2's save echoes the retirement of an exercise no post does, so no post's version moves with it.
+      // The secretary's view of post 2 sends back the retirement stored at an exercise a change of the posts took
+      // away. No post does that exercise, so clearing it moves no post's version, and only this check sees it.
       it('reports a value cleared while the batch was being written as a conflict, the other dogs written', async () => {
         const read = [{ ...dog('AVO'), id: 'reg-2' }, dog('AVO', { retirement: gone, tasks: [] })]
         const cleared = { tasks: [], updatedAt: 't1', updatedBy: 'Toinen' }

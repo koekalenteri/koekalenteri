@@ -660,9 +660,10 @@ const unofferedTask = (
 /**
  * The first value a submission brings that no entry screen offers (KOE-1708), or none: a retirement the
  * format does not have, an outcome at an exercise the dog's round lacks, a zero's reason on other points, a
- * recall outside ALO. The rules are the screens' own, from `src/lib`. A value already stored is not brought:
- * the screens send the whole edit, so a row from before a rule, or from before a change of the posts, stands
- * while it is sent back unchanged.
+ * recall outside ALO. The rules are in `src/lib`, where the screens read the same ones; the recall's is the
+ * server's alone, since no screen offers a recall. A value already stored is not brought: the screens send the
+ * whole edit, so a row from before a rule, or from before a change of the posts, stands while it is sent
+ * back unchanged.
  */
 const unofferedValue = (
   confirmedEvent: JsonConfirmedEvent,
@@ -773,9 +774,11 @@ const planReceived = (
 }
 
 /**
- * The plan against the dog as read again after a lost write. Other dogs of the batch may be written by now,
- * so a value that was stored when the submission arrived and that another writer has since taken away is a
- * conflict with what they stored, not a refusal.
+ * The plan against the dog as read again after a lost write. A value that was stored when the submission
+ * arrived may be gone by now, and is then a conflict with what is stored, not a refusal, since other dogs of
+ * the batch may be written. The case is a retirement at an exercise a change of the posts took away, sent back
+ * by the secretary's view of a post while another secretary clears it: that moves no post's version
+ * (`outcomeExercises`), so the plan alone would write the cleared retirement back.
  */
 const planAgain = (
   context: SubmissionContext,
