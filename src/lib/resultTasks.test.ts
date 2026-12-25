@@ -238,6 +238,10 @@ describe('per-post entry, by the exercises the group does at the post (KOE-1665)
       expect(differingExercises([at(1, 0, 17, 'x'), at(2, 0, 5, 'x'), at(3, 0, 13, 'x')], other)).toEqual([2, 4])
     })
 
+    it('names an exercise only the other round has in its place', () => {
+      expect(differingExercises([at(3, 0, 8, 'x')], [at(1, 0, 5, 'y'), at(3, 0, 9, 'y')])).toEqual([1, 3])
+    })
+
     it('reads an unscored slot as nothing recorded', () => {
       expect(differingExercises([{ ...at(1, 0, 0, 'x'), points: null }], undefined)).toEqual([])
     })
