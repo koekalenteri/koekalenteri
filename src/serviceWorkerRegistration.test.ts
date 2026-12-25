@@ -35,6 +35,12 @@ const mockInstallingWorker = () => {
   return worker
 }
 
+/** The browser finds a new version: its worker starts to install and the registration says so. */
+const startInstall = (registration: ServiceWorkerRegistration, worker: ServiceWorker) => {
+  Object.defineProperty(registration, 'installing', { configurable: true, value: worker })
+  registration.dispatchEvent(new Event('updatefound'))
+}
+
 const setWorkerState = (worker: ServiceWorker, state: ServiceWorkerState) => {
   Object.defineProperty(worker, 'state', { configurable: true, value: state })
   worker.dispatchEvent(new Event('statechange'))
@@ -148,7 +154,7 @@ describe('serviceWorkerRegistration', () => {
   it('reports an update that finishes installing while the app is controlled', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     const installingWorker = mockInstallingWorker()
-    const registration = mockRegistration(null, installingWorker)
+    const registration = mockRegistration()
     mockServiceWorkerContainer(registration)
     const { registerServiceWorker, subscribeToServiceWorkerUpdates } = await import('./serviceWorkerRegistration')
     const listener = vi.fn()
@@ -157,7 +163,7 @@ describe('serviceWorkerRegistration', () => {
     registerServiceWorker()
     window.dispatchEvent(new Event('load'))
     await Promise.resolve()
-    registration.dispatchEvent(new Event('updatefound'))
+    startInstall(registration, installingWorker)
     setWorkerState(installingWorker, 'installed')
 
     expect(listener).toHaveBeenCalledWith(registration, installingWorker)
@@ -189,7 +195,7 @@ describe('serviceWorkerRegistration', () => {
   it('does not report the service worker during its first install', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     const installingWorker = mockInstallingWorker()
-    const registration = mockRegistration(null, installingWorker)
+    const registration = mockRegistration()
     mockServiceWorkerContainer(registration, null)
     const { registerServiceWorker, subscribeToServiceWorkerUpdates } = await import('./serviceWorkerRegistration')
     const listener = vi.fn()
@@ -198,7 +204,7 @@ describe('serviceWorkerRegistration', () => {
     registerServiceWorker()
     window.dispatchEvent(new Event('load'))
     await Promise.resolve()
-    registration.dispatchEvent(new Event('updatefound'))
+    startInstall(registration, installingWorker)
     setWorkerState(installingWorker, 'installed')
 
     expect(listener).not.toHaveBeenCalled()
@@ -375,6 +381,25 @@ describe('serviceWorkerRegistration', () => {
       expect(reload).toHaveBeenCalledTimes(1)
     })
 
+    it('activates the version being installed rather than an older one that waits', async () => {
+      const older = mockUpdateWorker('installed')
+      const newest = mockUpdateWorker('installing')
+      const { container, reloadWithUpdate } = await setup({ installing: newest.worker, waiting: older.worker })
+
+      const reloaded = reloadWithUpdate()
+      await settle()
+      expect(newest.messages).toEqual([])
+
+      setWorkerState(newest.worker, 'installed')
+      await settle()
+      expect(newest.messages).toContain('SKIP_WAITING')
+      expect(older.messages).toEqual([])
+
+      container.dispatchEvent(new Event('controllerchange'))
+      await reloaded
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
     it('leaves the reload to the activation the update notifier has started', async () => {
       const { messages, worker } = mockUpdateWorker('installed')
       const { activateServiceWorkerUpdate, container, registration, reloadWithUpdate } = await setup({
@@ -527,9 +552,16 @@ describe('serviceWorkerRegistration', () => {
       await settle()
       container.dispatchEvent(new Event('controllerchange'))
       await reloaded
-      Object.defineProperty(registration, 'waiting', { configurable: true, value: null })
-      await reloadWithUpdate()
+      expect(reload).toHaveBeenCalledTimes(1)
 
+      const next = mockUpdateWorker('installed')
+      Object.defineProperty(registration, 'waiting', { configurable: true, value: next.worker })
+      const reloadedAgain = reloadWithUpdate()
+      await settle()
+      expect(next.messages).toContain('SKIP_WAITING')
+
+      container.dispatchEvent(new Event('controllerchange'))
+      await reloadedAgain
       expect(reload).toHaveBeenCalledTimes(2)
     })
   })
