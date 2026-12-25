@@ -925,6 +925,48 @@ describe('getStartListLambda', () => {
     expect(published[1].marks).toBeUndefined()
   })
 
+  it('publishes both of the stops NOME-A has with the mark, the withheld laatuarvostelu as a dash (KOE-1692)', async () => {
+    const eventId = 'event123'
+    const reg = (number: number, code: string, assessmentWithheld?: boolean) => ({
+      cancelled: false,
+      dog: { name: `Dog ${number}`, regNo: `REG${number}` },
+      eventId,
+      eventResult: {
+        result: `NOME-A${code}`,
+        retirement: { cause: 'judgeStopped', ...(assessmentWithheld ? { assessmentWithheld } : {}) },
+        updatedAt: 'x',
+        updatedBy: 'y',
+      },
+      group: { date: '2025-01-01', key: 'NOME-A', number },
+      handler: { name: 'Handler' },
+      owner: { name: 'Owner' },
+    })
+
+    mockGetParam.mockReturnValueOnce(eventId)
+    mockGetLiveEvent.mockResolvedValueOnce({
+      classes: [],
+      eventType: 'NOME-A',
+      id: eventId,
+      resultsPublished: true,
+      startDate: '2025-01-01',
+      startListPublished: true,
+      state: 'ended',
+    })
+    mockReadEventRegistrations.mockResolvedValueOnce([reg(1, '-', true), reg(2, '0')])
+
+    await getStartListLambda(event)
+
+    expect(mockResponse).toHaveBeenCalledWith(
+      200,
+      [
+        expect.objectContaining({ marks: ['interrupted'], result: 'A-' }),
+        expect.objectContaining({ marks: ['interrupted'], result: 'A0' }),
+      ],
+      event,
+      expect.anything()
+    )
+  })
+
   it('leaves the marks off a row that has nothing to add to its result', async () => {
     const eventId = 'event123'
     const confirmedEvent = {

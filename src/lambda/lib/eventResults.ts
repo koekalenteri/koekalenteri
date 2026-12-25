@@ -23,6 +23,7 @@ import {
   availableResultCodes,
   eliminatingFaults,
   mayBeRecalled,
+  mayWithholdAssessment,
   nowtZeroFaults,
   RETIREMENT_CAUSES,
   resolveEventResult,
@@ -110,6 +111,7 @@ const auditResultText = (eventResult: JsonEventResult, eventType: string, eventC
     parts.push(`hylkäävä virhe: ${ELIMINATING_FAULT_TEXT[eventResult.elimination.fault]}`)
   }
   if (eventResult.retirement) parts.push(RETIREMENT_CAUSE_TEXT[eventResult.retirement.cause])
+  if (eventResult.retirement?.assessmentWithheld) parts.push('laatuarvostelu jätetty antamatta')
   if (eventResult.notes) parts.push(eventResult.notes)
   return parts.join(', ')
 }
@@ -293,6 +295,7 @@ const pickRetirement = (value: unknown, eventType: string): EventResultRetiremen
   return {
     cause,
     ...(typeof value.couldStillHavePlaced === 'boolean' ? { couldStillHavePlaced: value.couldStillHavePlaced } : {}),
+    ...(value.assessmentWithheld === true ? { assessmentWithheld: true } : {}),
     ...pickPlace(value, eventType, 'retirement'),
   }
 }
@@ -620,6 +623,20 @@ const validateSubmittedTasks = (
   }
 }
 
+/**
+ * Whether a retirement brings a withheld laatuarvostelu that only a judge's stop in NOME-A can have
+ * (KOE-1692). The stored one stands while its cause does.
+ */
+const bringsUnofferedWithholding = (
+  retirement: EventResultRetirement | undefined,
+  stored: EventResultRetirement | undefined,
+  formatType: string
+): boolean => {
+  if (!retirement?.assessmentWithheld) return false
+  if (stored?.assessmentWithheld && stored.cause === retirement.cause) return false
+  return retirement.cause !== 'judgeStopped' || !mayWithholdAssessment(formatType)
+}
+
 /** The outcome a submission brings that the dog's round cannot have ended with, as `unofferedValue` words it. */
 const unofferedOutcome = (
   { elimination, retirement }: RoundOutcomes,
@@ -630,6 +647,9 @@ const unofferedOutcome = (
   const cause = retirement?.cause
   if (cause && cause !== stored?.retirement?.cause && !retirementCauses(formatType).includes(cause)) {
     return `Retirement cause '${cause}' is not valid for ${formatType}`
+  }
+  if (bringsUnofferedWithholding(retirement, stored?.retirement, formatType)) {
+    return `A withheld assessment is not valid for '${cause}' in ${formatType}`
   }
   const lost =
     lostExerciseBrought(elimination, stored?.elimination, exercisePosts) ??
@@ -655,11 +675,11 @@ const unofferedTask = (
 
 /**
  * The first value a submission brings that no entry screen offers (KOE-1708), or none: a retirement the
- * format does not have, an outcome at an exercise the dog's round lacks, a zero's reason on other points, a
- * recall outside ALO. The rules are in `src/lib`, where the screens read the same ones; the recall's is the
- * server's alone, since no screen offers a recall. A value already stored is not brought: the screens send the
- * whole edit, so a row from before a rule, or from before a change of the posts, stands while it is sent
- * back unchanged.
+ * format does not have, a withheld laatuarvostelu but on a NOME-A judge's stop, an outcome at an exercise the
+ * dog's round lacks, a zero's reason on other points, a recall outside ALO. The rules are in `src/lib`, where
+ * the screens read the same ones; the recall's is the server's alone, since no screen offers a recall. A value
+ * already stored is not brought: the screens send the whole edit, so a row from before a rule, or from before a
+ * change of the posts, stands while it is sent back unchanged.
  */
 const unofferedValue = (
   confirmedEvent: JsonConfirmedEvent,

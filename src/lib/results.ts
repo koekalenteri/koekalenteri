@@ -43,10 +43,10 @@ export type ResultCode = '1' | '2' | '3' | '0' | '-'
  * The marks published beside a result (KOE-1300).
  *
  * The rules say what a stopped dog's result line reads: a nought for the judge's stop on the dog's work
- * (`STOPPED_RESULT_CODE`), a dash for an injury or an illness (NOWT §5.4.1). Either is also what a dog
- * gets that simply went unplaced, made a hylkäävä virhe (the nought) or was withdrawn by its handler, and
- * NOME-B §4.3.3 requires more than
- * that: "Keskeyttämisen syy ja se, kenen toimesta keskeyttäminen on tapahtunut, merkitään arvosteluun."
+ * or a dash where NOME-A's laatuarvostelu was withheld (`stoppedResultCode`), a dash for an injury or an
+ * illness (NOWT §5.4.1). Either is also what a dog gets that simply went unplaced, made a hylkäävä virhe
+ * (the nought) or was withdrawn by its handler, and NOME-B §4.3.3 requires more than that:
+ * "Keskeyttämisen syy ja se, kenen toimesta keskeyttäminen on tapahtunut, merkitään arvosteluun."
  * The mark tells the judge's stop apart from a plain nought or dash, beside the code, the way Koiranet
  * carries it in "Lisämerkinnät" rather than inside the result. (The reason itself is KOE-1299.)
  *
@@ -370,13 +370,14 @@ export const availableResultCodes = (eventType: string): ResultCode[] =>
   PASS_FAIL_EVENT_TYPES.has(eventType) ? ['1', '0'] : ['1', '2', '3', '0', '-']
 
 /**
- * What a trial the judge stopped reads as: a nought, with the exceptions below.
+ * What a trial the judge stopped on the dog's work reads as: a nought, but for NOME-A's withheld
+ * laatuarvostelu.
  *
  * NOME-B §4.4 ("tuomari joutuu keskeyttämään kokeen, merkitään palkintosijan kohdalle nolla (0)") and
  * NKM §6.4 give the judge's stop the nought outright, NOWT §5.4.1 for the stops it names (injury or
  * illness take the dash). In NOME-A the stop is the nought for a hylkäävä virhe or a weak performance
- * and the dash when the laatuarvostelu is withheld (§3.3.3, §3.4), which this does not model yet
- * (KOE-1692). A published NOME-B row reads `ALO0` with `Kesk.` beside it.
+ * and the dash when the laatuarvostelu is withheld (§3.3.3, §3.4): `stoppedResultCode` tells the two
+ * apart. A published NOME-B row reads `ALO0` with `Kesk.` beside it.
  *
  * The line sent to Kennelliitto follows the rules, not the row Koemuoto/Lue/Tulokset flags `keskeytys`
  * (`NKM-`, `A-`, NOWT `ALO-`): a stop the rules give the nought goes as the nought. Omakoira takes it with
@@ -386,14 +387,37 @@ export const availableResultCodes = (eventType: string): ResultCode[] =>
  */
 export const STOPPED_RESULT_CODE = '0' satisfies ResultCode
 
+/** The dash of a stop in which the judges withheld the laatuarvostelu (NOME-A §3.4). */
+const WITHHELD_RESULT_CODE = '-' satisfies ResultCode
+
+/** The formats whose judges may leave the laatuarvostelu ungiven, which makes the result a dash: NOME-A §3.4. */
+const WITHHELD_ASSESSMENT_FORMATS = new Set(['NOME-A'])
+
+/** Whether a judge's stop in the format may withhold the laatuarvostelu. A championship follows its format. */
+export const mayWithholdAssessment = (eventType?: string): boolean =>
+  WITHHELD_ASSESSMENT_FORMATS.has(kcFormatOfEventType(eventType ?? ''))
+
+/** Whether the code beside a judge's stop says that the laatuarvostelu was withheld. */
+export const saysAssessmentWithheld = (eventType?: string, resultCode?: ResultCode): boolean =>
+  resultCode === WITHHELD_RESULT_CODE && mayWithholdAssessment(eventType)
+
 /**
- * Whether a result can carry a judge's stop. The rules give the stop the nought and nothing else, so a
- * prize or a dash with `Kesk.` beside it would say two things at once, the shape the entry screen let
- * through until Minsu found it there (KOE-1300). Nothing entered yet can carry one: the stop fills the
- * nought in.
+ * The code a judge's stop on the dog's work is published as (KOE-1692): the dash where the format lets the
+ * laatuarvostelu be withheld and it was, otherwise the nought. A stop stored without the field is a nought.
  */
-export const canBeStopped = (resultCode?: ResultCode): boolean =>
-  resultCode === undefined || resultCode === STOPPED_RESULT_CODE
+export const stoppedResultCode = (
+  eventType: string | undefined,
+  { assessmentWithheld }: Pick<EventResultRetirement, 'assessmentWithheld'>
+): ResultCode => (assessmentWithheld && mayWithholdAssessment(eventType) ? WITHHELD_RESULT_CODE : STOPPED_RESULT_CODE)
+
+/**
+ * Whether a result can carry a judge's stop: only a code the stop can be published as in the format
+ * (`stoppedResultCode`). A prize with `Kesk.` beside it would say two things at once, the shape the entry
+ * screen let through until Minsu found it there (KOE-1300), and so would a dash outside NOME-A. Nothing
+ * entered yet can carry one: the stop fills its code in.
+ */
+export const canBeStopped = (eventType?: string, resultCode?: ResultCode): boolean =>
+  resultCode === undefined || resultCode === STOPPED_RESULT_CODE || saysAssessmentWithheld(eventType, resultCode)
 
 /**
  * Results are written as a prefix and a code: `ALO1`, `AVO-`, and for event types without classes
@@ -522,9 +546,10 @@ export const resolveEventResult = (
 
   if (!scoresAtPosts(eventType)) {
     // Nothing to derive: a qualitative type is whatever the judge decided — except a stopped trial,
-    // which the rules publish as the nought whatever else came in with it (`canBeStopped`), so that is
+    // whose code follows from the stop whatever else came in with it (`stoppedResultCode`), so that is
     // filled in rather than left to the secretary to pick as well as recording the stop.
-    const code = submitted.retirement?.cause === 'judgeStopped' ? STOPPED_RESULT_CODE : resultCode
+    const { retirement } = submitted
+    const code = retirement?.cause === 'judgeStopped' ? stoppedResultCode(eventType, retirement) : resultCode
 
     return {
       ...rest,

@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 4cc2e7
+sourceHash: 6a44ba
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -215,9 +215,15 @@ exercise, the field stays and the points count in the total, so they can be clea
 the choice is *{t:results.outcomeAtUnknown}*, no exercise shows as not reached.
 
 In the other formats the field records only *{t:results.retirement.judgeStopped}*. The result is a
-nought, as the rules say, and on the published list it carries the mark
-*{t:results.marks.interrupted}*. A prize already recorded cannot take a stop beside it; clear the
+nought, as the rules say, or in a NOME-A trial sometimes a dash, and on the published list it carries the
+mark *{t:results.marks.interrupted}*. A prize already recorded cannot take a stop beside it; clear the
 result first.
+
+In a NOME-A trial the result of a stop is a dash when the judges withheld the quality assessment: tick
+*{t:results.assessmentWithheld}* then. A trial stopped for an eliminating fault or a weak overall
+performance is a nought, and the box stays empty. The box and the *{t:results.column.result}* field
+follow each other: once the stop is recorded, picking the dash ticks the box and picking the nought
+clears it.
 
 The interruption is asked only in the formats where the Kennel Club records one (NOME-A, NOME-B, NKM
 and NOWT). An aptitude test (NOU) has no interruption, so the field is not shown. If a NOU dog already

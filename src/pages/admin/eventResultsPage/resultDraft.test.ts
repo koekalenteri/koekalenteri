@@ -1,5 +1,6 @@
 import type { EventResult } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
+import { sameResultEdit, seededResultEdit } from '../../components/stationScoring/types'
 import { rebaseResultEdit, saveCollides } from './resultDraft'
 
 const atStart = new Date('2026-09-12T10:00:00.000Z')
@@ -11,6 +12,30 @@ const storedResult = (tasks: ReturnType<typeof task>[], rest: Partial<EventResul
   updatedAt: atStart,
   updatedBy: 'Suorituspaikka',
   ...rest,
+})
+
+describe('rebaseResultEdit of a NOME-A stop (KOE-1692)', () => {
+  const nomeA = { eventType: 'NOME-A' }
+  const stopped = (code: string, retirement: EventResult['retirement']) =>
+    storedResult([], { result: `NOME-A${code}`, retirement })
+  const nought = stopped('0', { cause: 'judgeStopped' })
+  const withheld = stopped('-', { assessmentWithheld: true, cause: 'judgeStopped' })
+  const edit: ResultEdit = {
+    resultCode: '-',
+    retirement: { assessmentWithheld: true, cause: 'judgeStopped' },
+    tasks: [],
+  }
+
+  it("keeps the secretary's withheld laatuarvostelu, and takes another writer's", () => {
+    expect(rebaseResultEdit({ edit, version: nought }, nought, nomeA).edit).toEqual(edit)
+    const untouched: ResultEdit = { resultCode: '0', retirement: { cause: 'judgeStopped' }, tasks: [] }
+    expect(rebaseResultEdit({ edit: untouched, version: nought }, withheld, nomeA).edit).toEqual(edit)
+  })
+
+  it('reads the fields of a stop in any order as the same stop', () => {
+    const reordered = stopped('-', { assessmentWithheld: true, cause: 'judgeStopped' })
+    expect(sameResultEdit(edit, seededResultEdit(reordered, 'NOME-A'))).toBe(true)
+  })
 })
 
 describe('rebaseResultEdit', () => {

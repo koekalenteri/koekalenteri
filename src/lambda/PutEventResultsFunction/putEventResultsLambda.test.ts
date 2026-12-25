@@ -446,6 +446,21 @@ describe('putEventResultsLambda', () => {
       )
     })
 
+    it.each([
+      [true, { result: 'AVO-', retirement: { assessmentWithheld: true, cause: 'judgeStopped' } }],
+      [false, { result: 'AVO0', retirement: { cause: 'judgeStopped' } }],
+      ['yes', { result: 'AVO0', retirement: { cause: 'judgeStopped' } }],
+    ])('reads a withheld laatuarvostelu sent as %s (KOE-1692)', async (assessmentWithheld, stored) => {
+      mockGetAuthorizedEvent.mockResolvedValue({ ...nowtEvent, eventType: 'NOME-A' })
+      await putEventResultsLambda(
+        apiEvent([
+          { eventResult: { resultCode: '0', retirement: { assessmentWithheld, cause: 'judgeStopped' } }, id: 'reg-1' },
+        ])
+      )
+
+      expect(mockWrittenResult).toHaveBeenCalledWith('event-1', 'reg-1', expect.objectContaining(stored))
+    })
+
     it('keeps only the post of a type judged as a whole at its posts', async () => {
       mockGetAuthorizedEvent.mockResolvedValue({ ...nowtEvent, eventType: 'NOME-B' })
       await putEventResultsLambda(

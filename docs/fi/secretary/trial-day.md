@@ -222,8 +222,15 @@ pisteet, kenttä jää näkyviin ja pisteet lasketaan summaan, joten ne voi tarv
 valintana on *{t:results.outcomeAtUnknown}*, mikään rasti ei näy keskeytettynä.
 
 Muissa koemuodoissa kentästä kirjataan vain *{t:results.retirement.judgeStopped}*. Tulos on sääntöjen
-mukaan nolla, ja julkaistulla listalla sen perässä on merkintä *{t:results.marks.interrupted}*. Jo
-kirjattu palkintosija ei voi saada keskeytystä rinnalleen; poista ensin tulos.
+mukaan nolla, NOME-A-kokeessa joskus viiva, ja julkaistulla listalla sen perässä on merkintä
+*{t:results.marks.interrupted}*. Jo kirjattu palkintosija ei voi saada keskeytystä rinnalleen; poista
+ensin tulos.
+
+NOME-A-kokeessa keskeytyksen tulos on viiva, jos tuomarit jättivät laatuarvostelun antamatta: ruksaa
+silloin *{t:results.assessmentWithheld}*. Hylkäävästä virheestä tai heikosta kokonaissuorituksesta
+keskeytetyn kokeen tulos on nolla, ja ruutu jää tyhjäksi. Ruutu ja kenttä *{t:results.column.result}*
+seuraavat toisiaan: kun keskeytys on kirjattu, viivan valinta ruksaa ruudun ja nollan valinta tyhjentää
+sen.
 
 Keskeytys kysytään vain koemuodoissa, joissa Kennelliitto sen kirjaa (NOME-A, NOME-B, NKM ja NOWT).
 Taipumuskokeessa (NOU) keskeytystä ei ole, joten kenttää ei näytetä. Jos NOU-koirakolle on aiemmin

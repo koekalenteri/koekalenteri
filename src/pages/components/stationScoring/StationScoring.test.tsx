@@ -371,6 +371,26 @@ describe('StationScoring', () => {
       })
     })
 
+    it('saves a NOME-A stop with the laatuarvostelu withheld as the dash (KOE-1692)', async () => {
+      const user = userEvent.setup()
+      const { onSave } = renderScoring({ eventType: 'NOME-A' })
+
+      await user.click(screen.getByRole('button', { name: '1 Ensimmainen' }))
+      await user.click(screen.getByLabelText('results.interruption'))
+      await user.click(screen.getByRole('option', { name: 'results.retirement.judgeStopped' }))
+      await user.click(screen.getByRole('checkbox', { name: 'results.assessmentWithheld' }))
+      await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventResult: expect.objectContaining({
+            resultCode: '-',
+            retirement: { assessmentWithheld: true, cause: 'judgeStopped', stationId: '1' },
+          }),
+        })
+      )
+    })
+
     describe("the dog's stored judge, who is not the post's first (KOE-1706)", () => {
       const judged = { ...dogs[0], eventResult: { judge: otherJudge, result: 'ALO0' } }
       const renderJudged = () =>

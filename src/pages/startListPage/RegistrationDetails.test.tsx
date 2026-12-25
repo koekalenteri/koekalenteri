@@ -123,19 +123,16 @@ describe('RegistrationDetails', () => {
     expect(screen.getByText('(i. Sire Dog, e. Dam Dog)')).toBeInTheDocument()
   })
 
-  it("puts a judge's stop beside the result, which the code alone could not say", () => {
+  it.each(['AVO0', 'A-'])("puts a judge's stop beside the result %s, which the code alone could not say", (result) => {
     render(
       <table>
         <tbody>
-          <RegistrationDetails
-            registration={{ ...mockRegistration, marks: ['interrupted'], result: 'AVO0' }}
-            index={0}
-          />
+          <RegistrationDetails registration={{ ...mockRegistration, marks: ['interrupted'], result }} index={0} />
         </tbody>
       </table>
     )
 
-    expect(screen.getByText('AVO0 results.marks.interrupted')).toBeInTheDocument()
+    expect(screen.getByText(`${result} results.marks.interrupted`)).toBeInTheDocument()
   })
 
   it('names the placement beside the result of an awarded dog', () => {

@@ -1301,6 +1301,7 @@
   "registrations": "Ilmoittautumiset",
   "results": {
     "alreadySaved": "Tulokset olivat jo tallennettuna",
+    "assessmentWithheld": "Laatuarvostelu jätetty antamatta",
     "backToEvent": "Takaisin tapahtumaan",
     "backToResults": "Takaisin tulosten syöttöön",
     "column": {

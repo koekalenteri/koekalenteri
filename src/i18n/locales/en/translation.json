@@ -1301,6 +1301,7 @@
   "registrations": "Registrations",
   "results": {
     "alreadySaved": "The results were already saved",
+    "assessmentWithheld": "Quality assessment withheld",
     "backToEvent": "Back to event",
     "backToResults": "Back to results entry",
     "column": {

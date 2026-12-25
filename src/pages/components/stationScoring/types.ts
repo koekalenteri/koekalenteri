@@ -1,7 +1,8 @@
 import type { ResultCode, SubmittedTask } from '@/lib/results'
 import type { EventResultElimination, EventResultRetirement, EventResultVersion, PublicJudge } from '@/types'
+import { objectsDiffer } from '@/lib/diff'
 import { scoresAtPosts } from '@/lib/liveFormat'
-import { canBeStopped, parseEventResultCode } from '@/lib/results'
+import { canBeStopped, parseEventResultCode, saysAssessmentWithheld } from '@/lib/results'
 import { byAddress } from '@/lib/resultTasks'
 
 /**
@@ -60,18 +61,29 @@ export const seededResultEdit = (
   }
 }
 
+/** A judge's stop as it stands beside a result: what it says of the laatuarvostelu follows the code, if any. */
+const stopBesideCode = (stop: EventResultRetirement, eventType: string | undefined, resultCode?: ResultCode) => {
+  if (!canBeStopped(eventType, resultCode)) return undefined
+  if (!resultCode) return stop
+
+  const { assessmentWithheld: _replaced, ...rest } = stop
+  return saysAssessmentWithheld(eventType, resultCode) ? { ...rest, assessmentWithheld: true } : rest
+}
+
 /**
  * The edit with its result replaced. A code that cannot carry a judge's stop (`canBeStopped`) takes the
  * stop away with it: picking the prize is the secretary saying the trial was judged after all, and the
- * control that recorded the stop is greyed out at that code, so it could not take it back itself.
+ * control that recorded the stop is greyed out at that code, so it could not take it back itself. A
+ * NOME-A stop's dash and nought say whether the laatuarvostelu was withheld, so the stop follows the code
+ * and the two never disagree (KOE-1692).
  */
-export const withResultCode = (edit: ResultEdit, resultCode?: ResultCode): ResultEdit => {
-  const { resultCode: _replaced, retirement, ...rest } = edit
-  const keepsStop = retirement?.cause !== 'judgeStopped' || canBeStopped(resultCode)
+export const withResultCode = (edit: ResultEdit, eventType?: string, resultCode?: ResultCode): ResultEdit => {
+  const { resultCode: _replaced, retirement: before, ...rest } = edit
+  const retirement = before?.cause === 'judgeStopped' ? stopBesideCode(before, eventType, resultCode) : before
 
   return {
     ...rest,
-    ...(retirement && keepsStop ? { retirement } : {}),
+    ...(retirement ? { retirement } : {}),
     ...(resultCode ? { resultCode } : {}),
   }
 }
@@ -102,4 +114,4 @@ const normalizeEdit = (edit: ResultEdit) => ({
  * picked and unpicked, is no change, and the save button says so like the rest of the app does.
  */
 export const sameResultEdit = (a: ResultEdit, b: ResultEdit): boolean =>
-  JSON.stringify(normalizeEdit(a)) === JSON.stringify(normalizeEdit(b))
+  !objectsDiffer(normalizeEdit(a), normalizeEdit(b))
