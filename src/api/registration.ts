@@ -1,5 +1,6 @@
 import type { KcPreviewResponse, KcSendResponse } from '../lib/kennelliittoResults'
 import type { SubmittedEventResult, SubmittedTask } from '../lib/results'
+import type { ComparedOutcome } from '../lib/resultTasks'
 import type {
   AuditRecord,
   CollectionResponse,
@@ -273,6 +274,11 @@ export interface EventResultSubmission {
   stationId?: string
   /** The version this edit was made against: the post's own when scoped, the whole result otherwise. */
   basedOn?: string | Date
+  /**
+   * The outcome a post's stated one was changed from: the post's version does not cover it (KOE-1491). Sent with
+   * no outcome in `eventResult` it clears the stored one; with neither sent, the stored one stands.
+   */
+  outcomeBasedOn?: ComparedOutcome
 }
 
 export async function putEventResults(

@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { formatTypeOf } from '@/lib/event'
 import { formatPoints } from '@/lib/exerciseScoring'
 import { shownEventResult } from '@/lib/results'
-import { isRecordedTask, stationTasks, stationWriter } from '@/lib/resultTasks'
+import { isRecordedTask, outcomeDiffers, outcomeHeldElsewhere, stationTasks, stationWriter } from '@/lib/resultTasks'
 import { AsyncButton } from '../AsyncButton'
 
 /** Which version the secretary decided to keep, per dog. */
@@ -117,8 +117,17 @@ export const ConflictDialog = ({
       : describe(version, i18n.language, eventType, classOf(id))
 
   // A post's version is its own tasks', which may have a writer of their own; a post's link gets no names at all.
-  const storedLabel = ({ id, stored }: ResultConflict) => {
-    const who = exercisesOf ? stationWriter(stored.tasks, exercisesOf(id)) : stored.updatedBy
+  // An outcome in dispute that either version has at another post was not that writer's to change, and nothing
+  // says whose it was.
+  const writerAtPost = ({ stored, submitted }: ResultConflict, exercises: readonly number[]) =>
+    outcomeDiffers(stored, submitted) &&
+    (outcomeHeldElsewhere(stored, exercises) || outcomeHeldElsewhere(submitted, exercises))
+      ? undefined
+      : stationWriter(stored.tasks, exercises)
+
+  const storedLabel = (conflict: ResultConflict) => {
+    const { id, stored } = conflict
+    const who = exercisesOf ? writerAtPost(conflict, exercisesOf(id)) : stored.updatedBy
     const result = versionOf(stored, id)
     return who ? t('results.conflictStored', { result, who }) : t('results.conflictStoredUnnamed', { result })
   }

@@ -610,6 +610,14 @@ describe('outcomeDiffers', () => {
   it('reads the same outcome as the same', () => {
     expect(outcomeDiffers({ retirement: injury }, { retirement: { ...injury } })).toBe(false)
   })
+
+  it('reads the same after a trip through JSON, whatever the order of its keys and with an empty half left out', () => {
+    const retirement = { cause: 'injury' as const, exercise: 2 }
+    const sent = JSON.parse('{ "retirement": { "exercise": 2, "cause": "injury" } }')
+
+    expect(outcomeDiffers({ elimination: undefined, retirement }, sent)).toBe(false)
+    expect(outcomeDiffers({ retirement }, { retirement: { ...retirement, exercise: 3 } })).toBe(true)
+  })
 })
 
 describe('outcomeExercises', () => {

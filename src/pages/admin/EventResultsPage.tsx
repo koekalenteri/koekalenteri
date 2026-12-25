@@ -45,6 +45,7 @@ import { dayStations, rotationDogOf } from '../../lib/rotation'
 import { Path } from '../../routeConfig'
 import { AsyncButton } from '../components/AsyncButton'
 import { ConflictDialog } from '../components/stationScoring/ConflictDialog'
+import { outcomeOf } from '../components/stationScoring/types'
 import { idTokenAtom } from '../state'
 import { EntryPageHeader } from './components/EntryPageHeader'
 import EventNotFound from './components/EventNotFound'
@@ -272,18 +273,22 @@ export default function EventResultsPage() {
       // has no stored result where the dog had none: either way the server asks. The rest is merged, and current.
       // A secretary who chose "mine" has been asked.
       const collides = !overrideBase && saveCollides(rebased, scoped ? here : undefined)
+      // A post's own view states the outcome only where the secretary touched it, and what it was changed from,
+      // since the post's version does not cover one at another post (KOE-1491). The whole round always says how
+      // it ended.
+      const statesOutcome = scoped && rebased.outcomeTouched
 
       return {
         // The version this edit was made against, so the server can tell a second writer from a retry.
         basedOn: editVersion(collides ? rebased.version : stored, scoped ? here : undefined),
         eventResult: {
-          elimination: edit.elimination,
+          ...(!scoped || statesOutcome ? outcomeOf(edit) : {}),
           ...(edit.judge ? { judge: edit.judge } : {}),
           ...(edit.resultCode ? { resultCode: edit.resultCode } : {}),
-          retirement: edit.retirement,
           tasks,
         },
         id,
+        ...(statesOutcome ? { outcomeBasedOn: outcomeOf(overrideBase ?? rebased.version ?? {}) } : {}),
         ...(scoped ? { stationId: scope } : {}),
       }
     },

@@ -1145,6 +1145,234 @@ describe('EventResultsPage', () => {
       expect(lastSubmission()?.basedOn).toEqual(atStart)
     })
 
+    describe("the outcome in a post's own view (KOE-1491)", () => {
+      const injured = { retirement: { cause: 'injury' as const, exercise: 2 } }
+      const chooseOutcome = async (user: UserEvent, name: string) => {
+        await user.click(within(rowFor('Ensimmainen')).getByRole('combobox', { name: /^results\.outcome\b/ }))
+        await user.click(screen.getByRole('option', { name }))
+        await flushPromises()
+      }
+      const clearOutcome = (user: UserEvent) => chooseOutcome(user, 'results.outcomeNone')
+
+      /** Saves, and has the server answer with what is then stored for the dog. */
+      const saveAndStore = async (user: UserEvent, eventResult: EventResult) => {
+        vi.mocked(putEventResults).mockResolvedValueOnce({
+          conflicts: [],
+          saved: [{ eventResult, id: 'run-1' }],
+          unchanged: [],
+        })
+        await save(user)
+      }
+
+      const expectCleared = (outcomeBasedOn: object) => {
+        expect(lastSubmission()?.outcomeBasedOn).toEqual(outcomeBasedOn)
+        expect(lastSubmission()?.eventResult).toEqual({ tasks: expect.any(Array) })
+      }
+
+      it('is left out of a save where the secretary did not change it, so one saved meanwhile stays', async () => {
+        const user = await render({ ...stored, ...injured })
+
+        await pickScope(user, 'event.station 1')
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult).toEqual({ tasks: [expect.objectContaining({ exercise: 1, points: 19 })] })
+      })
+
+      it('goes as cleared, with the one it was cleared from, where the secretary cleared it', async () => {
+        const user = await render({ ...stored, ...injured })
+
+        await pickScope(user, 'event.station 1')
+        await clearOutcome(user)
+        await save(user)
+
+        expectCleared(injured)
+      })
+
+      const expectLeftOut = (points: number) => {
+        expect(lastSubmission()?.eventResult).toEqual({ tasks: [expect.objectContaining({ exercise: 1, points })] })
+        expect(lastSubmission()).not.toHaveProperty('outcomeBasedOn')
+      }
+
+      it.each([
+        ['changed only a score', undefined, 19],
+        ['changed only a score, before and after it', '18', 18],
+      ])('is left out where another post has recorded one since and the secretary %s', async (_name, after, saved) => {
+        const user = await render()
+
+        await pickScope(user, 'event.station 1')
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, ...injured, updatedAt: later })
+        if (after) await retype(user, inputsOfDog()[0], after)
+        await save(user)
+
+        expectLeftOut(saved)
+      })
+
+      it('is left out of the next save once a save has stored it', async () => {
+        const user = await render()
+
+        await pickScope(user, 'event.station 1')
+        await chooseOutcome(user, 'results.retirement.injury')
+        await saveAndStore(user, { ...stored, ...injured, updatedAt: later })
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expectLeftOut(19)
+      })
+
+      it('is left out once the change to it has been cancelled', async () => {
+        const user = await render()
+
+        await pickScope(user, 'event.station 1')
+        await chooseOutcome(user, 'results.retirement.injury')
+        await user.click(screen.getByRole('button', { name: 'cancel' }))
+        await flushPromises()
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expectLeftOut(19)
+      })
+
+      it("is stated again while the dog's edit stays open for a score of another post", async () => {
+        const user = await render()
+
+        await score(user, inputsOfDog()[1], '8')
+        await pickScope(user, 'event.station 1')
+        await chooseOutcome(user, 'results.retirement.injury')
+        await saveAndStore(user, { ...stored, ...injured, updatedAt: later })
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toMatchObject({ cause: 'injury' })
+        expect(lastSubmission()?.outcomeBasedOn).toEqual({})
+      })
+
+      it('names the one the edit started from, where another post has changed it since', async () => {
+        const user = await render({ ...stored, ...injured })
+
+        await pickScope(user, 'event.station 1')
+        await clearOutcome(user)
+        await savedElsewhere({ ...stored, retirement: { cause: 'illness', exercise: 2 }, updatedAt: later })
+        await save(user)
+
+        expectCleared(injured)
+      })
+
+      it("goes on the outcome that beat it where the secretary chooses 'mine'", async () => {
+        const beat = { retirement: { cause: 'handlerChoice' as const, exercise: 2 } }
+        const user = await render({ ...stored, ...injured })
+        vi.mocked(putEventResults).mockRejectedValueOnce(
+          new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+            conflicts: [{ id: 'run-1', stored: { ...stored, ...beat }, submitted: stored }],
+            error: 'resultConflict',
+            saved: [],
+            unchanged: [],
+          })
+        )
+
+        await pickScope(user, 'event.station 1')
+        await clearOutcome(user)
+        await save(user)
+        expectCleared(injured)
+        await user.click(await screen.findByRole('radio', { name: /results\.conflictMine/ }))
+        await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+        await flushPromises()
+
+        expectCleared(beat)
+      })
+
+      it.each([
+        ['the whole round', 'results.scopeAll'],
+        ["a post's own view", 'event.station 1'],
+      ])(
+        'takes one saved meanwhile in a whole-round save, when it was changed and changed back in %s',
+        async (_name, scope) => {
+          const user = await render()
+
+          await pickScope(user, scope)
+          await retype(user, inputsOfDog()[0], '19')
+          await chooseOutcome(user, 'results.retirement.injury')
+          await clearOutcome(user)
+          await pickScope(user, 'results.scopeAll')
+          await savedElsewhere({ ...stored, ...injured, updatedAt: later })
+          await save(user)
+
+          expect(lastSubmission()?.eventResult.retirement).toEqual(injured.retirement)
+          expect(lastSubmission()?.basedOn).toEqual(later)
+        }
+      )
+
+      it("is stated in a post's own view where it was changed in the whole round", async () => {
+        const user = await render({ ...stored, ...injured })
+
+        await clearOutcome(user)
+        await pickScope(user, 'event.station 1')
+        await save(user)
+
+        expectCleared(injured)
+      })
+
+      describe('taken back after a save whose answer was lost', () => {
+        const unscored: EventResult = { updatedAt: atStart, updatedBy: 'Sihteeri' }
+        /** Post 1's view, where the secretary records an injury, with a score or alone, and the answer is lost. */
+        const loseTheAnswer = async (points?: string) => {
+          expectConsoleOutput(/reportError .*connection lost/)
+          const user = await render(unscored)
+          vi.mocked(putEventResults).mockRejectedValueOnce(new Error('connection lost'))
+          await pickScope(user, 'event.station 1')
+          if (points) await score(user, inputsOfDog()[0], points)
+          await chooseOutcome(user, 'results.retirement.injury')
+          await save(user)
+          return user
+        }
+
+        it('goes as cleared, though the row says what it said at the start', async () => {
+          const user = await loseTheAnswer('15')
+
+          await clearOutcome(user)
+          await save(user)
+
+          expectCleared({})
+        })
+
+        it('goes as cleared with a score typed after the row was back as it started', async () => {
+          const user = await loseTheAnswer()
+
+          await clearOutcome(user)
+          await score(user, inputsOfDog()[0], '15')
+          await save(user)
+
+          expectCleared({})
+          expect(lastPoints(1)).toBe(15)
+        })
+
+        it('goes as cleared after another dog has been saved in between', async () => {
+          const user = await loseTheAnswer()
+
+          await clearOutcome(user)
+          await score(user, within(rowFor('Toinen')).getAllByRole('textbox')[0], '12')
+          await save(user)
+          expect(lastSubmission()?.id).toBe('run-2')
+          await score(user, inputsOfDog()[0], '15')
+          await save(user)
+
+          expect(lastSubmission()?.id).toBe('run-1')
+          expectCleared({})
+        })
+
+        it('goes as cleared once the lost save has reached the page, too', async () => {
+          const user = await loseTheAnswer('15')
+
+          await clearOutcome(user)
+          await savedElsewhere({ ...unscored, ...injured, tasks: [task(1, 15, later, 'Sihteeri')], updatedAt: later })
+          await save(user)
+
+          expectCleared({})
+        })
+      })
+    })
+
     it("does not make a post's own view ask about a score of another post", async () => {
       const both = (points: number, at: Date): EventResult => ({
         tasks: [task(1, points, at), task(2, 8, atStart, 'Suorituspaikka 2')],

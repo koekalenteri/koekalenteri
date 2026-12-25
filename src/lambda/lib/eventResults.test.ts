@@ -125,6 +125,23 @@ describe('eventResults', () => {
       expect(answer.saved).toEqual([{ eventResult: expect.objectContaining({ elimination }), id: 'reg-1' }])
     })
 
+    it.each([
+      ["a post's link", { eventResult: { tasks: [task(1, 18)] }, id: 'reg-1' }, 'post-1'],
+      ["the secretary's view of a post", { eventResult: { tasks: [task(1, 18)] }, id: 'reg-1', stationId: 'post-1' }],
+    ])(
+      'keeps an outcome that landed since the first reading, when a save from %s says nothing of it (KOE-1491)',
+      async (_name, submission, stationId?: string) => {
+        const retirement = { cause: 'injury' as const, exercise: 1 }
+        registrations.store([dog('reg-1', { retirement, tasks: [], ...at('t1', 'Toinen') })])
+
+        const answer = await process([dog('reg-1')], [submission], stationId)
+
+        expect(answer.saved).toEqual([
+          { eventResult: expect.objectContaining({ retirement, tasks: [expect.anything()] }), id: 'reg-1' },
+        ])
+      }
+    )
+
     it('reports a save that keeps losing as a conflict with the last reading, and goes on with the other dogs', async () => {
       const first: JsonEventResult = { tasks: [stamped(1, 17, 't1')], ...at('t1', 'Suorituspaikka 1') }
       registrations.store([dog('reg-1', first), dog('reg-2')])

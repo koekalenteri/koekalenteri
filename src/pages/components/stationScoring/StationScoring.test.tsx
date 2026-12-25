@@ -61,6 +61,13 @@ const renderScoring = ({ eventType = 'NOME-B', officialFormat, ...props }: Scori
   return { onSave, rerender: (more: ScoringProps) => rerender(tree(more)) }
 }
 
+const outcomeField = () => screen.getByLabelText('results.interruption')
+/** Picks how the round ended, by role: a menu still closing after an earlier pick carries the same label. */
+const chooseOutcome = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole('combobox', { name: /^results\.interruption/ }))
+  await user.click(screen.getByRole('option', { name }))
+}
+
 describe('StationScoring', () => {
   // The server keeps what the post does not hold, so the link must not offer to change it (KOE-1615).
   describe('an outcome on the post link', () => {
@@ -76,7 +83,6 @@ describe('StationScoring', () => {
     })
     const renderAtPost = (registrations: ReturnType<typeof nowtDog>[], ownOutcomeOnly = true) =>
       renderScoring({ eventType: 'NOWT', ownOutcomeOnly, registrations, station: post })
-    const outcomeField = () => screen.getByLabelText('results.interruption')
 
     it.each([
       ["at another post's exercise", { retirement: { cause: 'injury', exercise: 2 } }],
@@ -127,10 +133,186 @@ describe('StationScoring', () => {
 
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
-          eventResult: expect.objectContaining({ elimination: undefined, retirement: undefined }),
+          eventResult: { tasks: [] },
           id: 'run-1',
+          outcomeBasedOn: eventResult,
         })
       )
+    })
+
+    describe('in a save (KOE-1491)', () => {
+      const injured = { retirement: { cause: 'injury', exercise: 1 } }
+
+      // Left out rather than echoed: another writer may have changed it since the page was read.
+      it.each([true, false])('is left out where the post did not change it (own outcome only: %s)', async (own) => {
+        const user = userEvent.setup()
+        const { onSave } = renderAtPost([nowtDog(injured)], own)
+
+        await user.click(screen.getByRole('button', { name: '2 Toinen' }))
+        await user.type(screen.getAllByRole('textbox')[0], '15')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+        expect(onSave).toHaveBeenCalledWith({
+          eventResult: { tasks: [expect.objectContaining({ exercise: 1, points: 15 })] },
+          id: 'run-1',
+          stationId: 'post-1',
+        })
+      })
+
+      // The server may hold another by now, from a save whose answer was lost, so what was chosen is said.
+      it('is stated where the post changed it and changed it back', async () => {
+        const user = userEvent.setup()
+        const { onSave } = renderAtPost([nowtDog(injured)])
+
+        await user.click(screen.getByRole('button', { name: '2 Toinen' }))
+        await chooseOutcome(user, 'results.retirement.illness')
+        await chooseOutcome(user, 'results.retirement.injury')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+        expect(onSave).toHaveBeenCalledWith({
+          eventResult: { ...injured, tasks: [] },
+          id: 'run-1',
+          outcomeBasedOn: injured,
+          stationId: 'post-1',
+        })
+      })
+
+      it('is cleared by name after a save whose answer was lost', async () => {
+        const user = userEvent.setup()
+        expectConsoleOutput(/reportError .*connection lost/)
+        const { onSave } = renderAtPost([nowtDog({})])
+        onSave.mockRejectedValueOnce(new Error('connection lost'))
+
+        await user.click(screen.getByRole('button', { name: '2 Toinen' }))
+        await chooseOutcome(user, 'results.retirement.injury')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+        await screen.findByText('results.saveFailed')
+        await chooseOutcome(user, 'results.notInterrupted')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+        expect(onSave).toHaveBeenLastCalledWith({
+          eventResult: { tasks: [] },
+          id: 'run-1',
+          outcomeBasedOn: {},
+          stationId: 'post-1',
+        })
+      })
+
+      /** Opens the dog, saves an outcome that loses to another writer's, and lets that one stand. */
+      const letTheirsStand = async (user: ReturnType<typeof userEvent.setup>) => {
+        const { onSave } = renderAtPost([nowtDog({})])
+        const beaten = { id: 'run-1', stationId: 'post-1', submitted: { updatedAt: '2026-09-12T10:06:00.000Z' } }
+        onSave.mockRejectedValueOnce(
+          new APIError(new Response(null, { status: 409 }), {
+            conflicts: [{ ...beaten, stored: { ...injured, updatedAt: '2026-09-12T10:05:00.000Z' } }],
+            error: 'resultConflict',
+            saved: [],
+            unchanged: [],
+          })
+        )
+
+        await user.click(screen.getByRole('button', { name: '2 Toinen' }))
+        await chooseOutcome(user, 'results.retirement.illness')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+        await user.click(await screen.findByRole('button', { name: 'results.conflictResolve' }))
+        return onSave
+      }
+
+      it("is left out again once the post has let the other writer's stand", async () => {
+        const user = userEvent.setup()
+        const onSave = await letTheirsStand(user)
+
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+        expect(onSave).toHaveBeenLastCalledWith({ eventResult: { tasks: [] }, id: 'run-1', stationId: 'post-1' })
+      })
+
+      it("goes with the other writer's as its base, where the post changes that after letting it stand", async () => {
+        const user = userEvent.setup()
+        const onSave = await letTheirsStand(user)
+
+        await chooseOutcome(user, 'results.notInterrupted')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+        expect(onSave).toHaveBeenLastCalledWith({
+          eventResult: { tasks: [] },
+          id: 'run-1',
+          outcomeBasedOn: injured,
+          stationId: 'post-1',
+        })
+      })
+
+      it('names the version the edit started from, where the row has moved while the dog was open', async () => {
+        const ill = { retirement: { cause: 'illness', exercise: 1 } }
+        const user = userEvent.setup()
+        const { onSave, rerender } = renderAtPost([nowtDog(injured)])
+
+        await user.click(screen.getByRole('button', { name: '2 Toinen' }))
+        rerender({ registrations: [nowtDog(ill)] })
+        await chooseOutcome(user, 'results.notInterrupted')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+        expect(onSave).toHaveBeenCalledWith({
+          eventResult: { tasks: [] },
+          id: 'run-1',
+          outcomeBasedOn: injured,
+          stationId: 'post-1',
+        })
+      })
+
+      it('goes as the whole pair, with the one it was changed from, where the post changed it', async () => {
+        const eliminated = { elimination: { exercise: 1, fault: 'hardMouth' } }
+        const user = userEvent.setup()
+        // The faults are not on the menu yet (KOE-1299), but a stored one is there to be changed.
+        expectConsoleOutput(/out-of-range value/)
+        const { onSave } = renderAtPost([nowtDog(eliminated)])
+
+        await user.click(screen.getByRole('button', { name: '2 Toinen' }))
+        await chooseOutcome(user, 'results.retirement.illness')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+        expect(onSave).toHaveBeenCalledWith({
+          eventResult: { retirement: { cause: 'illness', exercise: 1 }, tasks: [] },
+          id: 'run-1',
+          outcomeBasedOn: eliminated,
+          stationId: 'post-1',
+        })
+      })
+
+      it('goes again on the outcome that beat it, where the post keeps its own', async () => {
+        const ill = { retirement: { cause: 'illness', exercise: 1 } }
+        const user = userEvent.setup()
+        const { onSave } = renderAtPost([nowtDog({})])
+        onSave.mockRejectedValueOnce(
+          new APIError(new Response(null, { status: 409 }), {
+            conflicts: [
+              {
+                id: 'run-1',
+                stationId: 'post-1',
+                stored: { ...injured, updatedAt: '2026-09-12T10:05:00.000Z' },
+                submitted: { ...ill, updatedAt: '2026-09-12T10:06:00.000Z' },
+              },
+            ],
+            error: 'resultConflict',
+            saved: [],
+            unchanged: [],
+          })
+        )
+
+        await user.click(screen.getByRole('button', { name: '2 Toinen' }))
+        await chooseOutcome(user, 'results.retirement.illness')
+        await user.click(screen.getByRole('button', { name: 'results.save' }))
+        await user.click(await screen.findByRole('radio', { name: /results\.conflictMine/ }))
+        await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+
+        const mine = {
+          eventResult: { ...ill, tasks: [] },
+          id: 'run-1',
+          stationId: 'post-1',
+        }
+        expect(onSave).toHaveBeenNthCalledWith(1, { ...mine, outcomeBasedOn: {} })
+        expect(onSave).toHaveBeenNthCalledWith(2, { ...mine, outcomeBasedOn: injured })
+      })
     })
   })
 
@@ -191,10 +373,6 @@ describe('StationScoring', () => {
 
     describe("the dog's stored judge, who is not the post's first (KOE-1706)", () => {
       const judged = { ...dogs[0], eventResult: { judge: otherJudge, result: 'ALO0' } }
-      const chooseOutcome = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
-        await user.click(screen.getByLabelText('results.interruption'))
-        await user.click(screen.getByRole('option', { name }))
-      }
       const renderJudged = () =>
         renderScoring({ registrations: [judged], station: { ...station, judges: [judge, otherJudge] } })
 

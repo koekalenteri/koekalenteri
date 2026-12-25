@@ -1,16 +1,16 @@
 import type { FormatOwner } from '@/lib/event'
 import type { EventResult, Registration } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
-import type { RebasedEdit, ResultDraft } from './resultDraft'
+import type { RebasedEdit, ResultDraft, TouchedDraft } from './resultDraft'
 import { useCallback, useMemo, useState } from 'react'
 import { formatTypeOf } from '@/lib/event'
 import { getRegistrationClass } from '@/lib/registration'
-import { heldTasks } from '@/lib/resultTasks'
+import { heldTasks, outcomeDiffers } from '@/lib/resultTasks'
 import { seededResultEdit } from '../../components/stationScoring/types'
 import { rebaseResultEdit } from './resultDraft'
 
-/** One dog's draft as it would be saved, and the version it started from. */
-type RebasedDraft = RebasedEdit & Pick<ResultDraft, 'version'>
+/** One dog's draft as it would be saved, the version it started from and whether its outcome was touched. */
+type RebasedDraft = RebasedEdit & Pick<TouchedDraft, 'outcomeTouched' | 'version'>
 
 /**
  * The results page's unsaved edits, each with what it started from (`ResultDraft`, KOE-1701). The page reads
@@ -23,6 +23,9 @@ export const useResultDrafts = (
   exercisesOnView: ((registration: Registration) => number[]) | undefined
 ) => {
   const [drafts, setDrafts] = useState<Record<string, ResultDraft>>({})
+  // The dogs whose outcome was touched (`outcomeTouched`), kept past a draft that goes for being what is stored:
+  // after a lost answer the row may only look so, and the dog's next draft has to know.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
 
   const edits = useMemo(() => Object.fromEntries(Object.entries(drafts).map(([id, { edit }]) => [id, edit])), [drafts])
 
@@ -36,23 +39,29 @@ export const useResultDrafts = (
     [event, registrationOf]
   )
 
+  // Only a post's own view goes by the touch. A whole round is saved by its version, so an outcome changed back is
+  // no change there, and the draft may have been touched in the other view.
+  const byTouch = exercisesOnView !== undefined
   const rebase = useCallback(
-    (draft: ResultDraft, id: string, current: EventResult | undefined): RebasedEdit =>
-      rebaseResultEdit(draft, current, readingOf(id)),
-    [readingOf]
+    ({ outcomeTouched, ...draft }: TouchedDraft, id: string, current: EventResult | undefined): RebasedEdit =>
+      rebaseResultEdit({ ...draft, outcomeTouched: byTouch && outcomeTouched }, current, readingOf(id)),
+    [byTouch, readingOf]
   )
 
   /** An edit that has become what is stored, on saving it as it stands, is no edit and goes. */
   const changeEdit = useCallback(
-    (id: string, edit: ResultEdit, isClean: (saved: ResultEdit) => boolean) =>
+    (id: string, edit: ResultEdit, isClean: (saved: ResultEdit) => boolean) => {
+      const stored = registrationOf(id)?.eventResult
+      const outcomeTouched = touched.has(id) || outcomeDiffers(edit, drafts[id]?.edit ?? stored)
+      if (outcomeTouched) setTouched((prev) => new Set(prev).add(id))
       setDrafts((prev) => {
-        const stored = registrationOf(id)?.eventResult
         const draft: ResultDraft = { edit, version: id in prev ? prev[id].version : stored }
-        if (!isClean(rebase(draft, id, stored).edit)) return { ...prev, [id]: draft }
+        if (!isClean(rebase({ ...draft, outcomeTouched }, id, stored).edit)) return { ...prev, [id]: draft }
         const { [id]: _clean, ...rest } = prev
         return rest
-      }),
-    [rebase, registrationOf]
+      })
+    },
+    [drafts, rebase, registrationOf, touched]
   )
 
   /**
@@ -63,10 +72,11 @@ export const useResultDrafts = (
     (id: string, current: EventResult | undefined): RebasedDraft => {
       const stored = registrationOf(id)?.eventResult
       const { eventClass, eventType: type } = readingOf(id)
-      const draft = drafts[id] ?? { edit: seededResultEdit(stored, type, eventClass), version: stored }
-      return { ...rebase(draft, id, current), version: draft.version }
+      const draft: ResultDraft = drafts[id] ?? { edit: seededResultEdit(stored, type, eventClass), version: stored }
+      const outcomeTouched = id in drafts && touched.has(id)
+      return { ...rebase({ ...draft, outcomeTouched }, id, current), outcomeTouched, version: draft.version }
     },
-    [drafts, readingOf, rebase, registrationOf]
+    [drafts, readingOf, rebase, registrationOf, touched]
   )
 
   /**
@@ -84,6 +94,9 @@ export const useResultDrafts = (
         return heldTasks(rebase(draft, id, stored).edit.tasks, stored?.tasks, exercisesOnView(registration)).length > 0
       }
       const held = Object.entries(drafts).some(([id, draft]) => settled(id) && holdsScores(id, draft))
+      setTouched(
+        (prev) => new Set([...prev].filter((id) => !(id in drafts && settled(id)) || holdsScores(id, drafts[id])))
+      )
       setDrafts((prev) =>
         Object.fromEntries(Object.entries(prev).filter(([id, draft]) => !settled(id) || holdsScores(id, draft)))
       )
@@ -99,7 +112,10 @@ export const useResultDrafts = (
     []
   )
 
-  const cancelEdits = useCallback(() => setDrafts({}), [])
+  const cancelEdits = useCallback(() => {
+    setDrafts({})
+    setTouched(new Set())
+  }, [])
 
   return { cancelEdits, changeEdit, edits, keepDogs, rebasedEdit, settleEdits }
 }

@@ -1,5 +1,5 @@
 import type { SubmittedEventResult, SubmittedTask } from '../../lib/results'
-import type { ExerciseSlot, ResultTasksDroppedBody } from '../../lib/resultTasks'
+import type { ComparedOutcome, ExerciseSlot, ResultTasksDroppedBody } from '../../lib/resultTasks'
 import type {
   EventResultElimination,
   EventResultRetirement,
@@ -124,6 +124,12 @@ interface ResultSubmission {
    * every time any other post saved. Absent when the client believed nothing was stored yet.
    */
   basedOn?: string
+  /**
+   * The outcome a post's submission changed its own from (KOE-1491), which the post's version does not cover:
+   * the post may have no score, or the outcome be at another post. Compared with the stored one, never stored.
+   * Sent with no outcome in `eventResult` it clears the stored one; with neither sent, the stored one stands.
+   */
+  outcomeBasedOn?: ComparedOutcome
 }
 
 /**
@@ -261,6 +267,18 @@ const pickElimination = (value: unknown, eventType: string): EventResultEliminat
   }
 }
 
+const pickBaseHalf = (value: unknown): object | undefined => {
+  if (value === undefined || value === null) return undefined
+  if (!isRecord(value)) throw new LambdaError(422, 'Malformed outcomeBasedOn')
+  return value
+}
+
+/** The outcome a change was made from, as the client read it. Its content is compared and nothing else. */
+const pickOutcomeBase = (value: unknown): ComparedOutcome => {
+  if (!isRecord(value)) throw new LambdaError(422, 'Malformed outcomeBasedOn')
+  return { elimination: pickBaseHalf(value.elimination), retirement: pickBaseHalf(value.retirement) }
+}
+
 const RETIREMENT_CAUSES = ['handlerChoice', 'injury', 'illness', 'judgeStopped'] as const
 
 const pickRetirement = (value: unknown, eventType: string): EventResultRetirement => {
@@ -367,6 +385,7 @@ export const parseSubmissions = (body: string | null, confirmedEvent: JsonConfir
       id: value.id,
       ...(typeof value.stationId === 'string' ? { stationId: value.stationId } : {}),
       ...(typeof value.basedOn === 'string' ? { basedOn: value.basedOn } : {}),
+      ...(value.outcomeBasedOn == null ? {} : { outcomeBasedOn: pickOutcomeBase(value.outcomeBasedOn) }),
     })
   }
 
@@ -427,6 +446,7 @@ export const stationScopedSubmission = (
     id: submission.id,
     stationId,
     ...(submission.basedOn ? { basedOn: submission.basedOn } : {}),
+    ...(submission.outcomeBasedOn ? { outcomeBasedOn: submission.outcomeBasedOn } : {}),
   }
 }
 
@@ -464,10 +484,34 @@ type SubmissionOutcome =
   | { kind: 'conflict'; stored: JsonEventResult; submitted: JsonEventResult }
   | { kind: 'save'; eventResult: JsonEventResult; hadStored: boolean }
 
+/**
+ * Whether a post's save changes an outcome that is no longer the one it was changed from, to something else
+ * than what is stored now (KOE-1491). A page from before `outcomeBasedOn` sends none and is not asked.
+ */
+const outcomeContested = (
+  stored: JsonEventResult,
+  { eventResult, outcomeBasedOn }: Pick<ResultSubmission, 'eventResult' | 'outcomeBasedOn'>
+): boolean =>
+  outcomeBasedOn !== undefined && outcomeDiffers(stored, outcomeBasedOn) && outcomeDiffers(stored, eventResult)
+
+/**
+ * A post's save with the outcome it leaves. One that states neither an outcome nor what it was changed from
+ * keeps the stored pair, since another writer may have recorded it after the post's page was read (KOE-1491).
+ */
+const withStoredOutcome = (submission: ResultSubmission, stored: RoundOutcomes | undefined): ResultSubmission => {
+  const { eventResult, outcomeBasedOn } = submission
+  if (outcomeBasedOn || eventResult.elimination || eventResult.retirement) return submission
+  const { elimination, retirement } = stored ?? {}
+  return {
+    ...submission,
+    eventResult: { ...eventResult, ...(elimination ? { elimination } : {}), ...(retirement ? { retirement } : {}) },
+  }
+}
+
 const classifySubmission = (
   confirmedEvent: JsonConfirmedEvent,
   registration: JsonRegistration,
-  submission: ResultSubmission,
+  received: ResultSubmission,
   timestamp: string,
   userName: string
 ): SubmissionOutcome => {
@@ -475,7 +519,8 @@ const classifySubmission = (
   // A post's slice of a scored round is its tasks, the exercises the dog's group does there. Where
   // nothing is scored the post is the whole trial, and its submission is the whole result, compared,
   // versioned and merged as one.
-  const stationId = scoresAtPosts(formatTypeOf(confirmedEvent)) ? submission.stationId : undefined
+  const stationId = scoresAtPosts(formatTypeOf(confirmedEvent)) ? received.stationId : undefined
+  const submission = stationId ? withStoredOutcome(received, stored) : received
   const exercises = stationId ? stationExercises(confirmedEvent, registration, stationId) : []
   const renewed = outcomeExercises(
     stored,
@@ -507,9 +552,12 @@ const classifySubmission = (
 
   // Only a genuinely different result written by someone else is a conflict. Scoped to the post when
   // the submission is: two stations scoring the same dog touch different tasks and must not collide.
+  // A post's version says nothing of an outcome at another post, or of one at a post without scores, so
+  // the outcome a post changed is compared by what it was changed from.
   const storedVersion = editVersion(stored, stationId ? exercises : undefined)
+  const outdated = storedVersion !== undefined && storedVersion !== submission.basedOn
 
-  if (stored && storedVersion && storedVersion !== submission.basedOn) {
+  if (stored && (outdated || (stationId && outcomeContested(stored, submission)))) {
     return { kind: 'conflict', stored, submitted: resolve(submitted) }
   }
 
@@ -596,8 +644,8 @@ interface SubmissionContext {
 
 /**
  * Everything a submission may be refused for before anything is written, and what it turns out to be
- * against this reading of its dog. A post's submission is scoped against the same reading: the outcome it
- * may write depends on the one stored (`stationScopedSubmission`).
+ * against this reading of its dog. A post's submission is resolved and scoped against the same reading: the
+ * outcome it leaves depends on the one stored (`stationScopedSubmission`, `withStoredOutcome`).
  */
 const planSubmission = (
   { confirmedEvent, stationId, timestamp, userName }: SubmissionContext,

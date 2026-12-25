@@ -290,11 +290,18 @@ describe('putStationEntryLambda', () => {
     const version = { updatedAt: at, updatedBy: 'x' }
     const stored = (eventResult: object) => storeRows([{ ...registration('reg-1'), eventResult }])
     /** A save by post 2, which without a running order of its own is exercise 2. */
-    const saveAtPost2 = (eventResult: object, basedOn?: string) => {
+    const saveAtPost2 = (eventResult: object, basedOn?: string, outcomeBasedOn?: object) => {
       mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
       return putStationEntryLambda(
         apiEvent(
-          [{ ...(basedOn ? { basedOn } : {}), eventResult, id: 'reg-1' }],
+          [
+            {
+              ...(basedOn ? { basedOn } : {}),
+              eventResult,
+              id: 'reg-1',
+              ...(outcomeBasedOn ? { outcomeBasedOn } : {}),
+            },
+          ],
           getStationEntryToken('event-1', post2)
         )
       )
@@ -377,9 +384,10 @@ describe('putStationEntryLambda', () => {
     })
 
     it('lets a post clear the outcome at its own exercise', async () => {
-      stored({ tasks: [], ...version, retirement: { cause: 'injury', exercise: 2 } })
+      const own = { retirement: { cause: 'injury', exercise: 2 } }
+      stored({ tasks: [], ...version, ...own })
 
-      await saveAtPost2({ tasks: [{ exercise: 2, points: 15 }] })
+      await saveAtPost2({ tasks: [{ exercise: 2, points: 15 }] }, undefined, own)
 
       expect(mockWrittenResult).toHaveBeenCalledTimes(1)
       expect(mockWrittenResult).not.toHaveBeenCalledWith(
@@ -395,6 +403,15 @@ describe('putStationEntryLambda', () => {
       await saveAtPost2({ retirement: { cause: 'illness', exercise: 2 }, tasks: [] })
 
       written({ retirement: { cause: 'illness', exercise: 2 } })
+    })
+
+    it('replaces a retirement with the elimination a post sends without its base, as an older page does', async () => {
+      stored({ tasks: [], ...version, retirement: { cause: 'injury', exercise: 2 } })
+
+      await saveAtPost2({ elimination: { exercise: 2, fault: 'hardMouth' }, tasks: [] })
+
+      written({ elimination: { exercise: 2, fault: 'hardMouth' } })
+      expect(registrations.resultOf('reg-1')).not.toHaveProperty('retirement')
     })
 
     const noOutcome = (call: object) =>
@@ -422,6 +439,82 @@ describe('putStationEntryLambda', () => {
       await saveAtPost2({ retirement: { cause: 'illness', exercise: 1 }, tasks: [{ exercise: 2, points: 15 }] })
 
       written(own)
+    })
+
+    // The post has no score stored for the dog, so it has no version a stale page could conflict with.
+    describe('recorded at this post since the page was read (KOE-1491)', () => {
+      const recorded = { retirement: { cause: 'injury', exercise: 2 } }
+
+      it('stays when the page saves a score and says nothing of the outcome', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+
+        await saveAtPost2({ tasks: [{ exercise: 2, points: 15 }] })
+
+        written({ ...recorded, result: 'AVO-', tasks: [expect.objectContaining({ exercise: 2, points: 15 })] })
+      })
+
+      it('is asked about when the page records another one', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+
+        await saveAtPost2({ retirement: { cause: 'handlerChoice', exercise: 2 }, tasks: [] }, undefined, {})
+
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenCalledWith(
+          409,
+          expect.objectContaining({
+            conflicts: [
+              expect.objectContaining({
+                stored: expect.objectContaining(recorded),
+                submitted: expect.objectContaining({ retirement: { cause: 'handlerChoice', exercise: 2 } }),
+              }),
+            ],
+          }),
+          expect.anything()
+        )
+      })
+
+      // The post recorded it itself, but the answer was lost, so its page still has none (KOE-1491).
+      it('is asked about when the page clears it without having seen it stored, and cleared by "mine"', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+        const clearFrom = (outcomeBasedOn: object) => saveAtPost2({ tasks: [] }, undefined, outcomeBasedOn)
+
+        await clearFrom({})
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenLastCalledWith(409, expect.anything(), expect.anything())
+
+        // The base as the dialog's version has it, its keys in another order.
+        await clearFrom({ retirement: { cause: 'injury', exercise: 2 } })
+        expect(mockResponse).toHaveBeenLastCalledWith(200, expect.anything(), expect.anything())
+        expect(registrations.resultOf('reg-1')).not.toHaveProperty('retirement')
+        expect(registrations.resultOf('reg-1')).not.toHaveProperty('outcomeBasedOn')
+      })
+
+      it('reads as already stored when the page sends the same one again', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+
+        await saveAtPost2({ ...recorded, tasks: [] }, undefined, {})
+
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenCalledWith(200, expect.objectContaining({ saved: [] }), expect.anything())
+      })
+
+      it('is not asked about when the page sends the same one with a new score, which is saved', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+
+        await saveAtPost2({ ...recorded, tasks: [{ exercise: 2, points: 15 }] }, undefined, {})
+
+        expect(mockResponse).toHaveBeenCalledWith(200, expect.anything(), expect.anything())
+        written({ ...recorded, tasks: [expect.objectContaining({ exercise: 2, points: 15 })] })
+      })
+
+      it.each([['text'], [[]], [{ retirement: 'injury' }], [{ elimination: 1 }]])(
+        'refuses %j as the outcome a change was made from',
+        async (outcomeBasedOn) => {
+          await expect(
+            putStationEntryLambda(apiEvent([{ eventResult: { tasks: [] }, id: 'reg-1', outcomeBasedOn }]))
+          ).rejects.toThrow('Malformed outcomeBasedOn')
+        }
+      )
     })
 
     it("keeps an outcome at an exercise the dog's round no longer has", async () => {

@@ -116,11 +116,14 @@ export const outcomeHeldElsewhere = (
 /** How a round ended, as far as it did: the pair is one fact, since only one of the two is ever recorded. */
 type RoundOutcome = { elimination?: EventResultElimination; retirement?: EventResultRetirement }
 
+/** An outcome to compare. One a client sent back as the base of its change is only compared, so its halves are any object. */
+export type ComparedOutcome = { elimination?: object; retirement?: object }
+
 /**
  * Whether two results say a round ended differently. A save's task list alone must not read as a retry: an
  * elimination recorded before the post scored anything arrives with the tasks unchanged.
  */
-export const outcomeDiffers = (a: RoundOutcome | undefined, b: RoundOutcome | undefined): boolean =>
+export const outcomeDiffers = (a: ComparedOutcome | undefined, b: ComparedOutcome | undefined): boolean =>
   objectsDiffer(
     { elimination: a?.elimination, retirement: a?.retirement },
     { elimination: b?.elimination, retirement: b?.retirement }
