@@ -88,7 +88,12 @@ describe('payment', () => {
   })
 
   it("asks for one club's month with the id token (KOE-1527)", async () => {
-    const report = { month: '2026-11', organizerId: 'club & co', rows: [] }
+    const report = {
+      eventMissing: { payments: 0, refunds: 0 },
+      month: '2026-11',
+      organizerId: 'club & co',
+      rows: [],
+    }
     fetchMock.mockResponseOnce(JSON.stringify(report))
 
     expect(await getPaymentReport('club & co', '2026-11', 'id-token')).toEqual(report)

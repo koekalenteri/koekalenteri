@@ -134,4 +134,9 @@ export interface PaymentReport {
   month: string
   /** In the order they settled. */
   rows: PaymentReportRow[]
+  /**
+   * How many of the month's payments and refunds have no event any more. Their club is unknown, so they
+   * are counted to every club's report and are in none's `rows`.
+   */
+  eventMissing: { payments: number; refunds: number }
 }

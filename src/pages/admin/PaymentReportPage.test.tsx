@@ -1,4 +1,4 @@
-import type { PaymentReportRow } from '../../types'
+import type { PaymentReport, PaymentReportRow } from '../../types'
 import { ThemeProvider } from '@mui/material'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
@@ -59,8 +59,12 @@ const refund: PaymentReportRow = {
   type: 'refund',
 }
 
-const answerWith = (rows: PaymentReportRow[]) =>
-  vi.mocked(getPaymentReport).mockImplementation(async (organizerId, month) => ({ month, organizerId, rows }))
+const NONE_MISSING = { payments: 0, refunds: 0 }
+
+const answerWith = (rows: PaymentReportRow[], eventMissing: PaymentReport['eventMissing'] = NONE_MISSING) =>
+  vi
+    .mocked(getPaymentReport)
+    .mockImplementation(async (organizerId, month) => ({ eventMissing, month, organizerId, rows }))
 
 const secretaryOf = (...organizerIds: string[]) =>
   vi.mocked(getUser).mockResolvedValue({
@@ -99,6 +103,8 @@ const totalLines = () =>
   within(screen.getByRole('table', { name: 'paymentReport.totals.title' }))
     .getAllByRole('row')
     .map(plainText)
+
+const missingNote = () => screen.queryByText(/^paymentReport\.eventMissing\.note/)
 
 const downloadButton = () => screen.queryByRole('button', { name: 'paymentReport.download' })
 
@@ -237,7 +243,7 @@ describe('PaymentReportPage', () => {
     let answer: () => void = () => {}
     vi.mocked(getPaymentReport).mockReturnValueOnce(
       new Promise((resolve) => {
-        answer = () => resolve({ month: '2026-11', organizerId: '1', rows: [payment] })
+        answer = () => resolve({ eventMissing: NONE_MISSING, month: '2026-11', organizerId: '1', rows: [payment] })
       })
     )
     await renderPage()
@@ -273,7 +279,7 @@ describe('PaymentReportPage', () => {
       (organizerId, month) =>
         new Promise((resolve) => {
           const rows = [{ ...payment, dogName: `Koira ${organizerId}` }]
-          answers.set(organizerId, () => resolve({ month, organizerId, rows }))
+          answers.set(organizerId, () => resolve({ eventMissing: NONE_MISSING, month, organizerId, rows }))
         })
     )
     const { user } = await renderPage()
@@ -312,6 +318,38 @@ describe('PaymentReportPage', () => {
     expect(screen.getByText('paymentReport.notes.refundsInProgress')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(downloadButton()).not.toBeInTheDocument()
+  })
+
+  it('tells of payments whose event is missing, on the page and in the file', async () => {
+    answerWith([payment], { payments: 2, refunds: 1 })
+    const { user } = await renderPage()
+
+    expect(missingNote()).toBeInTheDocument()
+    expect(totalLines()).toContain('paymentReport.totals.payments (1)50,00 €')
+
+    await user.click(screen.getByRole('button', { name: 'paymentReport.download' }))
+    await flushPromises()
+
+    const header = expect.arrayContaining(['paymentReport.columns.payer'])
+    const row = expect.arrayContaining(['Maija Maksaja'])
+    const note = [expect.stringContaining('paymentReport.eventMissing.note')]
+    expect(downloadXlsx).toHaveBeenCalledWith(expect.objectContaining({ rows: [header, row, [], note] }))
+  })
+
+  it('tells of them beside an empty month too, and offers no file', async () => {
+    answerWith([], { payments: 0, refunds: 1 })
+    await renderPage()
+
+    expect(screen.getByText('paymentReport.empty')).toBeInTheDocument()
+    expect(missingNote()).toBeInTheDocument()
+    expect(downloadButton()).not.toBeInTheDocument()
+  })
+
+  it('says nothing of missing events when there are none', async () => {
+    await renderPage()
+
+    expect(downloadButton()).toBeInTheDocument()
+    expect(missingNote()).not.toBeInTheDocument()
   })
 
   it('says that the report could not be loaded, and loads it on a new try', async () => {

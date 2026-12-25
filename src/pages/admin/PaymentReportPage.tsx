@@ -14,7 +14,7 @@ import { errorSnackbarOptions } from '../../lib/client/snackbar'
 import { downloadXlsx } from '../../lib/client/xlsx'
 import { addMonths, dayOf, monthDays, monthKeyOf, TIME_ZONE } from '../../lib/day'
 import { paymentReportFileName } from '../../lib/fileName'
-import { paymentReportSpreadsheetRows } from '../../lib/paymentReport'
+import { missingEventsNote, paymentReportSpreadsheetRows } from '../../lib/paymentReport'
 import AutocompleteSingle from '../components/AutocompleteSingle'
 import { pickerDate, useDayField } from '../components/dayPicker'
 import LoadingIndicator from '../components/LoadingIndicator'
@@ -95,15 +95,17 @@ interface ReportViewProps {
   readonly report: PaymentReport
 }
 
-function ReportView({ organizerName, report: { month, rows } }: ReportViewProps) {
+function ReportView({ organizerName, report }: ReportViewProps) {
   const { t } = useTranslation()
   const language = useAtomValue(languageAtom)
+  const { month, rows } = report
+  const missingNote = missingEventsNote(report.eventMissing, t)
 
   const download = async () => {
     try {
       await downloadXlsx({
         fileName: paymentReportFileName(organizerName, month),
-        rows: paymentReportSpreadsheetRows(rows, t, language),
+        rows: paymentReportSpreadsheetRows(report, t, language),
         sheetName: t('paymentReport.title'),
       })
     } catch (error) {
@@ -114,11 +116,10 @@ function ReportView({ organizerName, report: { month, rows } }: ReportViewProps)
 
   return (
     <>
-      {rows.length === 0 ? (
-        <Typography>{t('paymentReport.empty')}</Typography>
-      ) : (
+      {rows.length === 0 ? <Typography>{t('paymentReport.empty')}</Typography> : <PaymentReportTotals rows={rows} />}
+      {missingNote && <Alert severity="info">{missingNote}</Alert>}
+      {rows.length > 0 && (
         <>
-          <PaymentReportTotals rows={rows} />
           <Button
             onClick={() => void download()}
             size="small"

@@ -5,6 +5,7 @@ import type {
   JsonRefundTransaction,
   JsonRegistration,
   Language,
+  PaymentReport,
   PaymentReportRow,
   SettledTransaction,
 } from '../types'
@@ -157,9 +158,34 @@ export const paymentReportRowTexts = (row: PaymentReportRow, language: Language)
 /** Cents as euros; a row without the amount keeps an empty cell, not a zero. */
 const euros = (cents: number | undefined): number | undefined => (cents === undefined ? undefined : cents / 100)
 
-/** The report's sheet: a header row, then the rows in the order they settled. */
+/** Tells how many of the month's payments and refunds have no event, or undefined when none do. */
+export const missingEventsNote = (
+  { payments, refunds }: PaymentReport['eventMissing'],
+  t: TFunction<'translation'>
+): string | undefined => {
+  const count = payments + refunds
+  if (count === 0) return undefined
+
+  const paymentsText = payments > 0 && t('paymentReport.eventMissing.payments', { count: payments })
+  const refundsText = refunds > 0 && t('paymentReport.eventMissing.refunds', { count: refunds })
+  const transactions =
+    paymentsText && refundsText
+      ? t('paymentReport.eventMissing.both', { payments: paymentsText, refunds: refundsText })
+      : paymentsText || refundsText
+  return t('paymentReport.eventMissing.note', { count, transactions })
+}
+
+const missingEventsRows = (eventMissing: PaymentReport['eventMissing'], t: TFunction<'translation'>) => {
+  const note = missingEventsNote(eventMissing, t)
+  return note ? [[], [note]] : []
+}
+
+/**
+ * The report's sheet: a header row, then the rows in the order they settled. The note on missing events
+ * comes after an empty row, so that it is no part of the data a sum or a filter takes.
+ */
 export const paymentReportSpreadsheetRows = (
-  rows: readonly PaymentReportRow[],
+  { eventMissing, rows }: Pick<PaymentReport, 'eventMissing' | 'rows'>,
   t: TFunction<'translation'>,
   language: Language
 ): (number | string | undefined)[][] => [
@@ -202,4 +228,5 @@ export const paymentReportSpreadsheetRows = (
       row.reference,
     ]
   }),
+  ...missingEventsRows(eventMissing, t),
 ]
