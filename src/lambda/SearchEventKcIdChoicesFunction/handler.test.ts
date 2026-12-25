@@ -101,7 +101,9 @@ const eventTypeRecord: JsonEventType = {
   official: true,
 }
 
-const [tamperePast, laukaa]: KLIntKoeListassa[] = kokeetNOU
+const [tampere, laukaa]: KLIntKoeListassa[] = kokeetNOU
+/** Kennelliitto has given it a GUID since; until then it was listed without one (kokeet-NOU-v1.01.json). */
+const tamperePast: KLIntKoeListassa = { ...tampere, koeGUID: null }
 const LAUKAA_GUID = '2b81e6a1-559b-407c-87c7-b8a9b89b1987'
 const OTHER_GUID = '0a0b27bc-f651-4575-b0aa-b0b16a5ce52d'
 
@@ -308,7 +310,7 @@ describe('searchEventKcIdChoicesLambda', () => {
 
   it('adds " SM" for a championship, also for a trial without a GUID that has no Koe/Lue', async () => {
     mockLueKokeet.mockResolvedValue({
-      json: [{ ...tamperePast, koemuoto: 'Noutajien Working Test', tyyppi: 'SM-koe tai muu mestaruusottelu' }],
+      json: [{ ...tamperePast, koemuoto: 'NOWT', tapahtumantyyppiNimi: 'SM-koe tai muu mestaruusottelu' }],
       status: 200,
     })
 
@@ -321,7 +323,7 @@ describe('searchEventKcIdChoicesLambda', () => {
   it('does not add " SM" to a championship type outside the official list', async () => {
     mockReadEventType.mockResolvedValue({ ...eventTypeRecord, eventType: 'MEJÄ' })
     mockLueKokeet.mockResolvedValue({
-      json: [{ ...tamperePast, tyyppi: 'SM-koe tai muu mestaruusottelu' }],
+      json: [{ ...tamperePast, tapahtumantyyppiNimi: 'SM-koe tai muu mestaruusottelu' }],
       status: 200,
     })
 
@@ -433,8 +435,11 @@ describe('searchEventKcIdChoicesLambda', () => {
     expect(mockResponse).toHaveBeenCalledWith(200, { choices: [] }, event)
   })
 
-  it('takes a format Koe/Kokeet does not know for an empty result, not a failure', async () => {
-    mockLueKokeet.mockResolvedValue({ status: 404, virheet: ['Virheellinen koemuoto'] })
+  it.each([
+    { status: 403, virheet: ['Ei käyttöoikeutta koemuotoon'] },
+    { status: 404, virheet: ['Virheellinen koemuoto'] },
+  ])('takes a format Koe/Kokeet refuses with $status for an empty result, not a failure', async (refusal) => {
+    mockLueKokeet.mockResolvedValue(refusal)
     mockReadEventType.mockResolvedValue({ ...eventTypeRecord, eventType: 'NOTO' })
 
     const event = await search({ ...laukaaRequest, eventType: 'NOTO' })
@@ -443,6 +448,23 @@ describe('searchEventKcIdChoicesLambda', () => {
     expect(mockLueKokeet).toHaveBeenCalledTimes(2)
     expect(mockLueKoe).not.toHaveBeenCalled()
     expect(mockResponse).toHaveBeenCalledWith(200, { choices: [] }, event)
+  })
+
+  it.each(['NKM', 'NOWT SM'])('does not hide a missing right to %s, a format of the app', async (eventType) => {
+    mockLueKokeet.mockResolvedValue({ status: 403, virheet: ['Ei käyttöoikeutta koemuotoon'] })
+
+    await expect(search({ ...laukaaRequest, eventType })).rejects.toMatchObject({
+      message: expect.stringContaining('Ei käyttöoikeutta koemuotoon'),
+      status: 403,
+    })
+    expect(mockLueKokeet).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not take a 403 with another reason for "no result", whatever the format', async () => {
+    mockLueKokeet.mockResolvedValue({ status: 403, virheet: ['Ei käyttöoikeutta.'] })
+    mockReadEventType.mockResolvedValue({ ...eventTypeRecord, eventType: 'NOTO' })
+
+    await expect(search({ ...laukaaRequest, eventType: 'NOTO' })).rejects.toMatchObject({ status: 403 })
   })
 
   it('does not take a 404 with other reasons for "no result"', async () => {

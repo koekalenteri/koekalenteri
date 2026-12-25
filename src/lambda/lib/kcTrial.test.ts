@@ -1,7 +1,9 @@
 import type { KcIdLookupCriteria } from './kcTrial'
 import { vi } from 'vitest'
 import KLIntegraatio from './KLIntegraatio'
+import kokeetSM from './KLIntegraatio-fixtures/kokeet-NOME-B-SM.json'
 import kokeetNOU from './KLIntegraatio-fixtures/kokeet-NOU.json'
+import kokeetNOUv101 from './KLIntegraatio-fixtures/kokeet-NOU-v1.01.json'
 import { searchKcTrials } from './kcTrial'
 
 vi.mock('./secrets', () => ({ getKLIntegraatioConfig: async () => ({}) }))
@@ -92,6 +94,14 @@ describe('searchKcTrials under the caller’s time', () => {
   })
 })
 
+/** The token comes and the list is the listings given; none has a GUID, so nothing is read with Koe/Lue. */
+const listFetch = (listings: unknown[]) => (input: string | URL | Request) =>
+  Promise.resolve(
+    String(input).includes('sso.example.test')
+      ? Response.json({ access_token: 't', expires_in: 3600, token_type: 'Bearer' })
+      : Response.json(listings)
+  )
+
 describe('searchKcTrials ranking a one-day trial', () => {
   const oneDay: KcIdLookupCriteria = {
     ...criteria,
@@ -105,16 +115,8 @@ describe('searchKcTrials ranking a one-day trial', () => {
     ...listing,
     loppu: '2026-09-27T00:00:00',
     paikkakunta: 'Laukaa',
-    tapahtuma: 'Kevät',
+    tapahtumanNimi: 'Kevät',
   }
-
-  /** The token comes and the list is the listings given; none has a GUID, so nothing is read with Koe/Lue. */
-  const listFetch = (listings: unknown[]) => (input: string | URL | Request) =>
-    Promise.resolve(
-      String(input).includes('sso.example.test')
-        ? Response.json({ access_token: 't', expires_in: 3600, token_type: 'Bearer' })
-        : Response.json(listings)
-    )
 
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -125,11 +127,81 @@ describe('searchKcTrials ranking a one-day trial', () => {
     { loppu: '', name: 'no end at all' },
     { loppu: '0001-01-01T00:00:00', name: "KL's empty date as the end" },
   ])('ranks a listing with $name as ending on its first day', async ({ loppu }) => {
-    const oneDayElsewhere = { ...listing, loppu, paikkakunta: 'Jyväskylä', tapahtuma: 'Syyskoe' }
+    const oneDayElsewhere = { ...listing, loppu, paikkakunta: 'Jyväskylä', tapahtumanNimi: 'Syyskoe' }
     vi.stubGlobal('fetch', listFetch([twoDaysAtTheEventsPlace, oneDayElsewhere]))
 
     const choices = await searchKcTrials(new KLIntegraatio(async () => config), oneDay, 400294)
 
     expect(choices.map((choice) => choice.name)).toEqual(['Syyskoe', 'Kevät'])
+  })
+})
+
+describe('searchKcTrials with the Koe/Kokeet answer of either version of the API', () => {
+  const search = (event: KcIdLookupCriteria, listings: unknown[]) => {
+    vi.stubGlobal('fetch', listFetch(listings))
+    return searchKcTrials(new KLIntegraatio(async () => config), event, 400294)
+  }
+
+  /** The championship as v1.02 lists it, without the GUID so that the list alone gives the choice. */
+  const championship = { ...kokeetSM[0], koeGUID: null }
+  const { tapahtuma: _number, tapahtumanNimi, tapahtumantyyppiNimi, tilaNimi, ...common } = championship
+  // CONSTRUCTED: the same trial under the names v1.01 gave the fields (kokeet-NOU-v1.01.json).
+  const championshipV101 = {
+    ...common,
+    koemuoto: 'Noutajien B-metsästyskoe',
+    tapahtuma: tapahtumanNimi,
+    tilanNimi: tilaNimi,
+    tyyppi: tapahtumantyyppiNimi,
+  }
+  const championshipEvent: KcIdLookupCriteria = {
+    ...criteria,
+    endDate: '2026-09-06',
+    eventType: 'NOME-B SM',
+    location: 'Siikalatva',
+    name: 'SM-NOME-B',
+    startDate: '2026-09-04',
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    { listed: championship, version: 1.02 },
+    { listed: championshipV101, version: 1.01 },
+  ])('gives the name, the state and " SM" of a championship in v$version', async ({ listed }) => {
+    expect(await search(championshipEvent, [listed])).toEqual([
+      {
+        classes: [],
+        endDate: '2026-09-06',
+        eventType: 'NOME-B SM',
+        judge: 'Testi Tuomari',
+        judgeId: 1000001,
+        kcGuid: null,
+        location: 'Siikalatva',
+        name: 'SM-NOME-B',
+        organizer: 'OULUN SEUDUN NOUTAJAKOIRAYHD. R.Y.',
+        startDate: '2026-09-04',
+        status: 'Hyväksytty',
+      },
+    ])
+  })
+
+  it.each([
+    { named: championship, unnamed: { ...championship, tapahtuma: 0, tapahtumanNimi: '' }, version: 1.02 },
+    { named: championshipV101, unnamed: { ...championshipV101, tapahtuma: '' }, version: 1.01 },
+  ])("ranks the trial with the event's name first in v$version", async ({ named, unnamed }) => {
+    const choices = await search(championshipEvent, [unnamed, named])
+
+    expect(choices.map((choice) => choice.name)).toEqual(['SM-NOME-B', ''])
+  })
+
+  it.each([
+    { listed: kokeetNOU[1], version: 1.02 },
+    { listed: kokeetNOUv101[1], version: 1.01 },
+  ])('gives a trial without a name none in v$version, also when the event has one', async ({ listed }) => {
+    expect(await search({ ...criteria, name: 'Syyskoe' }, [{ ...listed, koeGUID: null }])).toEqual([
+      expect.objectContaining({ eventType: 'NOU', name: '', status: 'Hyväksytty' }),
+    ])
   })
 })

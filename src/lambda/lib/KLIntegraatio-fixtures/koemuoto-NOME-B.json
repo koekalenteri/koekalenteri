@@ -6,11 +6,13 @@
   "osaAlueValinnat": [],
   "tapahtumat": [
     {
+      "tapahtuma": 1,
       "tapahtumanNimi": "SM-NOME-B",
       "tapahtumantyyppi": 333,
       "tapahtumantyyppiNimi": "SM-koe tai muu mestaruusottelu"
     },
     {
+      "tapahtuma": 165,
       "tapahtumanNimi": "Noutajien PM",
       "tapahtumantyyppi": 763,
       "tapahtumantyyppiNimi": "maaottelu"

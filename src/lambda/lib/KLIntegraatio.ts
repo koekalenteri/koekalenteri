@@ -5,6 +5,7 @@ import type {
   KLIntegraatioToken,
   KLIntKoe,
   KLIntKoeListassa,
+  KLIntKoeListassaWire,
   KLIntKoeLueParametrit,
   KLIntKoemuoto,
   KLIntKoemuotoParametrit,
@@ -109,6 +110,26 @@ const isToken = (value: unknown): value is KLIntegraatioToken =>
   'expires_in' in value &&
   typeof value.expires_in === 'number'
 
+/**
+ * Koe/Kokeet names three fields differently in v1.01 and v1.02 of the API. Callers should not have to
+ * know which one answered, so both are collapsed here to the names of v1.02 ({@link KLIntKoeListassaWire}).
+ * `tapahtuma` is the event's name only as the string of v1.01: v1.02 sends a number in it.
+ */
+const normalizeKoeListassa = ({
+  tapahtuma,
+  tapahtumanNimi,
+  tapahtumantyyppiNimi,
+  tilaNimi,
+  tilanNimi,
+  tyyppi,
+  ...koe
+}: KLIntKoeListassaWire): KLIntKoeListassa => ({
+  ...koe,
+  tapahtumanNimi: tapahtumanNimi ?? (typeof tapahtuma === 'string' ? tapahtuma : ''),
+  tapahtumantyyppiNimi: tapahtumantyyppiNimi ?? tyyppi ?? '',
+  tilaNimi: tilaNimi ?? tilanNimi ?? '',
+})
+
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'unknown error')
 
 /**
@@ -116,8 +137,8 @@ const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : '
  * credentials of {@link KLAPI}, and every path under `Integraatio/`.
  *
  * Nothing here throws on a bad answer. A failed call returns its status, and the reasons KL gave
- * (`{ "virheet": [...] }` on 400 and 404, or the `title` of a refusal without them, such as a 403, as
- * the one reason) are logged and returned, so the caller decides what the secretary is told.
+ * (`{ "virheet": [...] }` on 400, 403 and 404, or the `title` of a refusal without them as the one
+ * reason) are logged and returned, so the caller decides what the secretary is told.
  *
  * The configuration is asked from `loadConfig` on every request and not kept here: the loader
  * (`getKLIntegraatioConfig`) caches with a time limit, so a rotated credential is picked up by a
@@ -244,15 +265,28 @@ export default class KLIntegraatio {
     return this.request<KLIntKoemuoto>('GET', 'Koe/Koemuoto', params, undefined, signal)
   }
 
-  lueKokeet(params: KLIntKokeetParametrit, { signal }: CallOptions = {}) {
-    return this.request<KLIntKoeListassa[]>('GET', 'Koe/Kokeet', params, undefined, signal)
+  async lueKokeet(
+    params: KLIntKokeetParametrit,
+    { signal }: CallOptions = {}
+  ): Promise<KLIntegraatioResult<KLIntKoeListassa[]>> {
+    const { json, ...result } = await this.request<KLIntKoeListassaWire[]>(
+      'GET',
+      'Koe/Kokeet',
+      params,
+      undefined,
+      signal
+    )
+    return json ? { ...result, json: json.map(normalizeKoeListassa) } : result
   }
 
   lueKoe(params: KLIntKoeLueParametrit, { signal }: CallOptions = {}) {
     return this.request<KLIntKoe>('GET', 'Koe/Lue', params, undefined, signal)
   }
 
-  /** KL answers 200 with empty fields for a dog it does not find (and for a dead one): that is a 404 here. */
+  /**
+   * v1.01 answers 200 with empty fields for a dog it does not find (and for a dead one): that is a 404
+   * here, as v1.02 answers it.
+   */
   async lueKoira(params: KLIntKoiraParametrit, { signal }: CallOptions = {}): Promise<KLIntegraatioResult<KLIntKoira>> {
     const result = await this.request<KLIntKoira>('GET', 'Koira', params, undefined, signal)
     if (result.status === 200 && !result.json?.rekisterinumero) {

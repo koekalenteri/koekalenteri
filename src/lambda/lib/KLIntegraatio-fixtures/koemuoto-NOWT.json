@@ -6,11 +6,13 @@
   "osaAlueValinnat": [],
   "tapahtumat": [
     {
+      "tapahtuma": 159,
       "tapahtumanNimi": "SM-NOWT",
       "tapahtumantyyppi": 333,
       "tapahtumantyyppiNimi": "SM-koe tai muu mestaruusottelu"
     },
     {
+      "tapahtuma": 161,
       "tapahtumanNimi": "SM-NOWT karsinta",
       "tapahtumantyyppi": 333,
       "tapahtumantyyppiNimi": "SM-koe tai muu mestaruusottelu"

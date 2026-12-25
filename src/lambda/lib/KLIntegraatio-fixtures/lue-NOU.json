@@ -49,8 +49,8 @@
       "rajoitusNimi": "Muu määrää koskeva rajoitus - järjestäjän kutsumat koirat max 1/3 osallistujista"
     }
   ],
-  "tapahtumatyyppi": 410,
-  "tapahtumatyyppiNimi": "yleinen",
+  "tapahtumantyyppi": 410,
+  "tapahtumantyyppiNimi": "yleinen",
   "tarkenteet": [],
   "tila": 754,
   "tilaNimi": "Hyväksytty",
