@@ -136,6 +136,32 @@ describe('refreshTransactionStatusesFromPaytrail', () => {
     ])
   })
 
+  // Paytrail answers `ok` for an email refund that still waits for the customer's account number, and
+  // `ok` with a statusAt means settled: only the callback may write it (KOE-1527).
+  it.each([
+    ['stored as one', 'email refund', 'email refund'],
+    ['Paytrail turned into one', 'nordea', 'email refund'],
+    ['Paytrail reports by another provider', 'email refund', 'paytrail'],
+  ])('leaves an email refund %s unsettled until its callback', async (_name, stored, reported) => {
+    const transaction: JsonRefundTransaction = {
+      amount: 1000,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      provider: stored,
+      reference: 'event123:reg456',
+      stamp: 'stamp123',
+      status: 'pending',
+      transactionId: 'refund123',
+      type: 'refund',
+      user: 'Admin',
+    }
+    mockGetPayment.mockResolvedValueOnce({ provider: reported, status: 'ok', transactionId: 'refund123' })
+
+    const refreshed = await refreshTransactionStatusesFromPaytrail([transaction], registration)
+
+    expect(mockUpdateUnresolvedTransaction).not.toHaveBeenCalled()
+    expect(refreshed).toEqual({ cancelled: [], transactions: [transaction] })
+  })
+
   it('does not refresh an already ok refund transaction', async () => {
     const transaction: JsonRefundTransaction = {
       amount: 1000,

@@ -467,6 +467,15 @@ export const transactionTemplateData = <T extends JsonTransaction>({
 }: T): Omit<T, 'payerName'> => data
 
 /**
+ * Whether the transaction's money has moved: an `ok` with its `statusAt`, the time it settled. An email
+ * refund waiting for the customer's account number is stored `ok` without one. One that a refresh
+ * before KOE-1527 marked `ok` with a time cannot be told from an old applied one, so it counts as
+ * settled at the time of that refresh.
+ */
+export const hasMoneyMoved = ({ status, statusAt }: Pick<JsonTransaction, 'status' | 'statusAt'>): boolean =>
+  status === 'ok' && Boolean(statusAt)
+
+/**
  * The `message` of a Paytrail error answered as JSON, or nothing when the answer was something else.
  * The payment page shows only this: any other error text it gets is the API's own (KOE-1511).
  */

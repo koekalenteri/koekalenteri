@@ -21,6 +21,7 @@ import {
   getRefundableBalance,
   getRegistrationPaymentDetails,
   hasEarlyBirdPrice,
+  hasMoneyMoved,
   hasPaymentLockingRegistrations,
   isPaymentInProgress,
   isPaymentReturnFresh,
@@ -1012,6 +1013,20 @@ describe('payment', () => {
     }
 
     expect(transactionTemplateData({ ...transaction, payerName: 'Maija Maksaja' })).toEqual(transaction)
+  })
+
+  describe('hasMoneyMoved (KOE-1527)', () => {
+    const statusAt = '2026-05-30T10:00:00.000Z'
+
+    it.each([
+      ['an ok transaction with its time', { status: 'ok' as const, statusAt }, true],
+      // Applied before registrationAppliedAt was stored: settled all the same.
+      ['an old applied email refund', { provider: 'email refund', status: 'ok' as const, statusAt }, true],
+      ['an ok email refund waiting for its callback', { provider: 'email refund', status: 'ok' as const }, false],
+      ['a pending transaction', { status: 'pending' as const, statusAt }, false],
+    ])('reads %s', (_name, transaction, expected) => {
+      expect(hasMoneyMoved(transaction)).toBe(expected)
+    })
   })
 
   describe('getRegistrationPaymentDetails', () => {

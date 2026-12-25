@@ -12,11 +12,23 @@
             AttributeType: S
           - AttributeName: reference
             AttributeType: S
+          - AttributeName: status
+            AttributeType: S
+          - AttributeName: statusAt
+            AttributeType: S
       GlobalSecondaryIndexes:
         - IndexName: gsiReference
           KeySchema:
             - AttributeName: reference
               KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: gsiStatusStatusAt
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: statusAt
+              KeyType: RANGE
           Projection:
             ProjectionType: ALL
       Tags:

@@ -34,6 +34,11 @@ export interface JsonTransaction {
   bankReference?: string
   provider?: string
   createdAt: string
+  /**
+   * When the status last moved, as this application learned it. With an `ok`, when the transaction
+   * settled (`hasMoneyMoved`), which a later callback does not move. Missing while the status has
+   * not moved since the row was created, and on an email refund that is `ok` but waits for the customer.
+   */
   statusAt?: string
   /** Set atomically with the corresponding registration amount update. */
   registrationAppliedAt?: string
@@ -82,3 +87,6 @@ export interface JsonRefundTransaction extends JsonTransaction {
   handlingCost?: number
   user: string
 }
+
+/** A payment or refund whose money has moved (`hasMoneyMoved`), as `readSettledTransactions` reads them. */
+export type SettledTransaction = (JsonPaymentTransaction | JsonRefundTransaction) & { status: 'ok'; statusAt: string }

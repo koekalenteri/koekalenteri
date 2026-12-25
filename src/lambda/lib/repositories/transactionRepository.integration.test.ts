@@ -3,6 +3,10 @@ import { uniqueId } from '../../test-utils/integration'
 import CustomDynamoClient from '../../utils/CustomDynamoClient'
 import {
   applySuccessfulPayment,
+  applySuccessfulRefund,
+  createPendingRefundTransaction,
+  createSettledRefundTransaction,
+  readSettledTransactions,
   readTransaction,
   readTransactionsByReference,
   recordDuplicatePayment,
@@ -46,6 +50,92 @@ describe('readTransactionsByReference against DynamoDB-local', () => {
 
   it('reads nothing for a reference without transactions', async () => {
     await expect(readTransactionsByReference(uniqueId('reference'))).resolves.toEqual([])
+  })
+})
+
+/** The payment report's read of a month (KOE-1527). The index is shared, so each test looks for its own rows. */
+describe('readSettledTransactions against DynamoDB-local', () => {
+  const client = new CustomDynamoClient('TransactionTable')
+  const from = '2026-04-30T21:00:00.000Z'
+  const to = '2026-05-31T20:59:59.999Z'
+
+  const row = (overrides: Partial<JsonPaymentTransaction>): JsonPaymentTransaction => ({
+    amount: 5000,
+    createdAt: '2026-05-01T10:00:00.000Z',
+    reference: uniqueId('reference'),
+    stamp: uniqueId('stamp'),
+    status: 'ok',
+    transactionId: uniqueId('payment'),
+    type: 'payment',
+    ...overrides,
+  })
+
+  const settledIds = async (start: string, end: string) =>
+    (await readSettledTransactions(start, end)).map(({ transactionId }) => transactionId)
+
+  it('reads whole rows settled within the period, its first and last millisecond included', async () => {
+    const inside = [row({ statusAt: from }), row({ statusAt: '2026-05-15T12:00:00.000Z' }), row({ statusAt: to })]
+    const outside = [
+      row({ statusAt: '2026-04-30T20:59:59.999Z' }),
+      row({ statusAt: '2026-05-31T21:00:00.000Z' }),
+      row({ status: 'pending', statusAt: '2026-05-15T12:00:00.000Z' }),
+      row({ status: 'fail', statusAt: '2026-05-15T12:00:00.000Z' }),
+      row({}),
+    ]
+    await client.batchWrite([...inside, ...outside])
+    const own = new Set([...inside, ...outside].map(({ transactionId }) => transactionId))
+
+    const settled = await readSettledTransactions(from, to)
+
+    expect(settled.filter(({ transactionId }) => own.has(transactionId))).toEqual(inside)
+  })
+
+  it('reads every page of a month larger than one answer', async () => {
+    // Twelve rows of 100 kB pass the 1 MB a query answers at a time.
+    const rows = Array.from({ length: 12 }, (_, index) =>
+      row({ bankReference: 'x'.repeat(100_000), statusAt: `2031-03-10T10:00:${String(index).padStart(2, '0')}.000Z` })
+    )
+    await client.batchWrite(rows)
+
+    await expect(settledIds('2031-03-10T10:00:00.000Z', '2031-03-10T10:00:59.999Z')).resolves.toEqual(
+      rows.map(({ transactionId }) => transactionId)
+    )
+  })
+
+  it('lists a refund settled at once from the start, and an email refund from its callback', async () => {
+    const registrations = new CustomDynamoClient('EventRegistrationTable')
+    const eventId = uniqueId('event')
+    const registrationId = uniqueId('registration')
+    await registrations.write({ eventId, id: registrationId })
+    const refund = (provider: string): JsonRefundTransaction => ({
+      amount: 1000,
+      createdAt: '2032-06-01T10:00:00.000Z',
+      provider,
+      reference: `${eventId}:${registrationId}`,
+      stamp: uniqueId('stamp'),
+      status: 'ok',
+      transactionId: uniqueId('refund'),
+      type: 'refund',
+      user: 'secretary',
+    })
+    const immediate = refund('nordea')
+    const email = refund('email refund')
+    await createSettledRefundTransaction(immediate, eventId, registrationId, '2032-06-01T10:00:00.000Z')
+    await createPendingRefundTransaction(email, eventId, registrationId, '2032-06-01T10:00:00.000Z')
+
+    await expect(settledIds('2032-06-01T00:00:00.000Z', '2032-06-30T23:59:59.999Z')).resolves.toEqual([
+      immediate.transactionId,
+    ])
+
+    // The callbacks come later: the immediate refund stays where it was, the email refund settles now.
+    const stored = await readTransaction<JsonRefundTransaction>(immediate.transactionId)
+    await applySuccessfulRefund(stored ?? immediate, eventId, registrationId)
+    const { appliedAt } = await applySuccessfulRefund(email, eventId, registrationId)
+
+    await expect(settledIds('2032-06-01T00:00:00.000Z', '2032-06-30T23:59:59.999Z')).resolves.toEqual([
+      immediate.transactionId,
+    ])
+    await expect(settledIds(appliedAt, appliedAt)).resolves.toContain(email.transactionId)
   })
 })
 
