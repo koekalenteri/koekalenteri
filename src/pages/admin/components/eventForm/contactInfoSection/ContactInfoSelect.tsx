@@ -24,7 +24,7 @@ export default function ContactInfoSelect({ disabled, name, show, defaults, onCh
     phone: show?.phone ?? '',
   })
 
-  const debouncedOnChange = useDebouncedCallback(onChange)
+  const debouncedOnChange = useDebouncedCallback(onChange, 100, { flushOnBlur: true })
 
   const handleChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {

@@ -105,12 +105,16 @@ const EventProperty = <P extends Property, freeSolo extends boolean>(props: Even
     [id, mapValue, onChange, options.length]
   )
 
-  const debouncedOnChange = useDebouncedCallback((value: string) => {
-    if (!props.freeSolo) {
-      return
-    }
-    onChange?.({ [id]: value === '' ? undefined : value })
-  })
+  const debouncedOnChange = useDebouncedCallback(
+    (value: string) => {
+      if (!props.freeSolo) {
+        return
+      }
+      onChange?.({ [id]: value === '' ? undefined : value })
+    },
+    100,
+    { flushOnBlur: true }
+  )
 
   const handleInputChange = useCallback(
     (_e: SyntheticEvent<Element, globalThis.Event>, value: string, reason: AutocompleteInputChangeReason) => {
