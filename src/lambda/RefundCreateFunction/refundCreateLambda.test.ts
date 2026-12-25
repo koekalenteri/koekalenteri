@@ -463,6 +463,36 @@ describe('refundCreateLambda', () => {
     expect(mockCreateSettledRefundTransaction).not.toHaveBeenCalled()
   })
 
+  // KOE-1765: the payment's own payer, and the entry's current one only for a payment stored without a name.
+  it.each([
+    ['the payer of the payment', { payerName: 'Maija Maksaja' }, 'Maija Maksaja'],
+    ["the entry's payer for a payment stored without a name", {}, 'Pekka Puoliso'],
+  ])('names %s on the refund and its audit row', async (_name, stored, payer) => {
+    mockRead.mockImplementation(async (_key: unknown, table?: string) =>
+      table === 'organizer' ? mockOrganizer : { ...mockPaymentTransaction, ...stored }
+    )
+    mockGetRegistration.mockResolvedValue({
+      ...mockRegistration,
+      payer: { email: 'payer@example.com', name: 'Pekka Puoliso' },
+    })
+    mockRefundPayment.mockResolvedValueOnce({ provider: 'paytrail', status: 'pending', transactionId: 'refund123' })
+
+    await refundCreateLambda(event)
+
+    expect(mockCreatePendingRefundTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ payerName: payer, type: 'refund' }),
+      'event123',
+      'reg456',
+      expect.any(String)
+    )
+    expect(mockAudit).toHaveBeenCalledWith({
+      auditKey: 'event123:reg456',
+      messageKey: 'audit.messages.refundPendingWithPayer',
+      messageParams: { amount: '10,00 €', payer, provider: 'Paytrail' },
+      user: 'Test User',
+    })
+  })
+
   it('creates audit entry for email refunds', async () => {
     // Reset all mocks
     vi.clearAllMocks()

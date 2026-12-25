@@ -194,6 +194,38 @@ describe('RefundDialog', () => {
 
       expect(screen.getByText('Maksun palautus, TESTDOG-0010 / Owner Name')).toBeInTheDocument()
     })
+
+    // KOE-1765: the entry's payer can be edited after the payment, and the refund follows the payment.
+    it('names the payer of the selected payment, not the payer the entry has now', async () => {
+      const [payment] = defaultMockTransactions
+      mockTransactions = [
+        { ...payment, payerName: 'Maija Maksaja' },
+        { ...payment, payerName: 'Pekka Puoliso', transactionId: 'payment-456' },
+      ]
+      render(<RefundDialog event={eventWithStaticDates} registration={registrationWithStaticDates} open={true} />, {
+        wrapper: Wrapper,
+      })
+      await flushPromises()
+      expect(screen.queryByText(/Maksajaksi merkitty/)).not.toBeInTheDocument()
+
+      const [first, second] = screen.getAllByRole('checkbox')
+      fireEvent.click(first)
+      await flushPromises()
+      expect(screen.getByText('Maksajaksi merkitty: Maija Maksaja')).toBeInTheDocument()
+
+      fireEvent.click(second)
+      await flushPromises()
+      expect(screen.getByText('Maksajaksi merkitty: Pekka Puoliso')).toBeInTheDocument()
+    })
+
+    it("names the entry's payer for a payment stored without a name", async () => {
+      render(<RefundDialog event={eventWithStaticDates} registration={registrationWithStaticDates} open={true} />, {
+        wrapper: Wrapper,
+      })
+      await flushPromises()
+
+      expect(screen.getByText('Maksajaksi merkitty: Owner Name')).toBeInTheDocument()
+    })
   })
 
   it('displays transaction data correctly', async () => {
