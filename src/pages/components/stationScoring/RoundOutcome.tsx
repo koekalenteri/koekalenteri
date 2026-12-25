@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { formatTypeOf } from '@/lib/event'
 import { outcomeReasonEnabled } from '@/lib/features'
 import { scoresAtPosts } from '@/lib/liveFormat'
-import { canBeStopped, eliminatingFaults, hasJudgeStop, STOPPED_RESULT_CODE } from '@/lib/results'
+import { canBeStopped, eliminatingFaults, hasJudgeStop, retirementCauses, STOPPED_RESULT_CODE } from '@/lib/results'
 import { endedAtExercise, exercisePostsOf } from '@/lib/resultTasks'
 
 /**
@@ -42,10 +42,8 @@ const SCORED = ''
 const HANDLER_CHOICE = 'handlerChoice'
 const JUDGE_STOPPED = 'judgeStopped'
 
-/** The ways a round ends that the judge does not decide on the dog's work, in the order the menu offers them. */
-const RETIREMENTS = ['handlerChoice', 'injury', 'illness'] as const
-type Retirement = (typeof RETIREMENTS)[number]
-const retirementOf = (value: string): Retirement | undefined => RETIREMENTS.find((cause) => cause === value)
+/** The ways a round of the format ends that are not the judge's stop on the dog's work, which has its own item. */
+const retirementsOf = (eventType?: string) => retirementCauses(eventType).filter((cause) => cause !== JUDGE_STOPPED)
 
 /** The column header names a control nothing has been chosen in, so it shrinks to a dash. */
 const idleSelectProps = (name: string): TextFieldProps['slotProps'] => ({
@@ -169,7 +167,7 @@ export const RoundOutcome = ({
   // question that is always asked reads as one item in the menu rather than as a gate around every line.
   const retirements =
     outcomeReasonEnabled || scoresAtPosts(eventType)
-      ? RETIREMENTS.map((cause) => (
+      ? retirementsOf(eventType).map((cause) => (
           <MenuItem key={cause} value={cause}>
             {t(`results.retirement.${cause}`)}
           </MenuItem>
@@ -207,12 +205,12 @@ export const RoundOutcome = ({
           retirement: { cause: 'judgeStopped', ...at },
         })
       }
-      const retirement = retirementOf(next)
-      if (retirement) return onChange({ retirement: { cause: retirement, ...at }, ...kept })
+      const cause = retirementsOf(eventType).find((item) => item === next)
+      if (cause) return onChange({ retirement: { cause, ...at }, ...kept })
 
       return onChange({ elimination: { fault: next as EliminatingFault, ...at }, ...kept })
     },
-    [at, onChange, stopped, value]
+    [at, eventType, onChange, stopped, value]
   )
 
   const handleWhere = useCallback(

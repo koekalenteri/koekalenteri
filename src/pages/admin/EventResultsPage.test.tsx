@@ -390,7 +390,9 @@ describe('EventResultsPage', () => {
     // With KOE-1299's reasons on the column has something to ask in a NOU too; only the stop is gone.
     expect(screen.getByRole('columnheader', { name: 'results.column.outcome' })).toBeInTheDocument()
     await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.outcome'))
-    expect(screen.getByRole('option', { name: 'results.retirement.injury' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'results.retirement.handlerChoice' })).toBeInTheDocument()
+    // An injury and an illness belong to the formats whose result is derived from them (KOE-1708).
+    expect(screen.queryByRole('option', { name: 'results.retirement.injury' })).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'results.retirement.judgeStopped' })).not.toBeInTheDocument()
   })
 
@@ -881,6 +883,61 @@ describe('EventResultsPage', () => {
       ],
       expect.any(String)
     )
+  })
+
+  describe("an outcome at an exercise a change of the posts took out of the dog's round (KOE-1708)", () => {
+    const onlyPost1: ConfirmedEvent = { ...eventWithStations, stations: eventWithStations.stations?.slice(0, 1) }
+    const outcomeOfLastSave = () => {
+      const { elimination, retirement } = vi.mocked(putEventResults).mock.lastCall?.[1][0].eventResult ?? {}
+      return { elimination, retirement }
+    }
+
+    it.each([
+      ['results.retirement.illness', { elimination: undefined, retirement: { cause: 'illness' } }],
+      ['results.eliminatingFaults.hardMouth', { elimination: { fault: 'hardMouth' }, retirement: undefined }],
+    ])('saves %s picked before the change without a place, as the row then shows it', async (option, outcome) => {
+      const { i18n } = useTranslation()
+      const { user } = await renderScoringPage(i18n.language as Language)
+      await flushPromises()
+
+      await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.outcome'))
+      await user.click(screen.getByRole('option', { name: option }))
+      await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.outcomeAt'))
+      await user.click(screen.getAllByRole('option', { name: /^results\.outcomeAtExercise/ })[1])
+      await flushPromises()
+
+      // Post 2 is taken away elsewhere, and the socket brings the change here with the edit unsaved.
+      await act(async () => {
+        await scoringStore?.set(adminEventsAtom, [onlyPost1])
+      })
+      await flushPromises()
+      await user.click(screen.getByRole('button', { name: 'results.save' }))
+      await flushPromises()
+
+      expect(outcomeOfLastSave()).toEqual(outcome)
+    })
+
+    it('sends a stored one back as it is, since the server takes only an unchanged one', async () => {
+      const { i18n } = useTranslation()
+      const retirement = { cause: 'injury' as const, exercise: 2 }
+      const updatedAt = new Date('2021-02-10T10:00:00Z')
+      const { user } = await renderScoringPage(
+        i18n.language as Language,
+        registrationsToEventWithStations.map((reg) =>
+          reg.id === 'run-1'
+            ? { ...reg, eventResult: { retirement, tasks: [], updatedAt, updatedBy: 'Sihteeri' } }
+            : reg
+        ),
+        onlyPost1
+      )
+      await flushPromises()
+
+      await score(user, within(rowFor('Ensimmainen')).getAllByRole('textbox')[0], '12')
+      await user.click(screen.getByRole('button', { name: 'results.save' }))
+      await flushPromises()
+
+      expect(outcomeOfLastSave().retirement).toEqual(retirement)
+    })
   })
 
   it('sends only the dogs that were actually scored', async () => {
@@ -2347,7 +2404,7 @@ describe('a pass/fail event type', () => {
     await flushPromises()
 
     await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.outcome'))
-    await user.click(screen.getByRole('option', { name: 'results.retirement.injury' }))
+    await user.click(screen.getByRole('option', { name: 'results.retirement.handlerChoice' }))
     await flushPromises()
     await user.click(screen.getByRole('button', { name: 'results.save' }))
     await flushPromises()
@@ -2355,7 +2412,7 @@ describe('a pass/fail event type', () => {
     // The edit only added the keskeytys; the recorded NOU1 must not fall off the save.
     const [, submissions] = vi.mocked(putEventResults).mock.lastCall ?? []
     expect(submissions?.[0]).toMatchObject({
-      eventResult: { resultCode: '1', retirement: { cause: 'injury' } },
+      eventResult: { resultCode: '1', retirement: { cause: 'handlerChoice' } },
       id: 'run-1',
     })
   })

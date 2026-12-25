@@ -40,7 +40,14 @@ import { countSentResults, kcResultBadges } from '../../lib/kennelliittoResults'
 import { IMPLICIT_STATION_ID, liveFormat, scoresAtPosts } from '../../lib/liveFormat'
 import { getRegistrationClass, isScorableRegistration } from '../../lib/registration'
 import { placementsFor } from '../../lib/results'
-import { dogRound, editVersion, exercisePostsOf, exercisesAtPost, roundColumns } from '../../lib/resultTasks'
+import {
+  dogRound,
+  editVersion,
+  exercisePostsOf,
+  exercisesAtPost,
+  outcomeToSave,
+  roundColumns,
+} from '../../lib/resultTasks'
 import { dayStations, rotationDogOf } from '../../lib/rotation'
 import { Path } from '../../routeConfig'
 import { AsyncButton } from '../components/AsyncButton'
@@ -269,12 +276,13 @@ export default function EventResultsPage() {
       // since the post's version does not cover one at another post (KOE-1491). The whole round always says how
       // it ended.
       const statesOutcome = scoped && rebased.outcomeTouched
+      const round = registration ? fullRoundFor(registration) : []
 
       return {
         // The version this edit was made against, so the server can tell a second writer from a retry.
         basedOn: editVersion(collides ? rebased.version : stored, scoped ? here : undefined),
         eventResult: {
-          ...(!scoped || statesOutcome ? outcomeOf(edit) : {}),
+          ...(!scoped || statesOutcome ? outcomeToSave(edit, stored, exercisePostsOf(round)) : {}),
           ...(edit.judge ? { judge: edit.judge } : {}),
           ...(edit.resultCode ? { resultCode: edit.resultCode } : {}),
           tasks,
@@ -284,7 +292,7 @@ export default function EventResultsPage() {
         ...(scoped ? { stationId: scope } : {}),
       }
     },
-    [exercisesHere, rebasedEdit, registrations, scope, scoped]
+    [exercisesHere, fullRoundFor, rebasedEdit, registrations, scope, scoped]
   )
 
   // Takes the dogs whose save is settled off the screen, and tells the secretary of a score that stayed behind

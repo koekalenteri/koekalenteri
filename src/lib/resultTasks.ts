@@ -97,6 +97,12 @@ export const endedAtExercise = (
   return exercise !== undefined && exercise <= exercisePosts.length ? exercise : undefined
 }
 
+/** Whether an outcome names an exercise the dog's round does not have: no place on offer (`endedAtExercise`). */
+export const namesLostExercise = (
+  place: Pick<EventResultRetirement, 'exercise'> | undefined,
+  exercisePosts: readonly string[]
+): boolean => place?.exercise !== undefined && endedAtExercise(place, exercisePosts) === undefined
+
 /**
  * Whether a round's ending is not for a post doing these exercises to set (KOE-1615): one is recorded and
  * names none of them. That covers an ending at another post, one without a place ("Ei tiedossa"), and one
@@ -128,6 +134,30 @@ export const outcomeDiffers = (a: ComparedOutcome | undefined, b: ComparedOutcom
     { elimination: a?.elimination, retirement: a?.retirement },
     { elimination: b?.elimination, retirement: b?.retirement }
   )
+
+/** The place without an exercise the round no longer has: what it says of the cause or the fault stays. */
+const withoutLostExercise = <T extends { exercise?: number }>(place: T, exercisePosts: readonly string[]) => {
+  if (!namesLostExercise(place, exercisePosts)) return place
+  const { exercise: _lost, ...rest } = place
+  return rest
+}
+
+/**
+ * The outcome of an edit as a save sends it (KOE-1708). A change of the posts may take the exercise an
+ * unsaved outcome names out of the dog's round: the outcome then goes without a place, as the control shows
+ * it, since the server refuses a new one there. The stored outcome sent back unchanged goes as it is.
+ */
+export const outcomeToSave = (
+  { elimination, retirement }: RoundOutcome,
+  stored: RoundOutcome | undefined,
+  exercisePosts: readonly string[]
+): RoundOutcome => {
+  if (!outcomeDiffers({ elimination, retirement }, stored)) return { elimination, retirement }
+  return {
+    elimination: elimination && withoutLostExercise(elimination, exercisePosts),
+    retirement: retirement && withoutLostExercise(retirement, exercisePosts),
+  }
+}
 
 /**
  * The exercises whose stamps a change of outcome renews (KOE-1703): every exercise of a post the outcome

@@ -14,13 +14,14 @@ export const liveViewEnabled = false
 
 /**
  * Whether the outcome control also asks for the format's hylkäävät virheet (KOE-1299), and offers the
- * retirements in the qualitative formats too. That is still being thought through: who wants the
+ * handler's withdrawal in the qualitative formats too. That is still being thought through: who wants the
  * reason, and whether the secretary reliably has it. Until then a round scored at posts (NOWT) asks how
  * it ended, the handler's withdrawal, an injury, an illness or the judge's stop (KOE-1669), and the
  * other formats only whether the judge stopped the trial (KOE-1300).
  *
- * The vocabulary and the write boundary already accept the whole list, but flipping this is not all
- * that is left. An elimination does not yet end the round for `endedBefore` and the post's queue, fill
- * in a qualitative type's nought or carry a mark in `resultMarks`.
+ * The write boundary already accepts what the switch would offer (`eliminatingFaults`,
+ * `retirementCauses`), but flipping this is not all that is left. An elimination does not yet end the
+ * round for `endedBefore` and the post's queue, fill in a qualitative type's nought or carry a mark in
+ * `resultMarks`.
  */
 export const outcomeReasonEnabled = false

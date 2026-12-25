@@ -20,6 +20,7 @@ import {
   hasJudgeStop,
   isOfficialFormatLocked,
   kcFormatOfEventType,
+  mayBeRecalled,
   nowtTotals,
   nowtZeroFaults,
   parseEventResultCode,
@@ -27,10 +28,12 @@ import {
   resolveEventResult,
   resultMarks,
   resultPrefixAsKennelClub,
+  retirementCauses,
   STOPPED_RESULT_CODE,
   sameEventResult,
   shownEventResult,
   stationDogsInOrder,
+  takesZeroFault,
   taskEntryCeiling,
   withStoredTotals,
 } from './results'
@@ -383,6 +386,46 @@ describe('hasJudgeStop', () => {
   it('has none for a format nobody has listed one for', () => {
     expect(hasJudgeStop('MEJÄ')).toBe(false)
     expect(hasJudgeStop(undefined)).toBe(false)
+  })
+})
+
+/** What the entry screens offer and the server accepts, by one rule (KOE-1708). */
+describe('retirementCauses', () => {
+  it.each(['NOWT', 'NOWT SM'])('has every way a %s round ends without being scored', (eventType) => {
+    expect(retirementCauses(eventType)).toEqual(['handlerChoice', 'injury', 'illness', 'judgeStopped'])
+  })
+
+  it.each(['NKM', 'NOME-A', 'NOME-A SM', 'NOME-B', 'NOME-B SM'])(
+    "has the handler's withdrawal and the judge's stop in a %s, whose result nothing derives from an injury",
+    (eventType) => {
+      expect(retirementCauses(eventType)).toEqual(['handlerChoice', 'judgeStopped'])
+    }
+  )
+
+  it.each(['NOU', 'MEJÄ', undefined])('has no stop in a format without one (%s)', (eventType) => {
+    expect(retirementCauses(eventType)).toEqual(['handlerChoice'])
+  })
+})
+
+describe('takesZeroFault', () => {
+  it('explains a zero, and nothing else', () => {
+    expect(takesZeroFault(0)).toBe(true)
+    expect(takesZeroFault(15)).toBe(false)
+    expect(takesZeroFault(0.5)).toBe(false)
+    expect(takesZeroFault(null)).toBe(false)
+  })
+})
+
+describe('mayBeRecalled', () => {
+  it('allows a recall in ALO alone (§10.4)', () => {
+    expect(mayBeRecalled({}, 'ALO')).toBe(true)
+    expect(mayBeRecalled({}, 'AVO')).toBe(false)
+    expect(mayBeRecalled({}, 'VOI')).toBe(false)
+    expect(mayBeRecalled({}, undefined)).toBe(false)
+  })
+
+  it("does not read an unofficial trial's own class coded ALO as the official one", () => {
+    expect(mayBeRecalled({ ownClasses: [{ code: 'ALO' }] }, 'ALO')).toBe(false)
   })
 })
 

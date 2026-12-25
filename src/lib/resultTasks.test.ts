@@ -12,9 +12,11 @@ import {
   isRecordedTask,
   isResultTasksDroppedBody,
   mergeStationTasks,
+  namesLostExercise,
   outcomeDiffers,
   outcomeExercises,
   outcomeHeldElsewhere,
+  outcomeToSave,
   rebaseTasks,
   reconcileRoundTasks,
   repeatedAddress,
@@ -634,6 +636,41 @@ describe('outcomeDiffers', () => {
 
     expect(outcomeDiffers({ elimination: undefined, retirement }, sent)).toBe(false)
     expect(outcomeDiffers({ retirement }, { retirement: { ...retirement, exercise: 3 } })).toBe(true)
+  })
+})
+
+describe('namesLostExercise', () => {
+  it('tells an exercise outside the round from one in it and from no place', () => {
+    const posts = ['post-1', 'post-2']
+
+    expect(namesLostExercise({ exercise: 3 }, posts)).toBe(true)
+    expect(namesLostExercise({ exercise: 2 }, posts)).toBe(false)
+    expect(namesLostExercise({}, posts)).toBe(false)
+    expect(namesLostExercise(undefined, posts)).toBe(false)
+    expect(namesLostExercise({ exercise: 1 }, [])).toBe(true)
+  })
+})
+
+describe('outcomeToSave', () => {
+  const injury = { cause: 'injury' as const, exercise: 2 }
+  const elimination = { exercise: 2, fault: 'hardMouth' as const }
+
+  it('drops only the exercise of a new outcome the round no longer has', () => {
+    expect(outcomeToSave({ retirement: injury }, undefined, ['post-1'])).toEqual({ retirement: { cause: 'injury' } })
+    expect(outcomeToSave({ elimination }, { retirement: injury }, ['post-1'])).toEqual({
+      elimination: { fault: 'hardMouth' },
+    })
+  })
+
+  it('leaves an outcome at an exercise of the round, and one stored as it is sent', () => {
+    expect(outcomeToSave({ retirement: injury }, undefined, ['post-1', 'post-2'])).toEqual({ retirement: injury })
+    expect(outcomeToSave({ retirement: injury }, { retirement: { ...injury } }, ['post-1'])).toEqual({
+      retirement: injury,
+    })
+  })
+
+  it('has nothing to say of a round that was scored', () => {
+    expect(outcomeToSave({}, { retirement: injury }, ['post-1'])).toEqual({})
   })
 })
 

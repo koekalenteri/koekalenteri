@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatPoints, parsePoints } from '@/lib/exerciseScoring'
-import { nowtZeroFaults, taskEntryCeiling } from '@/lib/results'
+import { nowtZeroFaults, takesZeroFault, taskEntryCeiling } from '@/lib/results'
 import { effectiveJudge, isRecordedTask } from '@/lib/resultTasks'
 import { NumberInput } from '../NumberInput'
 
@@ -163,7 +163,7 @@ export const TaskScore = ({
     (next?: number) => {
       const clamped = next === undefined ? null : Math.max(0, Math.min(ceiling, next))
       // A score that is no longer zero has no fault to explain.
-      onChange(task, clamped, clamped === 0 ? value?.zeroFault : undefined)
+      onChange(task, clamped, takesZeroFault(clamped) ? value?.zeroFault : undefined)
     },
     [ceiling, onChange, task, value?.zeroFault]
   )
@@ -197,7 +197,7 @@ export const TaskScore = ({
     )
   }
 
-  const fault = points === 0 && (
+  const fault = takesZeroFault(points) && (
     <ZeroFaultField disabled={disabled} inline={inline} onChange={handleFault} value={value?.zeroFault} />
   )
 

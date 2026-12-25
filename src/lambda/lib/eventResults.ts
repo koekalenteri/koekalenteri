@@ -22,10 +22,14 @@ import { getRegistrationPlacement, isScorableRegistration } from '../../lib/regi
 import {
   availableResultCodes,
   eliminatingFaults,
+  mayBeRecalled,
   nowtZeroFaults,
+  RETIREMENT_CAUSES,
   resolveEventResult,
+  retirementCauses,
   sameEventResult,
   shownEventResult,
+  takesZeroFault,
   taskEntryCeiling,
 } from '../../lib/results'
 import {
@@ -35,6 +39,7 @@ import {
   holdsScore,
   isRecordedTask,
   mergeStationTasks,
+  namesLostExercise,
   outcomeDiffers,
   outcomeExercises,
   outcomeHeldElsewhere,
@@ -278,8 +283,6 @@ const pickOutcomeBase = (value: unknown): ComparedOutcome => {
   if (!isRecord(value)) throw new LambdaError(422, 'Malformed outcomeBasedOn')
   return { elimination: pickBaseHalf(value.elimination), retirement: pickBaseHalf(value.retirement) }
 }
-
-const RETIREMENT_CAUSES = ['handlerChoice', 'injury', 'illness', 'judgeStopped'] as const
 
 const pickRetirement = (value: unknown, eventType: string): EventResultRetirement => {
   if (!isRecord(value)) throw new LambdaError(422, 'Malformed retirement')
@@ -617,6 +620,68 @@ const validateSubmittedTasks = (
   }
 }
 
+/** The outcome a submission brings that the dog's round cannot have ended with, as `unofferedValue` words it. */
+const unofferedOutcome = (
+  { elimination, retirement }: RoundOutcomes,
+  stored: RoundOutcomes | undefined,
+  formatType: string,
+  exercisePosts: readonly string[]
+): string | undefined => {
+  const cause = retirement?.cause
+  if (cause && cause !== stored?.retirement?.cause && !retirementCauses(formatType).includes(cause)) {
+    return `Retirement cause '${cause}' is not valid for ${formatType}`
+  }
+  const pairs = [
+    [elimination, stored?.elimination],
+    [retirement, stored?.retirement],
+  ]
+  const lost = pairs.find(
+    ([place, before]) => place?.exercise !== before?.exercise && namesLostExercise(place, exercisePosts)
+  )
+  return lost && `Exercise ${lost[0]?.exercise} the round ended at is not part of the round`
+}
+
+/** What a task brings that no score of the dog's class can hold, as `unofferedValue` words it. */
+const unofferedTask = (
+  task: SubmittedTask,
+  stored: readonly JsonEventResultTask[],
+  recallable: boolean
+): string | undefined => {
+  const before = stored.find((item) => holdsScore(item, task))
+  if (task.zeroFault && !takesZeroFault(task.points)) {
+    const unchanged = before?.zeroFault === task.zeroFault && before.points === task.points
+    if (!unchanged) return `Zero fault '${task.zeroFault}' is only for a zero, not for ${taskName(task)}`
+  }
+  return task.recalled && !recallable && !before?.recalled
+    ? `A recall is only for ALO, not for ${taskName(task)}`
+    : undefined
+}
+
+/**
+ * The first value a submission brings that no entry screen offers (KOE-1708), or none: a retirement the
+ * format does not have, an outcome at an exercise the dog's round lacks, a zero's reason on other points, a
+ * recall outside ALO. The rules are the screens' own, from `src/lib`. A value already stored is not brought:
+ * the screens send the whole edit, so a row from before a rule, or from before a change of the posts, stands
+ * while it is sent back unchanged.
+ */
+const unofferedValue = (
+  confirmedEvent: JsonConfirmedEvent,
+  registration: JsonRegistration,
+  { tasks, ...outcomes }: ResultSubmission['eventResult']
+): string | undefined => {
+  const stored = registration.eventResult
+  const recallable = mayBeRecalled(confirmedEvent, registration.class)
+  const inTasks = (tasks ?? []).flatMap((task) => unofferedTask(task, stored?.tasks ?? [], recallable) ?? [])
+  return (
+    unofferedOutcome(
+      outcomes,
+      stored,
+      formatTypeOf(confirmedEvent),
+      exercisePostsOf(dogRound(confirmedEvent, rotationDogOf(registration)))
+    ) ?? inTasks.at(0)
+  )
+}
+
 /**
  * The results of a trial handed to the chief judge (or finished) are not the secretary's to change
  * (KOE-1140). Read as last written, because the lock is taken by another request, and asked only of a
@@ -643,9 +708,10 @@ interface SubmissionContext {
 }
 
 /**
- * Everything a submission may be refused for before anything is written, and what it turns out to be
- * against this reading of its dog. A post's submission is resolved and scoped against the same reading: the
- * outcome it leaves depends on the one stored (`stationScopedSubmission`, `withStoredOutcome`).
+ * What a submission turns out to be against this reading of its dog, refused where it cannot be read as a
+ * result of the dog at all. What it brings that no screen offers is asked of the plan (`unofferedInSave`).
+ * A post's submission is resolved and scoped against the same reading: the outcome it leaves depends on the
+ * one stored (`stationScopedSubmission`, `withStoredOutcome`).
  */
 const planSubmission = (
   { confirmedEvent, stationId, timestamp, userName }: SubmissionContext,
@@ -687,6 +753,42 @@ const planSubmission = (
   }
 }
 
+/** Why a planned save may not be written (`unofferedValue`). A retry or a conflict writes nothing to refuse. */
+const unofferedInSave = (
+  { confirmedEvent }: SubmissionContext,
+  { outcome, registration, submission }: PlannedSubmission
+): string | undefined =>
+  outcome.kind === 'save' ? unofferedValue(confirmedEvent, registration, submission.eventResult) : undefined
+
+/** The plan of a submission as it arrives: one that brings a value no screen offers is refused. */
+const planReceived = (
+  context: SubmissionContext,
+  registration: JsonRegistration | undefined,
+  received: ResultSubmission
+): PlannedSubmission => {
+  const planned = planSubmission(context, registration, received)
+  const unoffered = unofferedInSave(context, planned)
+  if (unoffered) throw new LambdaError(422, unoffered)
+  return planned
+}
+
+/**
+ * The plan against the dog as read again after a lost write. Other dogs of the batch may be written by now,
+ * so a value that was stored when the submission arrived and that another writer has since taken away is a
+ * conflict with what they stored, not a refusal.
+ */
+const planAgain = (
+  context: SubmissionContext,
+  registration: JsonRegistration | undefined,
+  received: ResultSubmission
+): PlannedSubmission => {
+  const planned = planSubmission(context, registration, received)
+  const { outcome } = planned
+  const stored = planned.registration.eventResult
+  if (outcome.kind !== 'save' || !stored || !unofferedInSave(context, planned)) return planned
+  return { ...planned, outcome: { kind: 'conflict', stored, submitted: outcome.eventResult } }
+}
+
 /**
  * Writes a dog's save over the result it was classified against (KOE-1490). Another request may have
  * written the dog since the batch read it: then the row is read again as last written and the same
@@ -708,7 +810,7 @@ const settleSubmission = async (
       exhausted: (error) => error,
       initial: planned,
       maxAttempts: RESULTS_WRITE_ATTEMPTS,
-      reread: async () => planSubmission(context, await readRegistration(eventId, received.id, true), received),
+      reread: async () => planAgain(context, await readRegistration(eventId, received.id, true), received),
       work: async (current: PlannedSubmission) => {
         const { outcome, registration } = current
         if (outcome.kind === 'save') {
@@ -750,7 +852,7 @@ export const processResultSubmissions = async (
 
   // Decide first, write second: a submission that is refused outright refuses the batch before a dog is written.
   const planned = submissions.map((received) => ({
-    first: planSubmission(
+    first: planReceived(
       context,
       registrations.find((item) => item.id === received.id),
       received

@@ -481,6 +481,8 @@ describe('putEventResultsLambda', () => {
   })
 
   it('caps a recalled task at its halved ceiling', async () => {
+    storeRows([registration('reg-1', 'ALO')])
+
     await expect(
       putEventResultsLambda(
         apiEvent([
