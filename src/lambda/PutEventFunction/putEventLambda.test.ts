@@ -1139,6 +1139,21 @@ describe('putEventLambda', () => {
 
       expect(written).toEqual({ remove: undefined, set: { ...stamps, startNumbersPublished } })
     })
+
+    it('publishes the start list when the save drops a counted day the trial no longer has', async () => {
+      const { written } = await save(
+        {
+          ...published,
+          startNumbersPublished: false,
+          teamCompetition: { days: ['2025-06-01', '2025-07-01'] },
+        },
+        { startDate: published.startDate }
+      )
+
+      expect(written).toEqual({ remove: undefined, set: { ...stamps, 'teamCompetition.days': ['2025-06-01'] } })
+      expect(mockPublishPublicStartList).toHaveBeenCalledTimes(1)
+      expect(mockPublishPublicStartList).toHaveBeenCalledWith('existing')
+    })
   })
 
   it('should reject an event edit based on stale modification data', async () => {
