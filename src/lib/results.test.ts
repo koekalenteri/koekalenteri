@@ -641,6 +641,21 @@ describe('sameEventResult', () => {
     expect(sameEventResult(result('x', 'a'), { ...result('x', 'a'), result: 'AVO2' })).toBe(false)
   })
 
+  it('reads the same scores as the same in whatever order they are listed (KOE-1707)', () => {
+    const task = (exercise: number, part: number, points: number) => ({
+      exercise,
+      part,
+      points,
+      updatedAt: 'x',
+      updatedBy: 'a',
+    })
+    const round = (...tasks: JsonEventResult['tasks'] & object) => ({ ...result('x', 'a'), tasks })
+    const inOrder = round(task(1, 0, 15), task(2, 0, 8), task(2, 1, 7))
+
+    expect(sameEventResult(inOrder, round(task(2, 1, 7), task(1, 0, 15), task(2, 0, 8)))).toBe(true)
+    expect(sameEventResult(inOrder, round(task(2, 1, 8), task(1, 0, 15), task(2, 0, 7)))).toBe(false)
+  })
+
   it('treats a missing result as different from any result', () => {
     expect(sameEventResult(undefined, result('x', 'a'))).toBe(false)
     expect(sameEventResult(undefined, undefined)).toBe(true)

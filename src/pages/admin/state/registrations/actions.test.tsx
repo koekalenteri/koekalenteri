@@ -1,5 +1,5 @@
 import type React from 'react'
-import type { Registration } from '@/types'
+import type { EventResult, Registration } from '@/types'
 import { act, renderHook } from '@testing-library/react'
 import { createStore, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Suspense } from 'react'
@@ -15,7 +15,7 @@ import { idTokenAtom } from '@/pages/state'
 import { makeTestIdToken, TEST_ID_TOKEN } from '@/test-utils/utils'
 import { releaseAdminEventAtoms } from '../eventScope'
 import { adminEventAtom, adminEventsAtom } from '../events'
-import { useAdminRegistrationActions, useKennelliittoResults } from './actions'
+import { useAdminRegistrationActions, useKennelliittoResults, useStoreEventResults } from './actions'
 import {
   adminDuplicatePaymentsRefreshAtom,
   adminEventRegistrationsAtom,
@@ -523,6 +523,38 @@ describe('useAdminRegistrationActions', () => {
     expect(row).toMatchObject({ openRefunds: ['r-1'], refundAmount: 45, refundHandlingCost: 5 })
     expect(row?.refundStatus).toBe(isSynchronous ? 'SUCCESS' : undefined)
     expect(row && getPaymentPicture(event, row, []).unsettled).toBe(false)
+  })
+})
+
+describe('useStoreEventResults', () => {
+  const written = (time: string, result: string): EventResult => ({
+    result,
+    updatedAt: new Date(`2026-10-21T${time}Z`),
+    updatedBy: 'Sihteeri',
+  })
+
+  it.each<[string, EventResult | undefined, string]>([
+    ['replaces a row without a result', undefined, 'ALO2'],
+    ['replaces a result written before it', written('09:59:00', 'ALO1'), 'ALO2'],
+    ['replaces a result written at the same moment', written('10:00:00', 'ALO1'), 'ALO2'],
+    ['keeps a result written after it (KOE-1707)', written('10:01:00', 'ALO1'), 'ALO1'],
+  ])('%s', async (_what, onRow, expected) => {
+    const eventId = eventWithStaticDates.id
+    const { result } = renderHook(
+      () => ({
+        registrations: useAtomValue(adminEventRegistrationsAtom(eventId)),
+        setRegistrations: useSetAtom(adminEventRegistrationsAtom(eventId)),
+        store: useStoreEventResults(eventId),
+      }),
+      { wrapper }
+    )
+    act(() => result.current.setRegistrations([{ ...registrationWithStaticDates, eventResult: onRow }]))
+
+    await act(() =>
+      result.current.store([{ eventResult: written('10:00:00', 'ALO2'), id: registrationWithStaticDates.id }])
+    )
+
+    expect(result.current.registrations[0].eventResult?.result).toBe(expected)
   })
 })
 

@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import type { FormatOwner } from '@/lib/event'
-import type { ClassKey, EventResultVersion, ResultConflict } from '@/types'
+import type { ClassKey, EventResultVersion, PublicJudge, ResultConflict } from '@/types'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -16,7 +16,16 @@ import { useTranslation } from 'react-i18next'
 import { formatTypeOf } from '@/lib/event'
 import { formatPoints } from '@/lib/exerciseScoring'
 import { shownEventResult } from '@/lib/results'
-import { isRecordedTask, outcomeDiffers, outcomeHeldElsewhere, stationTasks, stationWriter } from '@/lib/resultTasks'
+import {
+  byAddress,
+  differingExercises,
+  holdsScore,
+  isRecordedTask,
+  outcomeDiffers,
+  outcomeHeldElsewhere,
+  stationTasks,
+  stationWriter,
+} from '@/lib/resultTasks'
 import { AsyncButton } from '../AsyncButton'
 
 /** Which version the secretary decided to keep, per dog. */
@@ -39,53 +48,125 @@ interface Props {
   readonly onClose: () => void
 }
 
-/** One version of the result, spelled as Kennelliitto lists it (KOE-1592), with its points where it has them. */
-const describe = (result: EventResultVersion, language: string, eventType: string, eventClass?: string) =>
-  [
-    shownEventResult(result.result, eventType, eventClass),
-    result.points === undefined ? undefined : `${formatPoints(result.points, language)} p`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+type VersionTask = NonNullable<EventResultVersion['tasks']>[number]
 
-/** One exercise's score, its parts summed by eye and a zero's reason beside it: "Rasti 2: 8 + 7 p". */
+/** What a version is spelled out with: the reader's text and language. */
+interface Wording {
+  readonly t: TFunction<'translation'>
+  readonly language: string
+}
+
+const recordedAt = ({ tasks }: EventResultVersion, exercises: readonly number[]): VersionTask[] =>
+  stationTasks(tasks, exercises).filter(isRecordedTask).sort(byAddress)
+
+const judgeText = (judges: readonly (PublicJudge | undefined)[], t: TFunction<'translation'>) =>
+  t('results.conflictJudge', { judge: [...new Set(judges.map((judge) => judge?.name ?? '–'))].join(' / ') })
+
+/**
+ * One exercise's score in a version, its parts summed by eye and a zero's reason beside it: "Rasti 2: 8 + 7 p".
+ * The parts are those `partsOf` recorded, one the version lacks being a dash, and the judge is named where the
+ * two disagree on who it was.
+ */
 const exerciseScore = (
-  tasks: NonNullable<EventResultVersion['tasks']>,
-  t: TFunction<'translation'>,
-  language: string
+  exercise: number,
+  version: EventResultVersion,
+  other: EventResultVersion,
+  partsOf: readonly EventResultVersion[],
+  { t, language }: Wording
 ) => {
-  const points = tasks.map((task) => (task.points === null ? '–' : formatPoints(task.points, language))).join(' + ')
-  const reasons = tasks.flatMap((task) => (task.zeroFault ? [t(`results.zeroFaults.${task.zeroFault}`)] : []))
-  const reason = reasons.length ? ` (${reasons.join(', ')})` : ''
+  const own = recordedAt(version, [exercise])
+  const theirs = recordedAt(other, [exercise])
+  const recorded = partsOf.flatMap((source) => recordedAt(source, [exercise])).sort(byAddress)
+  const parts = [...new Set(recorded.map((task) => task.part))]
+  const points = parts
+    .map((part) => own.find((task) => task.part === part)?.points ?? null)
+    .map((score) => (score === null ? '–' : formatPoints(score, language)))
+    .join(' + ')
+  const judgesDiffer = own.some((task) =>
+    theirs.some((twin) => holdsScore(task, twin) && task.judge?.name !== twin.judge?.name)
+  )
+  const judges = own.map((task) => task.judge)
+  const notes = [
+    ...own.flatMap((task) => (task.zeroFault ? [t(`results.zeroFaults.${task.zeroFault}`)] : [])),
+    ...(judgesDiffer ? [judgeText(judges, t)] : []),
+  ]
+  const note = notes.length ? ` (${notes.join(', ')})` : ''
 
-  return `${t('results.column.task', { number: tasks[0].exercise })}: ${points} p${reason}`
+  return `${t('results.column.task', { number: exercise })}: ${points} p${note}`
+}
+
+/** What tells two endings apart beside their cause: the exercise, and a prize still in reach. */
+const endingDetails = (
+  { elimination, retirement }: EventResultVersion,
+  other: EventResultVersion,
+  t: TFunction<'translation'>
+): string[] => {
+  const otherEnding = other.elimination ?? other.retirement
+  if (!otherEnding) return []
+  const exercise = (elimination ?? retirement)?.exercise
+  const inReach = retirement?.couldStillHavePlaced && !other.retirement?.couldStillHavePlaced
+
+  return [
+    ...(exercise !== undefined && exercise !== otherEnding.exercise
+      ? [t('results.column.task', { number: exercise })]
+      : []),
+    ...(inReach ? [t('results.couldStillHavePlaced')] : []),
+  ]
 }
 
 /** How a version says the round ended, where it did. */
-const outcomeOf = ({ elimination, retirement }: EventResultVersion, t: TFunction<'translation'>) => {
-  if (elimination) return t(`results.eliminatingFaults.${elimination.fault}`)
-  return retirement && t(`results.retirement.${retirement.cause}`)
+const outcomeOf = (version: EventResultVersion, other: EventResultVersion, t: TFunction<'translation'>) => {
+  const { elimination, retirement } = version
+  if (!elimination && !retirement) return undefined
+  const cause = elimination
+    ? t(`results.eliminatingFaults.${elimination.fault}`)
+    : retirement && t(`results.retirement.${retirement.cause}`)
+  const details = endingDetails(version, other, t)
+
+  return details.length ? `${cause} (${details.join(', ')})` : cause
+}
+
+/**
+ * One version of a whole result: the result as Kennelliitto lists it (KOE-1592) with its points where it has
+ * them, and then only what the two versions disagree on (KOE-1707), since a whole round would be too long to
+ * read.
+ */
+const describe = (
+  version: EventResultVersion,
+  other: EventResultVersion,
+  { eventClass, eventType }: { eventClass?: string; eventType: string },
+  wording: Wording
+) => {
+  const { t, language } = wording
+  return (
+    [
+      shownEventResult(version.result, eventType, eventClass),
+      version.points === undefined ? undefined : `${formatPoints(version.points, language)} p`,
+      ...differingExercises(version.tasks, other.tasks).map((exercise) =>
+        exerciseScore(exercise, version, other, [version, other], wording)
+      ),
+      outcomeDiffers(version, other) ? outcomeOf(version, other, t) : undefined,
+      version.judge?.name === other.judge?.name ? undefined : judgeText([version.judge], t),
+    ]
+      .filter(Boolean)
+      .join(' · ') || t('results.conflictNothing')
+  )
 }
 
 /** One version as a post's own: what the post recorded and how the round ended, or that it holds nothing. */
 const describeAtPost = (
-  result: EventResultVersion,
+  version: EventResultVersion,
+  other: EventResultVersion,
   exercises: readonly number[],
-  t: TFunction<'translation'>,
-  language: string
+  wording: Wording
 ) => {
-  const recorded = stationTasks(result.tasks, exercises)
-    .filter(isRecordedTask)
-    .sort((a, b) => a.exercise - b.exercise || a.part - b.part)
-  const scores = [...new Set(recorded.map((task) => task.exercise))].map((exercise) =>
-    exerciseScore(
-      recorded.filter((task) => task.exercise === exercise),
-      t,
-      language
-    )
-  )
+  const recorded = [...new Set(recordedAt(version, exercises).map((task) => task.exercise))]
+  const scores = recorded.map((exercise) => exerciseScore(exercise, version, other, [version], wording))
 
-  return [...scores, outcomeOf(result, t)].filter(Boolean).join(' · ') || t('results.conflictNothing')
+  return (
+    [...scores, outcomeOf(version, other, wording.t)].filter(Boolean).join(' · ') ||
+    wording.t('results.conflictNothing')
+  )
 }
 
 /**
@@ -111,10 +192,11 @@ export const ConflictDialog = ({
   const nameOf = (id: string) => registrationOf(id)?.dog?.name ?? id
   const classOf = (id: string) => registrationOf(id)?.class ?? undefined
 
-  const versionOf = (version: EventResultVersion, id: string) =>
+  const wording = { language: i18n.language, t }
+  const versionOf = (version: EventResultVersion, other: EventResultVersion, id: string) =>
     exercisesOf
-      ? describeAtPost(version, exercisesOf(id), t, i18n.language)
-      : describe(version, i18n.language, eventType, classOf(id))
+      ? describeAtPost(version, other, exercisesOf(id), wording)
+      : describe(version, other, { eventClass: classOf(id), eventType }, wording)
 
   // A post's version is its own tasks', which may have a writer of their own; a post's link gets no names at all.
   // An outcome in dispute that either version has at another post was not that writer's to change, and nothing
@@ -126,9 +208,9 @@ export const ConflictDialog = ({
       : stationWriter(stored.tasks, exercises)
 
   const storedLabel = (conflict: ResultConflict) => {
-    const { id, stored } = conflict
+    const { id, stored, submitted } = conflict
     const who = exercisesOf ? writerAtPost(conflict, exercisesOf(id)) : stored.updatedBy
-    const result = versionOf(stored, id)
+    const result = versionOf(stored, submitted, id)
     return who ? t('results.conflictStored', { result, who }) : t('results.conflictStoredUnnamed', { result })
   }
 
@@ -154,7 +236,9 @@ export const ConflictDialog = ({
                 <FormControlLabel control={<Radio size="small" />} label={storedLabel(conflict)} value="stored" />
                 <FormControlLabel
                   control={<Radio size="small" />}
-                  label={t('results.conflictMine', { result: versionOf(conflict.submitted, conflict.id) })}
+                  label={t('results.conflictMine', {
+                    result: versionOf(conflict.submitted, conflict.stored, conflict.id),
+                  })}
                   value="mine"
                 />
               </RadioGroup>

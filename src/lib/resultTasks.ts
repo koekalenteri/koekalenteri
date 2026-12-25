@@ -344,7 +344,8 @@ export const effectiveJudge = (
  */
 interface StationScopedTask extends TaskAddress {
   updatedAt: string | Date
-  updatedBy: string
+  /** Left out of what a post's link gets. */
+  updatedBy?: string
 }
 
 /**
@@ -478,18 +479,34 @@ export const editVersion = <V extends string | Date>(
 ): V | undefined => (exercises ? stationVersion(stored?.tasks, exercises) : stored?.updatedAt)
 
 const withoutProvenance = <T extends StationScopedTask>({ updatedAt: _at, updatedBy: _by, ...rest }: T) => rest
-const byAddress = (a: TaskAddress, b: TaskAddress) => a.exercise - b.exercise || a.part - b.part
+
+/** Scores in the order of the round: by exercise, then by part. */
+export const byAddress = (a: TaskAddress, b: TaskAddress) => a.exercise - b.exercise || a.part - b.part
+
+/**
+ * Scores as they are compared: without who recorded them and when, in the order of the round. The order they
+ * are listed in is the order they were entered in, which says nothing about the dog (KOE-1707).
+ */
+export const comparableTasks = <T extends StationScopedTask>(tasks: readonly T[]) =>
+  tasks.map(withoutProvenance).sort(byAddress)
 
 /** Whether two rounds say the same thing about one post, ignoring who recorded it and when. */
 export const sameStationTasks = <T extends StationScopedTask>(
   a: readonly T[] | undefined,
   b: readonly T[] | undefined,
   exercises: readonly number[]
-): boolean =>
-  !objectsDiffer(
-    stationTasks(a, exercises).map(withoutProvenance).sort(byAddress),
-    stationTasks(b, exercises).map(withoutProvenance).sort(byAddress)
-  )
+): boolean => !objectsDiffer(comparableTasks(stationTasks(a, exercises)), comparableTasks(stationTasks(b, exercises)))
+
+/** The exercises whose recorded scores two rounds say differently, by number: the score, its reason or its judge. */
+export const differingExercises = <T extends StationScopedTask & TaskRecord>(
+  a: readonly T[] | undefined,
+  b: readonly T[] | undefined
+): number[] => {
+  const [recordedA, recordedB] = [a, b].map((tasks) => (tasks ?? []).filter(isRecordedTask))
+  return [...new Set([...recordedA, ...recordedB].map((task) => task.exercise))]
+    .filter((exercise) => !sameStationTasks(recordedA, recordedB, [exercise]))
+    .sort((x, y) => x - y)
+}
 
 /**
  * Replace one post's tasks and leave the rest of the round as stored.

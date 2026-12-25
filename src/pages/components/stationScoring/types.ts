@@ -2,6 +2,7 @@ import type { ResultCode, SubmittedTask } from '@/lib/results'
 import type { EventResultElimination, EventResultRetirement, EventResultVersion, PublicJudge } from '@/types'
 import { scoresAtPosts } from '@/lib/liveFormat'
 import { canBeStopped, parseEventResultCode } from '@/lib/results'
+import { byAddress } from '@/lib/resultTasks'
 
 /**
  * One task as the secretary has it on screen. Identical to what goes on the wire: the server assigns
@@ -93,7 +94,7 @@ const normalizeEdit = (edit: ResultEdit) => ({
       points: task.points,
       zeroFault: task.zeroFault ?? null,
     }))
-    .sort((a, b) => a.exercise - b.exercise || a.part - b.part),
+    .sort(byAddress),
 })
 
 /**

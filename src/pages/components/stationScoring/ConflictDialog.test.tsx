@@ -49,6 +49,167 @@ describeWithTranslations('fi', () => {
     expect(onChoose).toHaveBeenCalledWith(nomeAConflicts[0].id, choice)
   })
 
+  /** Two versions of a whole result, told apart by what they disagree about (KOE-1707). */
+  describe('a whole result', () => {
+    const at = new Date('2026-10-21T10:00:00Z')
+    const task = (exercise: number, points: number | null, more: object = {}) => ({
+      exercise,
+      part: 0,
+      points,
+      updatedAt: at,
+      ...more,
+    })
+    const [first, second] = [
+      { id: 1, name: 'Tuomari 1' },
+      { id: 2, name: 'Tuomari 2' },
+    ]
+    const renderVersions = (
+      stored: Partial<EventResultVersion>,
+      submitted: Partial<EventResultVersion>,
+      eventType = 'NOWT'
+    ) =>
+      render(
+        <ConflictDialog
+          choices={{}}
+          conflicts={[{ id: 'dog', stored: { updatedAt: at, ...stored }, submitted: { updatedAt: at, ...submitted } }]}
+          event={{ eventType }}
+          onChoose={() => {}}
+          onClose={() => {}}
+          onResolve={async () => {}}
+          registrations={[{ class: 'ALO', dog: { name: 'Rekku' }, id: 'dog' }]}
+        />
+      )
+    const scored = { points: 45, result: 'ALO1' }
+
+    it.each<[string, Partial<EventResultVersion>, Partial<EventResultVersion>, string, string]>([
+      [
+        'the exercises whose scores differ, and not the equal one, under the same sum',
+        { ...scored, tasks: [task(1, 15), task(2, 15), task(3, 15)] },
+        { ...scored, tasks: [task(3, 15), task(2, 10), task(1, 20)] },
+        'ALO1 · 45 p · Rasti 1: 15 p · Rasti 2: 15 p',
+        'ALO1 · 45 p · Rasti 1: 20 p · Rasti 2: 10 p',
+      ],
+      [
+        'an exercise only one of them has, on both sides',
+        { points: 15, tasks: [task(1, 15)] },
+        { points: 15, tasks: [task(1, 15), task(2, 0)] },
+        '15 p · Rasti 2: – p',
+        '15 p · Rasti 2: 0 p',
+      ],
+      [
+        'which part of a split exercise is scored',
+        { points: 8, tasks: [task(1, 8)] },
+        { points: 8, tasks: [task(1, 8, { part: 1 })] },
+        '8 p · Rasti 1: 8 + – p',
+        '8 p · Rasti 1: – + 8 p',
+      ],
+      [
+        "a zero's reason",
+        { points: 0, tasks: [task(1, 0, { zeroFault: 'eyeWipe' })] },
+        { points: 0, tasks: [task(1, 0)] },
+        '0 p · Rasti 1: 0 p (Eye-wipe)',
+        '0 p · Rasti 1: 0 p',
+      ],
+      [
+        'the judge of an exercise',
+        { points: 15, tasks: [task(1, 15, { judge: first })] },
+        { points: 15, tasks: [task(1, 15, { judge: second })] },
+        '15 p · Rasti 1: 15 p (tuomari Tuomari 1)',
+        '15 p · Rasti 1: 15 p (tuomari Tuomari 2)',
+      ],
+      [
+        'that only one of them names the judge of an exercise',
+        { points: 15, tasks: [task(1, 15, { judge: first })] },
+        { points: 15, tasks: [task(1, 15)] },
+        '15 p · Rasti 1: 15 p (tuomari Tuomari 1)',
+        '15 p · Rasti 1: 15 p (tuomari –)',
+      ],
+      [
+        'the judge of both parts of an exercise once',
+        { points: 15, tasks: [task(1, 8, { judge: first }), task(1, 7, { judge: first, part: 1 })] },
+        { points: 15, tasks: [task(1, 8, { judge: second }), task(1, 7, { judge: second, part: 1 })] },
+        '15 p · Rasti 1: 8 + 7 p (tuomari Tuomari 1)',
+        '15 p · Rasti 1: 8 + 7 p (tuomari Tuomari 2)',
+      ],
+      [
+        'no judge where each part has the same one in both',
+        { points: 15, tasks: [task(1, 8, { judge: first }), task(1, 7, { judge: second, part: 1 })] },
+        { points: 14, tasks: [task(1, 8, { judge: first }), task(1, 6, { judge: second, part: 1 })] },
+        '15 p · Rasti 1: 8 + 7 p',
+        '14 p · Rasti 1: 8 + 6 p',
+      ],
+      [
+        'how the round ended',
+        { elimination: { exercise: 2, fault: 'hardMouth' }, points: 15, result: 'ALO0', tasks: [task(1, 15)] },
+        { points: 15, result: 'ALO0', retirement: { cause: 'judgeStopped', exercise: 2 }, tasks: [task(1, 15)] },
+        'ALO0 · 15 p · Riistan vahingoittaminen',
+        'ALO0 · 15 p · Tuomari keskeytti kokeen',
+      ],
+      [
+        'no ending where both have the same one',
+        { elimination: { exercise: 2, fault: 'hardMouth' }, points: 15, result: 'ALO0' },
+        { elimination: { exercise: 2, fault: 'hardMouth' }, points: 10, result: 'ALO0' },
+        'ALO0 · 15 p',
+        'ALO0 · 10 p',
+      ],
+      [
+        'an ending only one of them has, without its exercise',
+        { elimination: { exercise: 2, fault: 'hardMouth' }, points: 15, result: 'ALO0' },
+        { points: 15, result: 'ALO3' },
+        'ALO0 · 15 p · Riistan vahingoittaminen',
+        'ALO3 · 15 p',
+      ],
+      [
+        'the exercise the round ended at',
+        { points: 15, result: 'ALO-', retirement: { cause: 'injury', exercise: 2 }, tasks: [task(1, 15)] },
+        { points: 15, result: 'ALO-', retirement: { cause: 'injury' }, tasks: [task(1, 15)] },
+        'ALO- · 15 p · Koira loukkaantui (Rasti 2)',
+        'ALO- · 15 p · Koira loukkaantui',
+      ],
+      [
+        'the exercises of the same ending at two exercises',
+        { elimination: { exercise: 1, fault: 'hardMouth' }, result: 'ALO0' },
+        { elimination: { exercise: 2, fault: 'hardMouth' }, result: 'ALO0' },
+        'ALO0 · Riistan vahingoittaminen (Rasti 1)',
+        'ALO0 · Riistan vahingoittaminen (Rasti 2)',
+      ],
+      [
+        'that a prize was still in reach of a withdrawn dog',
+        { result: 'ALO-', retirement: { cause: 'handlerChoice', couldStillHavePlaced: true } },
+        { result: 'ALO0', retirement: { cause: 'handlerChoice' } },
+        'ALO- · Ohjaaja keskeytti (Olisi vielä voinut sijoittua palkintosijoille)',
+        'ALO0 · Ohjaaja keskeytti',
+      ],
+      [
+        'only the exercises where a prize was in reach in both',
+        { result: 'ALO-', retirement: { cause: 'handlerChoice', couldStillHavePlaced: true, exercise: 1 } },
+        { result: 'ALO-', retirement: { cause: 'handlerChoice', couldStillHavePlaced: true, exercise: 2 } },
+        'ALO- · Ohjaaja keskeytti (Rasti 1)',
+        'ALO- · Ohjaaja keskeytti (Rasti 2)',
+      ],
+      ['a version that holds nothing', { points: 15 }, {}, '15 p', 'ei kirjausta'],
+    ])('shows %s', (_what, stored, submitted, storedText, submittedText) => {
+      renderVersions(stored, submitted)
+
+      expect(screen.getByLabelText(`Tallennettu: ${storedText}`)).toBeInTheDocument()
+      expect(screen.getByLabelText(`Sinun: ${submittedText}`)).toBeInTheDocument()
+    })
+
+    it('tells two results of a type judged as a whole apart by the judge', () => {
+      renderVersions({ judge: first, result: 'ALO1' }, { judge: second, result: 'ALO1' }, 'NOME-B')
+
+      expect(screen.getByLabelText('Tallennettu: ALO1 · tuomari Tuomari 1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Sinun: ALO1 · tuomari Tuomari 2')).toBeInTheDocument()
+    })
+
+    it('names no judge where the same one gave both results', () => {
+      renderVersions({ judge: first, result: 'ALO1' }, { judge: first, result: 'ALO2' }, 'NOME-B')
+
+      expect(screen.getByLabelText('Tallennettu: ALO1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Sinun: ALO2')).toBeInTheDocument()
+    })
+  })
+
   describe("a post's own view", () => {
     const at = new Date('2026-10-21T10:00:00Z')
     const later = new Date('2026-10-21T11:00:00Z')
@@ -147,6 +308,33 @@ describeWithTranslations('fi', () => {
       )
 
       expect(screen.getByLabelText(label)).toBeInTheDocument()
+    })
+
+    it('names the judges and the exercises of an ending only where they differ', () => {
+      const [first, second] = [
+        { id: 1, name: 'Tuomari 1' },
+        { id: 2, name: 'Tuomari 2' },
+      ]
+      renderAtPost(
+        version({
+          retirement: { cause: 'injury', exercise: 1 },
+          tasks: [task(1, 15, { judge: first }), task(2, 9, { judge: first })],
+        }),
+        version({
+          retirement: { cause: 'injury', exercise: 2 },
+          tasks: [task(1, 15, { judge: second }), task(2, 9, { judge: first })],
+        }),
+        [1, 2]
+      )
+
+      expect(
+        screen.getByLabelText(
+          'Tallennettu: Rasti 1: 15 p (tuomari Tuomari 1) · Rasti 2: 9 p · Koira loukkaantui (Rasti 1)'
+        )
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText('Sinun: Rasti 1: 15 p (tuomari Tuomari 2) · Rasti 2: 9 p · Koira loukkaantui (Rasti 2)')
+      ).toBeInTheDocument()
     })
 
     it('says so of a version that holds nothing, as a post that cleared its score sends', () => {

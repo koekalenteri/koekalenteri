@@ -110,14 +110,6 @@ export default function EventResultsPage() {
     formatOwner
   )
 
-  // The dogs of the class being scored, and — for the conflict dialog — every dog of it: edits
-  // survive a day switch, so a disputed dog may no longer be on screen when the answer comes back.
-  const classRegistrations = useMemo(
-    () =>
-      scorable.filter((reg) => getRegistrationClass(reg, formatOwner) === eventClass).sort(registrationOrder(event)),
-    [eventClass, formatOwner, scorable, event]
-  )
-
   const rows = useMemo(
     () =>
       dayRegistrations
@@ -403,9 +395,19 @@ export default function EventResultsPage() {
   }, [edits, finishSave, saveResults, settleFailedSave, submissionFor])
 
   const handleResolve = useCallback(async () => {
+    const mine = conflicts.filter((conflict) => choices[conflict.id] === 'mine')
+    const leftAsStored = conflicts.filter((conflict) => choices[conflict.id] !== 'mine')
+
+    // A version left to stand is settled whatever becomes of the save below: it goes on the row at once, so the
+    // next save is based on it, and the dialog keeps only the dogs still to be saved (KOE-1707).
+    if (leftAsStored.length) {
+      await storeResults(leftAsStored.map(({ id, stored }) => ({ eventResult: stored, id })))
+      settleEdits((id) => leftAsStored.some((conflict) => conflict.id === id))
+      setConflicts(mine)
+    }
+
     // Only the dogs the secretary decided to overrule are sent again, each based on the version that
     // beat it, so this save is no longer a conflict.
-    const mine = conflicts.filter((conflict) => choices[conflict.id] === 'mine')
     const submissions = mine.map((conflict) => submissionFor(conflict.id, conflict.stored))
 
     if (submissions.length) {
@@ -417,13 +419,11 @@ export default function EventResultsPage() {
         await settleFailedSave(error)
         return
       }
-    } else {
-      settleEdits(() => true)
     }
 
     setConflicts([])
     setChoices({})
-  }, [choices, conflicts, finishSave, saveResults, settleEdits, settleFailedSave, submissionFor])
+  }, [choices, conflicts, finishSave, saveResults, settleEdits, settleFailedSave, storeResults, submissionFor])
 
   if (!event?.id) return <EventNotFound />
 
@@ -588,7 +588,8 @@ export default function EventResultsPage() {
         onChoose={(id, choice) => setChoices((prev) => ({ ...prev, [id]: choice }))}
         onClose={() => setConflicts([])}
         onResolve={handleResolve}
-        registrations={classRegistrations}
+        // Every dog of the trial: edits survive a change of class or day, so a disputed dog may be off the screen.
+        registrations={registrations}
       />
     </Paper>
   )

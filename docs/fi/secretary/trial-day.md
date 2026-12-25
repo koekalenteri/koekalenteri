@@ -240,13 +240,16 @@ varoittaa selain itse.
 
 Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat koiran riviä, kun joku tallentaa saman koiran tuloksia, rivillä näkyvät omat tietosi tallennukseen asti, ja tallennus muuttaa vain ne, joita muutit: toisen tallentamat pisteet ja keskeytys säilyvät tallentajineen, ja rivi näyttää ne tallennuksen jälkeen. Jos sama rasti tai keskeytys on ehditty kirjata muualla toisin kuin itse sen muutit, tallennus pysähtyy ikkunaan
 **{t:results.conflictTitle}**, joka näyttää molemmat versiot ja kysyy, kumpi jää voimaan;
-**{t:results.conflictResolve}** tallentaa valinnat. Ikkuna kertoo, kuka on tallentanut tuloksen viimeksi; yhteen
+**{t:results.conflictResolve}** tallentaa valinnat. Ikkuna kertoo, kuka on tallentanut tuloksen viimeksi, ja näyttää
+kummankin version tuloksen, pisteet ja ne rastit, joiden pisteet, nollan syy tai tuomari eroavat. Se näyttää myös,
+miten kierros päättyi ja kuka koiran tuomitsi, jos versiot eroavat niissä. Yhteen
 suorituspaikkaan rajatussa näkymässä se näyttää vain kyseisen suorituspaikan pisteet ja keskeytyksen ja kertoo,
 kuka on tallentanut ne viimeksi. Tallentajan nimi puuttuu, jos suorituspaikalla ei ole koiralle
 pisteitä tai jos ristiriita koskee keskeytystä, joka on jommassakummassa versiossa kirjattu muualle kuin
-kyseisen suorituspaikan rastille. Muut rivit on tallennettu jo silloin. Jos valintojen
-tallennus epäonnistuu, ikkuna jää auki ja syötetyt pisteet säilyvät; jos koirakko on sillä välin
-kirjattu muualla taas toisin, ikkuna näyttää uuden version. Kun valitset oman versiosi, tallentuvat muokkauksesi ja tallennetun version
+kyseisen suorituspaikan rastille. Muut rivit on tallennettu jo silloin. Kun tallennat valinnan ja
+valittuna on tallennettu versio, se näkyy rivillä heti ja omat muokkauksesi siltä riviltä poistuvat. Jos oman versiosi
+tallennus epäonnistuu, ikkuna jää auki niiden koirakoiden osalta ja syötetyt pisteet säilyvät; jos koirakko on sillä välin
+kirjattu muualla taas toisin, ikkuna näyttää uuden version. Jos valittuna on oma versiosi, tallentuvat muokkauksesi ja tallennetun version
 muut pisteet.
 
 Koko kierroksen tallennus ei muuta rastin kirjaajaa eikä tallennusaikaa, jos rastin tieto ei muutu.
