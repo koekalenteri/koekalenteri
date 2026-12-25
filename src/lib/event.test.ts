@@ -2263,40 +2263,40 @@ describe('registrationDatesOutsideClass', () => {
       }
     )
   })
+})
 
-  describe('classAwardsCertificates (KOE-1704)', () => {
-    it.each([
-      ['NOWT', 'VOI'],
-      ['NOWT SM', 'VOI'],
-      ['NOME-A', undefined],
-      ['NOME-A', null],
-      ['NOME-A SM', undefined],
-      // A classless dog's class as the pages read it (`getRegistrationClass`).
-      ['NOME-A', 'NOME-A'],
-    ])('is true for a dog of %s in class %s', (eventType, eventClass) => {
-      expect(classAwardsCertificates({ eventType }, eventClass)).toEqual(true)
-    })
+describe('classAwardsCertificates (KOE-1704)', () => {
+  it.each([
+    ['NOWT', 'VOI'],
+    ['NOWT SM', 'VOI'],
+    ['NOME-A', undefined],
+    ['NOME-A', null],
+    ['NOME-A SM', undefined],
+    // A classless dog's class as the pages read it (`getRegistrationClass`).
+    ['NOME-A', 'NOME-A'],
+  ])('is true for a dog of %s in class %s', (eventType, eventClass) => {
+    expect(classAwardsCertificates({ eventType }, eventClass)).toEqual(true)
+  })
 
-    it.each([
-      ['NOWT', 'ALO'],
-      ['NOWT', 'AVO'],
-      ['NOWT', undefined],
-      ['NOWT SM', null],
-      ['NOME-B', 'VOI'],
-      ['NOU', undefined],
-      ['', undefined],
-    ])('is false for a dog of %s in class %s', (eventType, eventClass) => {
-      expect(classAwardsCertificates({ eventType }, eventClass)).toEqual(false)
-    })
+  it.each([
+    ['NOWT', 'ALO'],
+    ['NOWT', 'AVO'],
+    ['NOWT', undefined],
+    ['NOWT SM', null],
+    ['NOME-B', 'VOI'],
+    ['NOU', undefined],
+    ['', undefined],
+  ])('is false for a dog of %s in class %s', (eventType, eventClass) => {
+    expect(classAwardsCertificates({ eventType }, eventClass)).toEqual(false)
+  })
 
-    it.each([
-      ['NOME-A', undefined],
-      ['NOWT', 'VOI'],
-    ])('is false for an unofficial trial that follows %s', (officialFormat, eventClass) => {
-      const event = { eventType: 'Epävirallinen', officialFormat }
+  it.each([
+    ['NOME-A', undefined],
+    ['NOWT', 'VOI'],
+  ])('is false for an unofficial trial that follows %s', (officialFormat, eventClass) => {
+    const event = { eventType: 'Epävirallinen', officialFormat }
 
-      expect(classAwardsCertificates(event, eventClass)).toEqual(false)
-    })
+    expect(classAwardsCertificates(event, eventClass)).toEqual(false)
   })
 })
 
