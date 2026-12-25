@@ -1422,6 +1422,40 @@ describe('EventResultsPage', () => {
         expectCleared(injured)
       })
 
+      describe('removed by another writer after the save of a post stored it, while a score of another post waits (KOE-1774)', () => {
+        const injuredHere = { retirement: { cause: 'injury' as const, exercise: 1 } }
+        const removed = new Date('2021-02-10T10:10:00Z')
+        const saveThenRemovedElsewhere = async () => {
+          const user = await render()
+          await score(user, inputsOfDog()[1], '8')
+          await pickScope(user, 'event.station 1')
+          await chooseOutcome(user, 'results.retirement.injury')
+          await saveAndStore(user, { ...stored, ...injuredHere, updatedAt: later })
+          expect(screen.getByText('results.heldScores')).toBeInTheDocument()
+          await savedElsewhere({ ...stored, updatedAt: removed })
+          return user
+        }
+
+        it('stays removed when the whole round saves the score that waited', async () => {
+          const user = await saveThenRemovedElsewhere()
+
+          await pickScope(user, 'results.scopeAll')
+          await save(user)
+
+          expect(lastPoints(2)).toBe(8)
+          expect(lastSubmission()?.eventResult.retirement).toBeUndefined()
+        })
+
+        it('stays removed when the post saves its next score', async () => {
+          const user = await saveThenRemovedElsewhere()
+
+          await retype(user, inputsOfDog()[0], '19')
+          await save(user)
+
+          expectLeftOut(19)
+        })
+      })
+
       describe('taken back after a save whose answer was lost', () => {
         const unscored: EventResult = { updatedAt: atStart, updatedBy: 'Sihteeri' }
         /** Post 1's view, where the secretary records an injury, with a score or alone, and the answer is lost. */
