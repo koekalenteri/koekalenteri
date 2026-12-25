@@ -48,7 +48,6 @@ import {
   exercisesAtPost,
   holdsScore,
   outcomeHeldElsewhere,
-  statedOutcome,
   visitSlots,
 } from '@/lib/resultTasks'
 import { openTurn } from '@/lib/stationTurns'
@@ -419,10 +418,8 @@ export function StationScoring({
         // Where the post is the whole trial, the version is the whole result's, as on the results page.
         basedOn: editVersion(editBase, versionExercises(selected)),
         eventResult: {
-          ...(qualitative
-            ? { elimination: edit.elimination, resultCode: edit.resultCode, retirement: edit.retirement }
-            : {}),
-          ...(statesOutcome ? statedOutcome(edit) : {}),
+          ...(qualitative || statesOutcome ? outcomeOf(edit) : {}),
+          ...(qualitative ? { resultCode: edit.resultCode } : {}),
           tasks: edit.tasks,
           ...(judge ? { judge } : {}),
         },

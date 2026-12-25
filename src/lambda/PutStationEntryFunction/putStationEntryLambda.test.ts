@@ -290,11 +290,18 @@ describe('putStationEntryLambda', () => {
     const version = { updatedAt: at, updatedBy: 'x' }
     const stored = (eventResult: object) => storeRows([{ ...registration('reg-1'), eventResult }])
     /** A save by post 2, which without a running order of its own is exercise 2. */
-    const saveAtPost2 = (eventResult: object, basedOn?: string) => {
+    const saveAtPost2 = (eventResult: object, basedOn?: string, outcomeBasedOn?: object) => {
       mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
       return putStationEntryLambda(
         apiEvent(
-          [{ ...(basedOn ? { basedOn } : {}), eventResult, id: 'reg-1' }],
+          [
+            {
+              ...(basedOn ? { basedOn } : {}),
+              eventResult,
+              id: 'reg-1',
+              ...(outcomeBasedOn ? { outcomeBasedOn } : {}),
+            },
+          ],
           getStationEntryToken('event-1', post2)
         )
       )
@@ -377,9 +384,10 @@ describe('putStationEntryLambda', () => {
     })
 
     it('lets a post clear the outcome at its own exercise', async () => {
-      stored({ tasks: [], ...version, retirement: { cause: 'injury', exercise: 2 } })
+      const own = { retirement: { cause: 'injury', exercise: 2 } }
+      stored({ tasks: [], ...version, ...own })
 
-      await saveAtPost2({ elimination: null, retirement: null, tasks: [{ exercise: 2, points: 15 }] })
+      await saveAtPost2({ tasks: [{ exercise: 2, points: 15 }] }, undefined, own)
 
       expect(mockWrittenResult).toHaveBeenCalledTimes(1)
       expect(mockWrittenResult).not.toHaveBeenCalledWith(
@@ -438,20 +446,8 @@ describe('putStationEntryLambda', () => {
 
       it('is asked about when the page records another one', async () => {
         stored({ tasks: [], ...version, ...recorded })
-        mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
 
-        await putStationEntryLambda(
-          apiEvent(
-            [
-              {
-                eventResult: { elimination: null, retirement: { cause: 'handlerChoice', exercise: 2 }, tasks: [] },
-                id: 'reg-1',
-                outcomeBasedOn: {},
-              },
-            ],
-            getStationEntryToken('event-1', post2)
-          )
-        )
+        await saveAtPost2({ retirement: { cause: 'handlerChoice', exercise: 2 }, tasks: [] }, undefined, {})
 
         expect(mockWrittenResult).not.toHaveBeenCalled()
         expect(mockResponse).toHaveBeenCalledWith(
@@ -471,14 +467,7 @@ describe('putStationEntryLambda', () => {
       // The post recorded it itself, but the answer was lost, so its page still has none (KOE-1491).
       it('is asked about when the page clears it without having seen it stored, and cleared by "mine"', async () => {
         stored({ tasks: [], ...version, ...recorded })
-        mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
-        const clearFrom = (outcomeBasedOn: object) =>
-          putStationEntryLambda(
-            apiEvent(
-              [{ eventResult: { elimination: null, retirement: null, tasks: [] }, id: 'reg-1', outcomeBasedOn }],
-              getStationEntryToken('event-1', post2)
-            )
-          )
+        const clearFrom = (outcomeBasedOn: object) => saveAtPost2({ tasks: [] }, undefined, outcomeBasedOn)
 
         await clearFrom({})
         expect(mockWrittenResult).not.toHaveBeenCalled()
@@ -493,17 +482,20 @@ describe('putStationEntryLambda', () => {
 
       it('reads as already stored when the page sends the same one again', async () => {
         stored({ tasks: [], ...version, ...recorded })
-        mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
 
-        await putStationEntryLambda(
-          apiEvent(
-            [{ eventResult: { elimination: null, ...recorded, tasks: [] }, id: 'reg-1', outcomeBasedOn: {} }],
-            getStationEntryToken('event-1', post2)
-          )
-        )
+        await saveAtPost2({ ...recorded, tasks: [] }, undefined, {})
 
         expect(mockWrittenResult).not.toHaveBeenCalled()
         expect(mockResponse).toHaveBeenCalledWith(200, expect.objectContaining({ saved: [] }), expect.anything())
+      })
+
+      it('is not asked about when the page sends the same one with a new score, which is saved', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+
+        await saveAtPost2({ ...recorded, tasks: [{ exercise: 2, points: 15 }] }, undefined, {})
+
+        expect(mockResponse).toHaveBeenCalledWith(200, expect.anything(), expect.anything())
+        written({ ...recorded, tasks: [expect.objectContaining({ exercise: 2, points: 15 })] })
       })
 
       it.each([['text'], [[]], [{ retirement: 'injury' }], [{ elimination: 1 }]])(

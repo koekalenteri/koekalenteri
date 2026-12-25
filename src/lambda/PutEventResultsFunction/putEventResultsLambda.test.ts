@@ -803,6 +803,24 @@ describe('putEventResultsLambda', () => {
       expect(mockWrittenResult).not.toHaveBeenCalled()
     })
 
+    it("removes a stored elimination the post's save does not hold, since the save is the whole result", async () => {
+      const at = '2026-09-12T10:00:00.000Z'
+      const elimination = { fault: 'aggression' as const, stationId: '1' }
+      storeRows([
+        {
+          ...registration('reg-1', 'ALO'),
+          eventResult: { elimination, judge, result: 'ALO-', updatedAt: at, updatedBy: 'Sihteeri' },
+        },
+      ])
+
+      await putEventResultsLambda(
+        apiEvent([{ basedOn: at, eventResult: { judge, resultCode: '2', tasks: [] }, id: 'reg-1', stationId: '1' }])
+      )
+
+      expect(savedResult()).toMatchObject({ result: 'ALO2' })
+      expect(savedResult()).not.toHaveProperty('elimination')
+    })
+
     it("versions the post's save on the whole result, as the results page does", async () => {
       await putEventResultsLambda(
         apiEvent([
@@ -919,7 +937,7 @@ describe('putEventResultsLambda', () => {
       it('clears the outcome the secretary saw and cleared', async () => {
         storedOutcome(injured)
 
-        await saveAtPost1({ elimination: null, retirement: null }, injured)
+        await saveAtPost1({}, injured)
 
         expect(savedResult()).not.toHaveProperty('retirement')
         expect(savedResult()).not.toHaveProperty('elimination')
@@ -927,12 +945,8 @@ describe('putEventResultsLambda', () => {
       })
 
       it.each([
-        ['records one where there was none', { elimination: null, retirement: { cause: 'illness', exercise: 1 } }, {}],
-        [
-          'clears an earlier one',
-          { elimination: null, retirement: null },
-          { retirement: { cause: 'illness', exercise: 3 } },
-        ],
+        ['records one where there was none', { retirement: { cause: 'illness', exercise: 1 } }, {}],
+        ['clears an earlier one', {}, { retirement: { cause: 'illness', exercise: 3 } }],
       ])('asks when the secretary %s', async (_name, eventResult, outcomeBasedOn) => {
         storedOutcome(injured)
 
@@ -1650,7 +1664,7 @@ describe('putEventResultsLambda', () => {
         storedWith({ retirement: { cause: 'injury', exercise: 1 }, tasks: twoPosts() })
         await save({
           basedOn: second,
-          eventResult: { elimination: null, retirement: null, tasks: [{ exercise: 2, part: 0, points: 12 }] },
+          eventResult: { tasks: [{ exercise: 2, part: 0, points: 12 }] },
           outcomeBasedOn: { retirement: { cause: 'injury', exercise: 1 } },
           stationId: 'post-2',
         })
@@ -1697,7 +1711,8 @@ describe('putEventResultsLambda', () => {
 
         await save({
           basedOn: second,
-          eventResult: { elimination: null, retirement: null, tasks: unstamped(...twoExercises()) },
+          eventResult: { tasks: unstamped(...twoExercises()) },
+          outcomeBasedOn: {},
           stationId: 'post-1',
         })
 

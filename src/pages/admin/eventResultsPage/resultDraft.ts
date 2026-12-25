@@ -13,6 +13,11 @@ import { outcomeOf, sameResultEdit, seededResultEdit } from '../../components/st
 export interface ResultDraft {
   edit: ResultEdit
   version?: EventResult
+  /**
+   * Whether the secretary has changed the outcome, even if back to what it was. It is a change either way: a
+   * save whose answer was lost may have stored the outcome since taken back (KOE-1491).
+   */
+  outcomeTouched?: boolean
 }
 
 /** How the stored string reads back as an edit: by the trial's format (`formatTypeOf`) and the dog's class. */
@@ -34,10 +39,11 @@ export interface RebasedEdit {
  * An edit against what is stored now, one rule at each address of the result: what the edit leaves as it
  * started takes the stored value, what the secretary changed stands, and it is a collision where the stored
  * value has also changed since the start and differs. A round's addresses are its tasks and its outcome, a
- * pair since only one of the two is ever recorded. A qualitative type's result is one address.
+ * pair since only one of the two is ever recorded, and changed once touched (`outcomeTouched`). A
+ * qualitative type's result is one address.
  */
 export const rebaseResultEdit = (
-  { edit, version }: ResultDraft,
+  { edit, outcomeTouched, version }: ResultDraft,
   current: EventResult | undefined,
   reading: ResultReading
 ): RebasedEdit => {
@@ -55,7 +61,7 @@ export const rebaseResultEdit = (
   }
 
   const { collided, tasks } = rebaseTasks(start.tasks, edit.tasks, now.tasks)
-  const untouched = !outcomeDiffers(edit, start)
+  const untouched = !outcomeTouched && !outcomeDiffers(edit, start)
   return {
     collidedExercises: collided,
     edit: { ...outcomeOf(untouched ? now : edit), tasks },

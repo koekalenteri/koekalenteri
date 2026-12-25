@@ -1,5 +1,5 @@
 import type { SubmittedEventResult, SubmittedTask } from '../../lib/results'
-import type { ComparedOutcome, ExerciseSlot, ResultTasksDroppedBody, SubmittedOutcome } from '../../lib/resultTasks'
+import type { ComparedOutcome, ExerciseSlot, ResultTasksDroppedBody } from '../../lib/resultTasks'
 import type {
   EventResultElimination,
   EventResultRetirement,
@@ -40,7 +40,6 @@ import {
   outcomeHeldElsewhere,
   reconcileRoundTasks,
   repeatedAddress,
-  resolveOutcome,
   roundsDiffer,
   sameStationTasks,
   stampTasks,
@@ -130,11 +129,6 @@ interface ResultSubmission {
    * the post may have no score, or the outcome be at another post. Only compared with the stored one.
    */
   outcomeBasedOn?: ComparedOutcome
-}
-
-/** A submission as received, its outcome not yet resolved against the stored one (`withOutcome`). */
-type ReceivedSubmission = Omit<ResultSubmission, 'eventResult'> & {
-  eventResult: Omit<ResultSubmission['eventResult'], keyof SubmittedOutcome> & SubmittedOutcome
 }
 
 /**
@@ -272,10 +266,6 @@ const pickElimination = (value: unknown, eventType: string): EventResultEliminat
   }
 }
 
-/** A stated half of the outcome: `null` says there is none, which is not the same as leaving it out. */
-const pickHalf = <T>(value: unknown, pick: (value: unknown) => T): T | null | undefined =>
-  value === undefined || value === null ? value : pick(value)
-
 const pickBaseHalf = (value: unknown): object | undefined => {
   if (value === undefined || value === null) return undefined
   if (!isRecord(value)) throw new LambdaError(422, 'Malformed outcomeBasedOn')
@@ -336,7 +326,7 @@ const pickSubmittedResult = (
   value: unknown,
   confirmedEvent: JsonConfirmedEvent,
   judges: PublicJudge[]
-): ReceivedSubmission['eventResult'] => {
+): ResultSubmission['eventResult'] => {
   if (!isRecord(value)) throw new LambdaError(422, 'Malformed result submission')
 
   const eventType = formatTypeOf(confirmedEvent)
@@ -359,22 +349,20 @@ const pickSubmittedResult = (
 
   const tasks = pickTasks(value.tasks, eventType, judges)
   const judge = resolveJudge(value.judge, judges)
-  const elimination = pickHalf(value.elimination, (half) => pickElimination(half, eventType))
-  const retirement = pickHalf(value.retirement, (half) => pickRetirement(half, eventType))
 
   return {
     ...(tasks ? { tasks } : {}),
     ...(resultCode ? { resultCode } : {}),
     ...(typeof value.cert === 'boolean' ? { cert: value.cert } : {}),
     ...(typeof value.resCert === 'boolean' ? { resCert: value.resCert } : {}),
-    ...(elimination === undefined ? {} : { elimination }),
-    ...(retirement === undefined ? {} : { retirement }),
+    ...(value.elimination != null ? { elimination: pickElimination(value.elimination, eventType) } : {}),
+    ...(value.retirement != null ? { retirement: pickRetirement(value.retirement, eventType) } : {}),
     ...(judge ? { judge } : {}),
     ...(typeof value.notes === 'string' ? { notes: value.notes } : {}),
   }
 }
 
-export const parseSubmissions = (body: string | null, confirmedEvent: JsonConfirmedEvent): ReceivedSubmission[] => {
+export const parseSubmissions = (body: string | null, confirmedEvent: JsonConfirmedEvent): ResultSubmission[] => {
   const parsed = parseJSONWithFallback(body, [])
   if (!Array.isArray(parsed)) return []
   if (parsed.length > MAX_RESULT_SUBMISSIONS) {
@@ -382,7 +370,7 @@ export const parseSubmissions = (body: string | null, confirmedEvent: JsonConfir
   }
 
   const judges = knownJudges(confirmedEvent)
-  const submissions: ReceivedSubmission[] = []
+  const submissions: ResultSubmission[] = []
   const ids = new Set<string>()
 
   for (const value of parsed) {
@@ -404,21 +392,6 @@ export const parseSubmissions = (body: string | null, confirmedEvent: JsonConfir
 }
 
 type RoundOutcomes = Pick<SubmittedEventResult, 'elimination' | 'retirement'>
-
-/**
- * The submission with the outcome it leaves (`resolveOutcome`). A post's save of a scored round that states
- * none keeps the one stored, since another writer may have recorded it after the post's page was read
- * (KOE-1491); a whole round, or a type judged as a whole, that states none has none.
- */
-const withOutcome = (
-  received: ReceivedSubmission,
-  postOfRound: boolean,
-  stored: RoundOutcomes | undefined
-): ResultSubmission => {
-  const { elimination, retirement, ...rest } = received.eventResult
-  const outcome = resolveOutcome({ elimination, retirement }, postOfRound ? stored : undefined)
-  return { ...received, eventResult: { ...rest, ...outcome } }
-}
 
 /**
  * The outcome a post's save leaves on a round scored at posts (KOE-1615). A post sets, changes or clears
@@ -520,10 +493,24 @@ const outcomeContested = (
 ): boolean =>
   outcomeBasedOn !== undefined && outcomeDiffers(stored, outcomeBasedOn) && outcomeDiffers(stored, eventResult)
 
+/**
+ * A post's save with the outcome it leaves. One that states neither an outcome nor what it was changed from
+ * keeps the stored pair, since another writer may have recorded it after the post's page was read (KOE-1491).
+ */
+const withStoredOutcome = (submission: ResultSubmission, stored: RoundOutcomes | undefined): ResultSubmission => {
+  const { eventResult, outcomeBasedOn } = submission
+  if (outcomeBasedOn || eventResult.elimination || eventResult.retirement) return submission
+  const { elimination, retirement } = stored ?? {}
+  return {
+    ...submission,
+    eventResult: { ...eventResult, ...(elimination ? { elimination } : {}), ...(retirement ? { retirement } : {}) },
+  }
+}
+
 const classifySubmission = (
   confirmedEvent: JsonConfirmedEvent,
   registration: JsonRegistration,
-  submission: ResultSubmission,
+  received: ResultSubmission,
   timestamp: string,
   userName: string
 ): SubmissionOutcome => {
@@ -531,7 +518,8 @@ const classifySubmission = (
   // A post's slice of a scored round is its tasks, the exercises the dog's group does there. Where
   // nothing is scored the post is the whole trial, and its submission is the whole result, compared,
   // versioned and merged as one.
-  const stationId = scoresAtPosts(formatTypeOf(confirmedEvent)) ? submission.stationId : undefined
+  const stationId = scoresAtPosts(formatTypeOf(confirmedEvent)) ? received.stationId : undefined
+  const submission = stationId ? withStoredOutcome(received, stored) : received
   const exercises = stationId ? stationExercises(confirmedEvent, registration, stationId) : []
   const renewed = outcomeExercises(
     stored,
@@ -656,17 +644,15 @@ interface SubmissionContext {
 /**
  * Everything a submission may be refused for before anything is written, and what it turns out to be
  * against this reading of its dog. A post's submission is resolved and scoped against the same reading: the
- * outcome it leaves depends on the one stored (`withOutcome`, `stationScopedSubmission`).
+ * outcome it leaves depends on the one stored (`stationScopedSubmission`, `withStoredOutcome`).
  */
 const planSubmission = (
   { confirmedEvent, stationId, timestamp, userName }: SubmissionContext,
   registration: JsonRegistration | undefined,
-  received: ReceivedSubmission
+  received: ResultSubmission
 ): PlannedSubmission => {
   if (!registration) throw new LambdaError(404, `Registration '${received.id}' not found`)
-  const postOfRound = Boolean(stationId ?? received.stationId) && scoresAtPosts(formatTypeOf(confirmedEvent))
-  const resolved = withOutcome(received, postOfRound, registration.eventResult)
-  const submission = stationId ? stationScopedSubmission(resolved, stationId, confirmedEvent, registration) : resolved
+  const submission = stationId ? stationScopedSubmission(received, stationId, confirmedEvent, registration) : received
 
   // A reserve never called up and a cancelled entry have no round to record. The views do not offer
   // them a row, so this is a client working from a list that has moved on since it loaded — refusing
@@ -710,7 +696,7 @@ const planSubmission = (
 const settleSubmission = async (
   eventId: string,
   context: SubmissionContext,
-  received: ReceivedSubmission,
+  received: ResultSubmission,
   planned: PlannedSubmission
 ): Promise<PlannedSubmission> => {
   // The save as it last lost, a conflict with the result it was written over. Every attempt after the first
@@ -748,7 +734,7 @@ export const processResultSubmissions = async (
   eventId: string,
   confirmedEvent: JsonConfirmedEvent,
   registrations: readonly JsonRegistration[],
-  submissions: readonly ReceivedSubmission[],
+  submissions: readonly ResultSubmission[],
   userName: string,
   stationId?: string
 ): Promise<ProcessedResultSubmissions> => {

@@ -1,6 +1,6 @@
 import type { KcPreviewResponse, KcSendResponse } from '../lib/kennelliittoResults'
 import type { SubmittedEventResult, SubmittedTask } from '../lib/results'
-import type { ComparedOutcome, SubmittedOutcome } from '../lib/resultTasks'
+import type { ComparedOutcome } from '../lib/resultTasks'
 import type {
   AuditRecord,
   CollectionResponse,
@@ -258,8 +258,7 @@ export const getRegistrationTransactions = async (
 export interface EventResultSubmission {
   id: string
   /** Tasks go up without provenance: the server assigns it, since it decides what a competing edit is. */
-  eventResult: Omit<SubmittedEventResult, 'tasks' | keyof SubmittedOutcome> &
-    SubmittedOutcome & { tasks?: SubmittedTask[] }
+  eventResult: Omit<SubmittedEventResult, 'tasks'> & { tasks?: SubmittedTask[] }
   /** Scopes the submission to one post, so a parallel post's scores are merged rather than replaced. */
   stationId?: string
   /** The version this edit was made against: the post's own when scoped, the whole result otherwise. */

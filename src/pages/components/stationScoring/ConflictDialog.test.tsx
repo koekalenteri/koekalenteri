@@ -59,6 +59,7 @@ describeWithTranslations('fi', () => {
       updatedAt: at,
       ...more,
     })
+    const injuredAt = (exercise: number) => ({ retirement: { cause: 'injury' as const, exercise } })
     const version = (more: Partial<EventResultVersion>): EventResultVersion => ({ updatedAt: at, ...more })
     const renderAtPost = (stored: EventResultVersion, submitted: EventResultVersion, exercises = [1]) =>
       render(
@@ -117,21 +118,35 @@ describeWithTranslations('fi', () => {
     it.each([
       [
         "names nobody for a disputed outcome of another post, which the post's writer did not record",
+        injuredAt(3),
         {},
-        'Tallennettu',
+        'Tallennettu: Rasti 1: 15 p · Koira loukkaantui',
+      ],
+      [
+        "names nobody where another post's outcome was cleared while this view changed it",
+        {},
+        injuredAt(3),
+        'Tallennettu: Rasti 1: 15 p',
+      ],
+      [
+        "names the post's writer for a disputed outcome at the post's own exercise",
+        injuredAt(1),
+        { retirement: { cause: 'illness' as const, exercise: 1 } },
+        'Tallennettu (Paikka 1): Rasti 1: 15 p · Koira loukkaantui',
       ],
       [
         "names the writer of the post's scores where both versions have the other post's outcome",
-        { retirement: { cause: 'injury' as const, exercise: 3 } },
-        'Tallennettu (Paikka 1)',
+        injuredAt(3),
+        injuredAt(3),
+        'Tallennettu (Paikka 1): Rasti 1: 15 p · Koira loukkaantui',
       ],
-    ])('%s (KOE-1491)', (_name, mine, label) => {
+    ])('%s (KOE-1491)', (_name, theirs, mine, label) => {
       renderAtPost(
-        version({ retirement: { cause: 'injury', exercise: 3 }, tasks: [task(1, 15, { updatedBy: 'Paikka 1' })] }),
+        version({ ...theirs, tasks: [task(1, 15, { updatedBy: 'Paikka 1' })] }),
         version({ ...mine, tasks: [task(1, 18)] })
       )
 
-      expect(screen.getByLabelText(`${label}: Rasti 1: 15 p · Koira loukkaantui`)).toBeInTheDocument()
+      expect(screen.getByLabelText(label)).toBeInTheDocument()
     })
 
     it('says so of a version that holds nothing, as a post that cleared its score sends', () => {
