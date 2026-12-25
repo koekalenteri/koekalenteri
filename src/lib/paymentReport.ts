@@ -1,0 +1,127 @@
+import type {
+  JsonDogEvent,
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
+  JsonRegistration,
+  PaymentReportRow,
+  SettledTransaction,
+} from '../types'
+import { EMAIL_REFUND_PROVIDER, hasMoneyMoved, paymentPayerName } from './payment'
+import { trimmedName } from './registration'
+
+/**
+ * The payment a refund returns, among its registration's transactions: the one whose line the refund
+ * names by `stamp`. A refund without lines names none; it is the only settled payment's when there is
+ * exactly one, and otherwise undefined rather than a guess.
+ */
+export const findRefundedPayment = (
+  refund: Pick<JsonRefundTransaction, 'items'>,
+  transactions: readonly (JsonPaymentTransaction | JsonRefundTransaction)[]
+): JsonPaymentTransaction | undefined => {
+  const payments = transactions.filter((transaction) => transaction.type === 'payment')
+  const stamps = new Set(refund.items?.map((item) => item.stamp))
+  if (stamps.size) return payments.find((payment) => payment.items?.some((item) => stamps.has(item.stamp)))
+
+  const settled = payments.filter(hasMoneyMoved)
+  return settled.length === 1 ? settled[0] : undefined
+}
+
+interface PaymentReportSource {
+  event: Pick<JsonDogEvent, 'endDate' | 'eventType' | 'id' | 'name' | 'names' | 'startDate'>
+  /** The payment a refund returns (`findRefundedPayment`); none for a payment. */
+  refundedPayment?: JsonPaymentTransaction
+  registration: Pick<JsonRegistration, 'dog' | 'handler' | 'payer'>
+  transaction: SettledTransaction
+}
+
+/**
+ * The payer on record: the transaction's own, and for a refund that names no one its payment's, whom
+ * the money went back to. Not for an email refund: that one went to the entry's payer at that moment,
+ * who need not be the one who paid.
+ */
+const recordedPayerName = (transaction: SettledTransaction, refundedPayment?: JsonPaymentTransaction) => {
+  const payerName = paymentPayerName(transaction)
+  if (payerName || !refundedPayment || transaction.provider === EMAIL_REFUND_PROVIDER) return payerName
+  return paymentPayerName(refundedPayment)
+}
+
+/**
+ * A transaction as a row of the payment report. It names only what the report shows of the event and
+ * the entry. A refund takes the bank reference from its payment. Where no payer is on record
+ * (`recordedPayerName`), the entry's payer of today is given apart, as `currentPayerName`.
+ */
+export const toPaymentReportRow = ({
+  event,
+  refundedPayment,
+  registration,
+  transaction,
+}: PaymentReportSource): PaymentReportRow => {
+  const { provider, reference, statusAt, transactionId } = transaction
+  const { endDate, eventType, id, name, names, startDate } = event
+  const payerName = recordedPayerName(transaction, refundedPayment)
+  const common = {
+    currentPayerName: payerName ? undefined : trimmedName(registration.payer),
+    dogName: registration.dog.name,
+    event: { endDate, eventType, id, name, names, startDate },
+    handlerName: registration.handler?.name,
+    payerName,
+    provider,
+    reference,
+    settledAt: statusAt,
+    transactionId,
+  }
+
+  if (transaction.type === 'refund') {
+    return {
+      ...common,
+      amount: -transaction.amount,
+      bankReference: refundedPayment?.bankReference,
+      handlingCost: transaction.handlingCost,
+      paymentTransactionId: refundedPayment?.transactionId,
+      type: 'refund',
+    }
+  }
+
+  return {
+    ...common,
+    amount: transaction.amount,
+    bankReference: transaction.bankReference,
+    duplicate: transaction.duplicatePaymentAt ? true : undefined,
+    type: 'payment',
+  }
+}
+
+interface PaymentReportSum {
+  amount: number
+  count: number
+}
+
+/** The report's totals, all in cents. */
+interface PaymentReportTotals {
+  /** Handling fees kept from the refunds. Shown apart: that money never moved, so `net` leaves it out. */
+  handlingCost: number
+  /** Payments less refunds. */
+  net: number
+  payments: PaymentReportSum
+  /** What was sent back, as a positive amount. */
+  refunds: PaymentReportSum
+}
+
+export const paymentReportTotals = (
+  rows: readonly Pick<PaymentReportRow, 'amount' | 'handlingCost' | 'type'>[]
+): PaymentReportTotals => {
+  const totals: PaymentReportTotals = {
+    handlingCost: 0,
+    net: 0,
+    payments: { amount: 0, count: 0 },
+    refunds: { amount: 0, count: 0 },
+  }
+  for (const { amount, handlingCost = 0, type } of rows) {
+    const sum = type === 'refund' ? totals.refunds : totals.payments
+    sum.amount += Math.abs(amount)
+    sum.count += 1
+    totals.handlingCost += handlingCost
+    totals.net += amount
+  }
+  return totals
+}

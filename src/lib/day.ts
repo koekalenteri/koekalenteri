@@ -237,6 +237,12 @@ export const currentYear = (zone: string): number => yearOf(new Date(), zone)
 /** The month of a day as `yyyy-MM`: the key the statistics bucket by. */
 export const monthKeyOf = (day: DayKey): string => day.slice(0, 7)
 
+/** The first and the last day of a month written `yyyy-MM`, or undefined when the text names no month. */
+export const monthDays = (month: string): { first: DayKey; last: DayKey } | undefined => {
+  const first = `${month}-01`
+  return isDayKey(first) ? { first, last: addDays(addMonths(first, 1), -1) } : undefined
+}
+
 /**
  * The instant moved by whole calendar days of `zone`, keeping its wall-clock time there: midnight
  * stays midnight and 23:59:59.999 stays so across a change of time, where 24-hour steps would land

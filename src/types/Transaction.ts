@@ -1,4 +1,5 @@
 import type { AuditUserSource } from './Database'
+import type { JsonDogEvent } from './Event'
 import type { CreatePaymentResponse } from './paytrail'
 
 /**
@@ -90,3 +91,47 @@ export interface JsonRefundTransaction extends JsonTransaction {
 
 /** A payment or refund whose money has moved (`hasMoneyMoved`), as `readSettledTransactions` reads them. */
 export type SettledTransaction = (JsonPaymentTransaction | JsonRefundTransaction) & { status: 'ok'; statusAt: string }
+
+/** One settled payment or refund as the club's monthly payment report lists it (KOE-1527). */
+export interface PaymentReportRow {
+  transactionId: string
+  type: 'payment' | 'refund'
+  /** When the money moved, as this application learned it: an ISO instant. */
+  settledAt: string
+  /** Cents, negative for a refund. */
+  amount: number
+  /** The handling fee kept from a refund, in cents. It never moved, so it is in no `amount`. */
+  handlingCost?: number
+  provider?: string
+  /** The payment's reference at the provider; a refund has its payment's. */
+  bankReference?: string
+  /** On a refund, the payment it returns; absent when the stored rows do not tell which one. */
+  paymentTransactionId?: string
+  /** `eventId:registrationId`. */
+  reference: string
+  /** A payment charged twice: the dog's place was already paid for. */
+  duplicate?: boolean
+  event: Pick<JsonDogEvent, 'endDate' | 'eventType' | 'id' | 'name' | 'names' | 'startDate'>
+  dogName?: string
+  handlerName?: string
+  /**
+   * The payer the transaction records (`paymentPayerName`): on a refund whom it goes to. A refund that
+   * records no one has its payment's payer, except an email refund, which may have gone to another
+   * person. Absent when no name is on record.
+   */
+  payerName?: string
+  /**
+   * The entry's payer as it is now, only when `payerName` is absent. It may have been edited since the
+   * payment, so it is not known to be who paid: a reader says where the name comes from.
+   */
+  currentPayerName?: string
+}
+
+/** A club's payments and refunds settled in one Finnish calendar month (KOE-1527). */
+export interface PaymentReport {
+  organizerId: string
+  /** `yyyy-MM`. */
+  month: string
+  /** In the order they settled. */
+  rows: PaymentReportRow[]
+}

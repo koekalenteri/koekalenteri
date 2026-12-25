@@ -1,0 +1,224 @@
+import type {
+  JsonDogEvent,
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
+  JsonRegistration,
+  SettledTransaction,
+} from '../types'
+import { describe, expect, it } from 'vitest'
+import { eventWithStaticDates } from '../__mockData__/events'
+import { registrationWithStaticDates } from '../__mockData__/registrations'
+import { findRefundedPayment, paymentReportTotals, toPaymentReportRow } from './paymentReport'
+
+const payment = {
+  amount: 5000,
+  bankReference: '12344',
+  createdAt: '2026-05-01T10:00:00.000Z',
+  items: [{ amount: 5000, stamp: 'line-1' }],
+  payerName: 'Maija Maksaja',
+  provider: 'nordea',
+  reference: 'event:reg',
+  stamp: 'stamp-1',
+  status: 'ok',
+  statusAt: '2026-05-01T10:01:00.000Z',
+  transactionId: 'payment-1',
+  type: 'payment',
+} satisfies JsonPaymentTransaction & SettledTransaction
+
+const otherPayment = {
+  ...payment,
+  items: [{ amount: 5000, stamp: 'line-2' }],
+  stamp: 'stamp-2',
+  transactionId: 'payment-2',
+} satisfies JsonPaymentTransaction & SettledTransaction
+
+const refund = {
+  amount: 4500,
+  createdAt: '2026-06-01T10:00:00.000Z',
+  handlingCost: 500,
+  items: [{ amount: 4500, stamp: 'line-1' }],
+  provider: 'nordea',
+  reference: 'event:reg',
+  stamp: 'stamp-3',
+  status: 'ok',
+  statusAt: '2026-06-01T10:01:00.000Z',
+  transactionId: 'refund-1',
+  type: 'refund',
+  user: 'Sirpa Sihteeri',
+} satisfies JsonRefundTransaction & SettledTransaction
+
+const event: JsonDogEvent = JSON.parse(JSON.stringify(eventWithStaticDates))
+const registration: JsonRegistration = JSON.parse(
+  JSON.stringify({ ...registrationWithStaticDates, payer: { name: 'Uusi Maksaja' } })
+)
+
+describe('findRefundedPayment', () => {
+  it('finds the payment whose line the refund names', () => {
+    expect(findRefundedPayment(refund, [refund, otherPayment, payment])).toBe(payment)
+  })
+
+  it('finds none when no payment has the line the refund names', () => {
+    expect(findRefundedPayment(refund, [refund, otherPayment])).toBeUndefined()
+  })
+
+  it.each([
+    ['the only settled payment', [payment, { ...otherPayment, status: 'fail' as const }], payment],
+    ['none when two payments settled', [payment, otherPayment], undefined],
+    ['none when no payment settled', [{ ...payment, status: 'fail' as const }], undefined],
+  ])('gives a refund without lines %s', (_name, payments, expected) => {
+    expect(findRefundedPayment({ items: undefined }, [refund, ...payments])).toBe(expected)
+  })
+})
+
+describe('toPaymentReportRow', () => {
+  it('lists a payment with its event, dog and recorded payer, and nothing else of the entry', () => {
+    expect(toPaymentReportRow({ event, registration, transaction: payment })).toStrictEqual({
+      amount: 5000,
+      bankReference: '12344',
+      currentPayerName: undefined,
+      dogName: registration.dog.name,
+      duplicate: undefined,
+      event: {
+        endDate: event.endDate,
+        eventType: event.eventType,
+        id: event.id,
+        name: event.name,
+        names: event.names,
+        startDate: event.startDate,
+      },
+      handlerName: registration.handler?.name,
+      payerName: 'Maija Maksaja',
+      provider: 'nordea',
+      reference: 'event:reg',
+      settledAt: '2026-05-01T10:01:00.000Z',
+      transactionId: 'payment-1',
+      type: 'payment',
+    })
+  })
+
+  it('marks a payment charged twice', () => {
+    const transaction = { ...payment, duplicatePaymentAt: '2026-05-01T10:01:00.000Z' }
+
+    expect(toPaymentReportRow({ event, registration, transaction })).toMatchObject({ amount: 5000, duplicate: true })
+  })
+
+  it("gives the entry's payer of now apart when the payment records none", () => {
+    const transaction = { ...payment, payerName: undefined, user: 'Sirpa Sihteeri' }
+
+    const row = toPaymentReportRow({ event, registration, transaction })
+
+    expect(row.payerName).toBeUndefined()
+    expect(row.currentPayerName).toBe('Uusi Maksaja')
+  })
+
+  it('lists a refund as money out, with the bank reference, id and payer of its payment', () => {
+    expect(toPaymentReportRow({ event, refundedPayment: payment, registration, transaction: refund })).toMatchObject({
+      amount: -4500,
+      bankReference: '12344',
+      handlingCost: 500,
+      payerName: 'Maija Maksaja',
+      paymentTransactionId: 'payment-1',
+      settledAt: '2026-06-01T10:01:00.000Z',
+      transactionId: 'refund-1',
+      type: 'refund',
+    })
+  })
+
+  it('names the payer an email refund records, not the one who paid', () => {
+    const transaction = { ...refund, payerName: 'Toinen Maksaja', provider: 'email refund' }
+    const row = toPaymentReportRow({ event, refundedPayment: payment, registration, transaction })
+
+    expect(row.payerName).toBe('Toinen Maksaja')
+    expect(row.currentPayerName).toBeUndefined()
+    expect(row.paymentTransactionId).toBe('payment-1')
+  })
+
+  it("gives the entry's payer of now apart when neither the refund nor its payment records one", () => {
+    const refundedPayment = { ...payment, payerName: undefined }
+    const row = toPaymentReportRow({ event, refundedPayment, registration, transaction: refund })
+
+    expect(row.payerName).toBeUndefined()
+    expect(row.currentPayerName).toBe('Uusi Maksaja')
+  })
+
+  it('does not take the payer of the payment for the one an email refund went to', () => {
+    const transaction = { ...refund, provider: 'email refund' }
+    const row = toPaymentReportRow({ event, refundedPayment: payment, registration, transaction })
+
+    expect(row.payerName).toBeUndefined()
+    expect(row.currentPayerName).toBe('Uusi Maksaja')
+    expect(row.bankReference).toBe('12344')
+    expect(row.paymentTransactionId).toBe('payment-1')
+  })
+
+  it('reads the payer of an older payment from the person it was started as, for it and for its refund', () => {
+    const olderPayment = {
+      ...payment,
+      payerName: undefined,
+      user: 'Maija Maksaja',
+      userSource: 'registration' as const,
+    }
+    const rows = [
+      toPaymentReportRow({ event, registration, transaction: olderPayment }),
+      toPaymentReportRow({ event, refundedPayment: olderPayment, registration, transaction: refund }),
+    ]
+
+    expect(rows.map(({ currentPayerName, payerName }) => ({ currentPayerName, payerName }))).toEqual([
+      { currentPayerName: undefined, payerName: 'Maija Maksaja' },
+      { currentPayerName: undefined, payerName: 'Maija Maksaja' },
+    ])
+  })
+
+  it("gives no payer of now when the entry's payer has a blank name", () => {
+    const row = toPaymentReportRow({
+      event,
+      registration: { dog: registration.dog, payer: { email: 'maksaja@example.com', name: '  ' } },
+      transaction: { ...payment, payerName: undefined },
+    })
+
+    expect(row.payerName).toBeUndefined()
+    expect(row.currentPayerName).toBeUndefined()
+  })
+
+  it('names no payment and no recorded payer on a refund whose payment is not known', () => {
+    const row = toPaymentReportRow({ event, registration, transaction: refund })
+
+    expect(row.amount).toBe(-4500)
+    expect(row.bankReference).toBeUndefined()
+    expect(row.payerName).toBeUndefined()
+    expect(row.paymentTransactionId).toBeUndefined()
+  })
+
+  it('leaves the handler out of an entry that has none', () => {
+    const row = toPaymentReportRow({ event, registration: { dog: registration.dog }, transaction: payment })
+
+    expect(row.handlerName).toBeUndefined()
+  })
+})
+
+describe('paymentReportTotals', () => {
+  it('counts and sums payments and refunds in cents, and keeps the handling fees out of the net', () => {
+    expect(
+      paymentReportTotals([
+        { amount: 5000, type: 'payment' },
+        { amount: 3550, type: 'payment' },
+        { amount: -4500, handlingCost: 500, type: 'refund' },
+        { amount: -1000, type: 'refund' },
+      ])
+    ).toEqual({
+      handlingCost: 500,
+      net: 3050,
+      payments: { amount: 8550, count: 2 },
+      refunds: { amount: 5500, count: 2 },
+    })
+  })
+
+  it('is zero for a month without rows', () => {
+    expect(paymentReportTotals([])).toEqual({
+      handlingCost: 0,
+      net: 0,
+      payments: { amount: 0, count: 0 },
+      refunds: { amount: 0, count: 0 },
+    })
+  })
+})
