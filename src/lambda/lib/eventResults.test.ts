@@ -453,6 +453,14 @@ describe('eventResults', () => {
         ).rejects.toMatchObject({ status: 422 })
       })
 
+      it('leaves an elimination at an exercise a change of layout took away', async () => {
+        const elimination = { exercise: 9, fault: 'hardMouth' as const }
+
+        await save(trial('NOWT'), dog('AVO', { elimination, tasks: [] }), { elimination, tasks: [task(1, 15)] })
+
+        expect(savedResult()).toMatchObject({ elimination, tasks: [expect.objectContaining({ points: 15 })] })
+      })
+
       it("never stops a post's save for what is stored at another post", async () => {
         const stored = dog('VOI', {
           retirement: gone,

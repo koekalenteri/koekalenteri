@@ -99,7 +99,7 @@ export const endedAtExercise = (
 
 /**
  * The exercise an outcome names that the dog's round does not have (`endedAtExercise`) and that is not stored so
- * already, or none (KOE-1708). The entry screens leave it out of a save and the server refuses it.
+ * already, or none (KOE-1708). The results page leaves it out of a save and the server refuses it.
  */
 export const lostExerciseBrought = (
   place: Pick<EventResultRetirement, 'exercise'> | undefined,

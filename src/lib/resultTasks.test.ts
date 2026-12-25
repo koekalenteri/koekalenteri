@@ -669,6 +669,7 @@ describe('outcomeToSave', () => {
     expect(outcomeToSave({ retirement: injury }, { retirement: { ...injury } }, ['post-1'])).toEqual({
       retirement: injury,
     })
+    expect(outcomeToSave({ elimination }, { elimination: { ...elimination } }, ['post-1'])).toEqual({ elimination })
   })
 
   it('has nothing to say of a round that was scored', () => {

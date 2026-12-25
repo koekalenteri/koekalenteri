@@ -706,7 +706,7 @@ interface SubmissionContext {
 
 /**
  * What a submission turns out to be against this reading of its dog, refused where it cannot be read as a
- * result of the dog at all. What it brings that no screen offers is asked of the plan (`unofferedInSave`).
+ * result of the dog at all. What it brings that no screen offers is asked as it arrives (`planReceived`).
  * A post's submission is resolved and scoped against the same reading: the outcome it leaves depends on the
  * one stored (`stationScopedSubmission`, `withStoredOutcome`).
  */
