@@ -223,8 +223,8 @@ valintana on *{t:results.outcomeAtUnknown}*, mikään rasti ei näy keskeytettyn
 
 Muissa koemuodoissa kentästä kirjataan vain *{t:results.retirement.judgeStopped}*. Tulos on sääntöjen
 mukaan nolla, NOME-A-kokeessa joskus viiva, ja julkaistulla listalla sen perässä on merkintä
-*{t:results.marks.interrupted}*. Jo kirjattu palkintosija ei voi saada keskeytystä rinnalleen; poista
-ensin tulos.
+*{t:results.marks.interrupted}*. Jo kirjattu palkintosija ei voi saada keskeytystä rinnalleen, eikä muissa
+kuin NOME-A-kokeissa viivakaan; poista ensin tulos.
 
 NOME-A-kokeessa keskeytyksen tulos on viiva, jos tuomarit jättivät laatuarvostelun antamatta: ruksaa
 silloin *{t:results.assessmentWithheld}*. Hylkäävästä virheestä tai heikosta kokonaissuorituksesta

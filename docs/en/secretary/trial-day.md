@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 6a44ba
+sourceHash: 082e41
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -216,8 +216,8 @@ the choice is *{t:results.outcomeAtUnknown}*, no exercise shows as not reached.
 
 In the other formats the field records only *{t:results.retirement.judgeStopped}*. The result is a
 nought, as the rules say, or in a NOME-A trial sometimes a dash, and on the published list it carries the
-mark *{t:results.marks.interrupted}*. A prize already recorded cannot take a stop beside it; clear the
-result first.
+mark *{t:results.marks.interrupted}*. A prize already recorded cannot take a stop beside it, and outside
+NOME-A neither can a dash; clear the result first.
 
 In a NOME-A trial the result of a stop is a dash when the judges withheld the quality assessment: tick
 *{t:results.assessmentWithheld}* then. A trial stopped for an eliminating fault or a weak overall
