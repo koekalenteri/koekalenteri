@@ -12,6 +12,7 @@ import { eventWithStaticDates } from '../__mockData__/events'
 import { registrationWithStaticDates } from '../__mockData__/registrations'
 import {
   findRefundedPayment,
+  missingEventsNote,
   paymentReportSpreadsheetRows,
   paymentReportTotals,
   toPaymentReportRow,
@@ -230,6 +231,42 @@ describe('paymentReportTotals', () => {
   })
 })
 
+describe('missingEventsNote', () => {
+  it.each([
+    [
+      'fi',
+      { payments: 1, refunds: 0 },
+      'Kuukaudella on lisäksi 1 maksu, jonka koetta ei löydy Koekalenterista. Yhdistystä ei voi päätellä, joten se ei ole mukana tässä raportissa eikä summissa.',
+    ],
+    [
+      'fi',
+      { payments: 0, refunds: 2 },
+      'Kuukaudella on lisäksi 2 palautusta, joiden koetta ei löydy Koekalenterista. Yhdistystä ei voi päätellä, joten ne eivät ole mukana tässä raportissa eivätkä summissa.',
+    ],
+    [
+      'fi',
+      { payments: 2, refunds: 1 },
+      'Kuukaudella on lisäksi 2 maksua ja 1 palautus, joiden koetta ei löydy Koekalenterista. Yhdistystä ei voi päätellä, joten ne eivät ole mukana tässä raportissa eivätkä summissa.',
+    ],
+    [
+      'en',
+      { payments: 0, refunds: 1 },
+      'The month also has 1 refund whose event is not found in Koekalenteri. The organization cannot be determined, so it is left out of this report and its totals.',
+    ],
+    [
+      'en',
+      { payments: 1, refunds: 2 },
+      'The month also has 1 payment and 2 refunds whose events are not found in Koekalenteri. The organizations cannot be determined, so they are left out of this report and its totals.',
+    ],
+  ] as const)('counts in %s only the kinds there are: %o', (language, eventMissing, expected) => {
+    expect(missingEventsNote(eventMissing, i18next.getFixedT(language))).toBe(expected)
+  })
+
+  it('says nothing when no event is missing', () => {
+    expect(missingEventsNote({ payments: 0, refunds: 0 }, i18next.getFixedT('fi'))).toBeUndefined()
+  })
+})
+
 describe('paymentReportSpreadsheetRows', () => {
   const paid: PaymentReportRow = {
     amount: 5000,
@@ -263,9 +300,15 @@ describe('paymentReportSpreadsheetRows', () => {
     type: 'refund',
   }
 
+  const NONE_MISSING = { payments: 0, refunds: 0 }
+
   /** The sheet as records by its own header, so that a value under a wrong header fails. */
   const sheet = (rows: PaymentReportRow[], language: 'en' | 'fi' = 'fi') => {
-    const [header, ...body] = paymentReportSpreadsheetRows(rows, i18next.getFixedT(language), language)
+    const [header, ...body] = paymentReportSpreadsheetRows(
+      { eventMissing: NONE_MISSING, rows },
+      i18next.getFixedT(language),
+      language
+    )
     return body.map((cells) => Object.fromEntries(cells.map((cell, index) => [header[index], cell])))
   }
 
@@ -314,6 +357,16 @@ describe('paymentReportSpreadsheetRows', () => {
         'Maksajan nimen lähde': undefined,
       }),
     ])
+  })
+
+  it('tells of missing events in a text row of its own, an empty row below the data', () => {
+    const t = i18next.getFixedT('fi')
+    const eventMissing = { payments: 2, refunds: 0 }
+    const withNote = paymentReportSpreadsheetRows({ eventMissing, rows: [paid, refunded] }, t, 'fi')
+    const without = paymentReportSpreadsheetRows({ eventMissing: NONE_MISSING, rows: [paid, refunded] }, t, 'fi')
+
+    expect(without).toHaveLength(3)
+    expect(withNote).toEqual([...without, [], [expect.stringContaining('2 maksua, joiden koetta ei löydy')]])
   })
 
   it('writes the sheet in English', () => {

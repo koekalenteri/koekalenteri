@@ -896,7 +896,16 @@
     },
     "download": "Download Excel",
     "downloadFailed": "Downloading the Excel file failed. Please try again.",
-    "empty": "The organization has no payments or refunds in the chosen month.",
+    "empty": "The report has no payments or refunds for the selected month.",
+    "eventMissing": {
+      "both": "{{payments}} and {{refunds}}",
+      "note_one": "The month also has {{transactions}} whose event is not found in Koekalenteri. The organization cannot be determined, so it is left out of this report and its totals.",
+      "note_other": "The month also has {{transactions}} whose events are not found in Koekalenteri. The organizations cannot be determined, so they are left out of this report and its totals.",
+      "payments_one": "{{count}} payment",
+      "payments_other": "{{count}} payments",
+      "refunds_one": "{{count}} refund",
+      "refunds_other": "{{count}} refunds"
+    },
     "failed": "The payment report could not be loaded.",
     "kind": {
       "duplicate": "Payment charged twice",

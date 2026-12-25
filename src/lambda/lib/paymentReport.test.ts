@@ -1,6 +1,7 @@
 import type { JsonPaymentTransaction, JsonRefundTransaction } from '../../types'
 import { vi } from 'vitest'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
+import { loggedLines } from '../test-utils/logs'
 
 const mockReadEvent = vi.fn()
 const mockReadRegistration = vi.fn()
@@ -68,14 +69,16 @@ describe('getPaymentReport', () => {
     vi.resetAllMocks()
     // The trial is long over when its entry is refunded in November.
     mockReadEvent.mockImplementation(async (id: string) =>
-      asJsonConfirmedEvent({
-        endDate: '2026-06-06',
-        eventType: 'NOU',
-        id,
-        name: 'Kevätkoe',
-        organizer: { id: id === 'event-other' ? 'club-other' : 'club-1' },
-        startDate: '2026-06-06',
-      })
+      id === 'event-gone'
+        ? undefined
+        : asJsonConfirmedEvent({
+            endDate: '2026-06-06',
+            eventType: 'NOU',
+            id,
+            name: 'Kevätkoe',
+            organizer: { id: id === 'event-other' ? 'club-other' : 'club-1' },
+            startDate: '2026-06-06',
+          })
     )
     mockReadRegistration.mockImplementation(async (eventId: string, id: string) =>
       asJsonRegistration({
@@ -109,6 +112,7 @@ describe('getPaymentReport', () => {
     storeTransactions(payment(), refund())
 
     await expect(getPaymentReport('club-1', '2026-11')).resolves.toEqual({
+      eventMissing: { payments: 0, refunds: 0 },
       month: '2026-11',
       organizerId: 'club-1',
       rows: [
@@ -193,10 +197,87 @@ describe('getPaymentReport', () => {
     expect(mockReadTransactionsByReference).toHaveBeenCalledTimes(1)
   })
 
+  describe('with transactions whose event is gone', () => {
+    const lostPayment = payment({
+      amount: 7700,
+      payerName: 'Liisa Lahjoittaja',
+      reference: 'event-gone:reg-7',
+      transactionId: 'payment-lost',
+    })
+    const lostRefund = refund({
+      payerName: 'Liisa Lahjoittaja',
+      reference: 'event-gone:reg-8',
+      statusAt: '2026-05-20T10:00:00.000Z',
+      transactionId: 'refund-lost',
+    })
+    let warnSpy = vi.spyOn(console, 'warn')
+
+    beforeEach(() => {
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+    afterEach(() => warnSpy.mockRestore())
+
+    it('lists the rows it can and counts the payments and the refunds left out', async () => {
+      const lostToo = payment({ reference: 'event-gone:reg-9', transactionId: 'payment-lost-too' })
+      storeTransactions(lostPayment, payment(), lostToo, lostRefund)
+
+      const report = await getPaymentReport('club-1', '2026-05')
+
+      expect(report.eventMissing).toEqual({ payments: 2, refunds: 1 })
+      expect(report.rows.map((row) => row.transactionId)).toEqual(['payment-1'])
+      expect(JSON.stringify(report)).not.toMatch(/Liisa|event-gone|-lost|7700/)
+    })
+
+    it('answers a month that has nothing else', async () => {
+      storeTransactions(lostPayment)
+
+      await expect(getPaymentReport('club-1', '2026-05')).resolves.toEqual({
+        eventMissing: { payments: 1, refunds: 0 },
+        month: '2026-05',
+        organizerId: 'club-1',
+        rows: [],
+      })
+      expect(mockReadRegistration).not.toHaveBeenCalled()
+    })
+
+    it('logs their ids for tracing, and no names', async () => {
+      storeTransactions(lostPayment, payment(), lostRefund)
+
+      await getPaymentReport('club-1', '2026-05')
+
+      expect(loggedLines(warnSpy)).toEqual([
+        expect.objectContaining({
+          message: 'payment report left out transactions whose event is missing',
+          month: '2026-05',
+          transactions: [
+            { eventId: 'event-gone', transactionId: 'payment-lost' },
+            { eventId: 'event-gone', transactionId: 'refund-lost' },
+          ],
+        }),
+      ])
+      expect(JSON.stringify(loggedLines(warnSpy))).not.toMatch(/Liisa|Sirpa|Maija/)
+    })
+
+    it('still fails when the read of the event fails', async () => {
+      storeTransactions(lostPayment, payment())
+      mockReadEvent.mockRejectedValue(new Error('read failed'))
+
+      await expect(getPaymentReport('club-1', '2026-05')).rejects.toThrow('read failed')
+    })
+
+    it('still fails when the registration of an own event is missing', async () => {
+      storeTransactions(lostPayment, payment())
+      mockReadRegistration.mockResolvedValue(undefined)
+
+      await expect(getPaymentReport('club-1', '2026-05')).rejects.toThrow("Registration 'event-1:reg-1'")
+    })
+  })
+
   it('has no rows for a month without transactions', async () => {
     storeTransactions()
 
     await expect(getPaymentReport('club-1', '2026-05')).resolves.toEqual({
+      eventMissing: { payments: 0, refunds: 0 },
       month: '2026-05',
       organizerId: 'club-1',
       rows: [],
@@ -216,7 +297,6 @@ describe('getPaymentReport', () => {
   })
 
   it.each([
-    ['event', mockReadEvent, "Event 'event-1' of a settled transaction was not found"],
     ['registration', mockReadRegistration, "Registration 'event-1:reg-1' of a settled transaction was not found"],
     ["refund's payment", mockReadTransactionsByReference, "Transactions of 'event-1:reg-1' were not read"],
   ])('fails when the read of the %s answers nothing', async (_name, read, message) => {

@@ -5,6 +5,7 @@ export const createPayment = vi.fn<typeof payment.createPayment>()
 export const createRefund = vi.fn<typeof payment.createRefund>()
 
 export const getPaymentReport = vi.fn<typeof payment.getPaymentReport>(async (organizerId, month) => ({
+  eventMissing: { payments: 0, refunds: 0 },
   month,
   organizerId,
   rows: [],

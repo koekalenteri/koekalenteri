@@ -896,7 +896,16 @@
     },
     "download": "Lataa Excel",
     "downloadFailed": "Excel-tiedoston lataus epäonnistui. Yritä uudelleen.",
-    "empty": "Yhdistyksellä ei ole maksuja eikä palautuksia valitussa kuussa.",
+    "empty": "Raportissa ei ole maksuja eikä palautuksia valitulta kuukaudelta.",
+    "eventMissing": {
+      "both": "{{payments}} ja {{refunds}}",
+      "note_one": "Kuukaudella on lisäksi {{transactions}}, jonka koetta ei löydy Koekalenterista. Yhdistystä ei voi päätellä, joten se ei ole mukana tässä raportissa eikä summissa.",
+      "note_other": "Kuukaudella on lisäksi {{transactions}}, joiden koetta ei löydy Koekalenterista. Yhdistystä ei voi päätellä, joten ne eivät ole mukana tässä raportissa eivätkä summissa.",
+      "payments_one": "{{count}} maksu",
+      "payments_other": "{{count}} maksua",
+      "refunds_one": "{{count}} palautus",
+      "refunds_other": "{{count}} palautusta"
+    },
     "failed": "Maksuraportin haku epäonnistui.",
     "kind": {
       "duplicate": "Kahteen kertaan veloitettu maksu",

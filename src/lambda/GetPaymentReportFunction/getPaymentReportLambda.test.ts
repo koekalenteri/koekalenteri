@@ -68,6 +68,7 @@ describe('getPaymentReportLambda', () => {
 
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body)).toMatchObject({
+      eventMissing: { payments: 0, refunds: 0 },
       month: '2026-05',
       organizerId: 'club-1',
       rows: [{ amount: 5000, payerName: 'Maija Maksaja', transactionId: 'payment-1' }],

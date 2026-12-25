@@ -84,7 +84,8 @@ vi.mock(import('../../api/organizer'), async (importOriginal) => ({
   getAdminOrganizers: async () => [{ id: '1', name: 'Hämeen Noutajat ry' }],
 }))
 
-const report = (reportRows: PaymentReportRow[]): PaymentReport => ({
+const report = (reportRows: PaymentReportRow[], eventMissing = { payments: 0, refunds: 0 }): PaymentReport => ({
+  eventMissing,
   month: '2026-11',
   organizerId: '1',
   rows: reportRows,
@@ -134,8 +135,18 @@ it('says that the month has no payments (KOE-1527)', async () => {
   vi.mocked(getPaymentReport).mockResolvedValue(report([]))
   const screen = await renderPage('fi', 900)
 
-  await expect.element(screen.getByText(/ei ole maksuja eikä palautuksia/)).toBeVisible()
+  await expect
+    .element(screen.getByText('Raportissa ei ole maksuja eikä palautuksia valitulta kuukaudelta.'))
+    .toBeVisible()
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-empty')
+})
+
+it('tells of payments and refunds whose event is missing (KOE-1527)', async () => {
+  vi.mocked(getPaymentReport).mockResolvedValue(report(rows, { payments: 2, refunds: 1 }))
+  const screen = await renderPage()
+
+  await expect.element(screen.getByText(/2 maksua ja 1 palautus, joiden koetta ei löydy/)).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-event-missing')
 })
 
 it('says that the report could not be loaded (KOE-1527)', async () => {

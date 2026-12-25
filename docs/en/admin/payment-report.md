@@ -8,7 +8,7 @@ covers:
   - src/lib/paymentReport.ts
   - src/lambda/lib/paymentReport.ts
   - src/lambda/GetPaymentReportFunction/**
-sourceHash: 581a27
+sourceHash: e345b1
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -37,6 +37,9 @@ report.
 - A payment that failed or was left unfinished is not included, because no money moved.
 - The report belongs to the club that organizes the trial now. If the organizer was changed after the
   payment, the payment is in the new organizer's report.
+- If the report tells of payments or refunds whose event is not found, Koekalenteri no longer has the
+  trial's details. The organizer cannot be determined, so every club sees the same note. If the sums
+  differ from Paytrail's report, check there whether the missing payment or refund is yours.
 
 The month's totals are above the table:
 

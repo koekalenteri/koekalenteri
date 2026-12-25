@@ -35,6 +35,10 @@ kuukauden. Kun marraskuussa palautetaan elokuun kokeen maksu, palautus on marras
 - Epäonnistunut tai kesken jäänyt maksu ei ole mukana, koska rahaa ei ole liikkunut.
 - Raportti kuuluu yhdistykselle, joka on kokeen järjestäjä nyt. Jos järjestäjä on vaihdettu maksun
   jälkeen, maksu on uuden järjestäjän raportissa.
+- Jos raportti kertoo maksuista tai palautuksista, joiden koetta ei löydy, kokeen tietoja ei enää ole
+  Koekalenterissa. Järjestäjää ei voi päätellä, joten sama huomautus näkyy kaikille yhdistyksille. Jos
+  summat eroavat Paytrailin raportista, tarkista sieltä, kuuluuko puuttuva maksu tai palautus
+  yhdistyksellesi.
 
 Taulukon yläpuolella ovat kuukauden summat:
 
