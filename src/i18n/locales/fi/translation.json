@@ -1170,6 +1170,7 @@
       "ANY": "Koepäivänä",
       "DAY": "Päivän varoitusajalla",
       "NO": "En halua olla varasijalla",
+      "THREE_DAYS": "Kolmen päivän varoitusajalla",
       "WEEK": "Viikon varoitusajalla"
     },
     "reserveHelp": "Valitse kuinka lyhyellä varoitusajalla pystyt vielä saapumaan koepaikalle, mikäli saat koepaikan varasijalta.",

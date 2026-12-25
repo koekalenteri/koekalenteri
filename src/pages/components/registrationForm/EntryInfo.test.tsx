@@ -147,6 +147,32 @@ describe('EntryInfo', () => {
     expect(changeHandler).toHaveBeenCalledWith(expect.objectContaining({ class: undefined }))
   })
 
+  it('offers a reserve place at three days notice, between a day and a week (KOE-730)', async () => {
+    const reg = merge(registrationWithStaticDates, {})
+    const changeHandler = vi.fn((props) => Object.assign(reg, props))
+
+    const { user } = renderWithUserEvents(
+      <EntryInfo reg={reg} event={eventWithStaticDates} errorStates={{}} helperTexts={{}} onChange={changeHandler} />,
+      { wrapper: Wrapper },
+      { advanceTimers: vi.advanceTimersByTime }
+    )
+
+    await user.click(screen.getByRole('combobox', { name: 'registration.reserve' }))
+    await flushPromises()
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'registration.reserveChoises.ANY',
+      'registration.reserveChoises.DAY',
+      'registration.reserveChoises.THREE_DAYS',
+      'registration.reserveChoises.WEEK',
+    ])
+
+    await user.click(screen.getByRole('option', { name: 'registration.reserveChoises.THREE_DAYS' }))
+    await flushPromises()
+
+    expect(changeHandler).toHaveBeenCalledWith(expect.objectContaining({ reserve: 'THREE_DAYS' }))
+  })
+
   it('should allow changing reserve option', async () => {
     const reg = merge(registrationWithStaticDates, {})
     const changeHandler = vi.fn((props) => Object.assign(reg, props))

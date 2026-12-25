@@ -780,7 +780,7 @@ export interface RegistrationOwner extends RegistrationPerson {
 
 export type RegistrationBreeder = Omit<Person, 'email' | 'phone' | 'location'>
 
-export type ReserveChoise = 'ANY' | 'DAY' | 'WEEK' | 'NO'
+export type ReserveChoise = 'ANY' | 'DAY' | 'THREE_DAYS' | 'WEEK' | 'NO'
 
 /**
  * `PENDING` and `CANCEL` are legacy values (KOE-1529): no writer sets them any more, since neither

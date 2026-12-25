@@ -33,6 +33,9 @@ const sortRegistrationDates = (dates: RegistrationDate[]): RegistrationDate[] =>
   })
 }
 
+/** The notices offered for a reserve place, from the shortest to the longest. */
+const RESERVE_CHOISES: ReserveChoise[] = ['ANY', 'DAY', 'THREE_DAYS', 'WEEK']
+
 interface Props {
   readonly classDate?: string
   readonly classDisabled?: boolean
@@ -313,7 +316,7 @@ export function EntryInfo({
             label={t('registration.reserve')}
             onChange={handleReserveChange}
             getOptionLabel={getReserveChoiceLabel}
-            options={['ANY', 'DAY', 'WEEK' /*, 'NO'*/] as ReserveChoise[]}
+            options={RESERVE_CHOISES}
             value={selectedReserve}
           />
         </Grid>

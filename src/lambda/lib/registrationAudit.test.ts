@@ -129,6 +129,7 @@ describe('getRegistrationChanges', () => {
 
   it.each([
     ['reserve', { reserve: 'WEEK' as const }, 'Koepäivänä', 'Viikon varoitusajalla'],
+    ['reserve', { reserve: 'THREE_DAYS' as const }, 'Koepäivänä', 'Kolmen päivän varoitusajalla'],
     ['class', { class: 'AVO' as const }, undefined, 'AVO'],
     ['language', { language: 'en' as const }, 'suomi', 'englanti'],
   ])('shows a %s change in words', (field, updated, previous, next) => {
