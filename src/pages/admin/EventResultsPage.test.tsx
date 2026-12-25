@@ -1129,6 +1129,141 @@ describe('EventResultsPage', () => {
       expect(lastSubmission()?.basedOn).toEqual(later)
     })
 
+    describe('the outcome the row shows (KOE-1775)', () => {
+      const retirement = { cause: 'injury' as const, exercise: 2 }
+      const outcome = () => within(rowFor('Ensimmainen')).getByRole('combobox', { name: /^results\.outcome\b/ })
+
+      it.each([
+        ['the whole round', 'results.scopeAll'],
+        ["a post's own view", 'event.station 1'],
+      ])('is the one a post recorded during the edit, in %s', async (_name, scope) => {
+        const user = await render()
+
+        await pickScope(user, scope)
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+        expect(inputsOfDog()[0]).toHaveValue('19')
+      })
+
+      it.each([
+        ['the whole round', 'results.scopeAll'],
+        ["a post's own view", 'event.station 1'],
+      ])('is the one of the version let stand, with nothing from the socket, in %s', async (_name, scope) => {
+        const user = await render()
+        const beat = { ...stored, retirement, updatedAt: later }
+        vi.mocked(putEventResults).mockRejectedValueOnce(
+          new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+            conflicts: [{ id: 'run-1', stored: beat, submitted: stored }],
+            error: 'resultConflict',
+            saved: [],
+            unchanged: [],
+          })
+        )
+
+        await pickScope(user, scope)
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.retirement.illness' }))
+        await flushPromises()
+        await save(user)
+        await user.click(await screen.findByRole('radio', { name: /results\.conflictStored/ }))
+        await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+        await flushPromises()
+
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+        expect(saveButton()).toBeDisabled()
+      })
+
+      it('stays the stored one as the secretary types on, and is saved so', async () => {
+        const user = await render()
+
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+        await score(user, inputsOfDog()[1], '8')
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+
+        // Taken back by the other writer, it goes from the row too: typing on did not make it the secretary's.
+        await savedElsewhere({ ...stored, updatedAt: later })
+        expect(outcome()).not.toHaveTextContent('results.retirement.injury')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toBeUndefined()
+        expect(lastPoints(2)).toBe(8)
+      })
+
+      it.each([
+        ['the whole round', 'results.scopeAll'],
+        ["a post's own view", 'event.station 1'],
+      ])('can be cleared once it has come from another writer, in %s', async (_name, scope) => {
+        const user = await render()
+
+        await pickScope(user, scope)
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.outcomeNone' }))
+        await flushPromises()
+        expect(outcome()).not.toHaveTextContent('results.retirement.injury')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toBeUndefined()
+        expect(lastSubmission()?.basedOn).toEqual(scope === 'results.scopeAll' ? later : atStart)
+        expect(lastSubmission()?.outcomeBasedOn).toEqual(scope === 'results.scopeAll' ? undefined : { retirement })
+      })
+
+      it('is the first result of a dog that had none, and asks nothing of its own', async () => {
+        const { i18n } = useTranslation()
+        vi.mocked(putEventResults).mockClear()
+        const { user } = await renderScoringPage(i18n.language as Language)
+        await flushPromises()
+
+        await score(user, inputsOfDog()[1], '8')
+        await savedElsewhere({ retirement, updatedAt: later, updatedBy: 'Suorituspaikka 1' })
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+        await score(user, inputsOfDog()[2], '7')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toEqual(retirement)
+        expect(lastSubmission()?.basedOn).toEqual(later)
+      })
+
+      it("can be cleared once the secretary's own save, whose answer was lost, has reached the page", async () => {
+        expectConsoleOutput(/reportError .*connection lost/)
+        const user = await render()
+        vi.mocked(putEventResults).mockRejectedValueOnce(new Error('connection lost'))
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.retirement.injury' }))
+        await flushPromises()
+        await save(user)
+        const own = vi.mocked(putEventResults).mock.lastCall?.[1][0].eventResult.retirement
+        await savedElsewhere({ ...stored, retirement: own, updatedAt: later })
+
+        await score(user, inputsOfDog()[1], '8')
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.outcomeNone' }))
+        await flushPromises()
+        expect(outcome()).not.toHaveTextContent('results.retirement.injury')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toBeUndefined()
+        expect(lastSubmission()?.basedOn).toEqual(later)
+      })
+
+      it("is the secretary's own where the secretary changed it", async () => {
+        const user = await render()
+
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.retirement.illness' }))
+        await flushPromises()
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+
+        expect(outcome()).toHaveTextContent('results.retirement.illness')
+        await save(user)
+        expect(lastSubmission()?.basedOn).toEqual(atStart)
+      })
+    })
+
     it('sends the version the edit started from when the secretary and a post changed the same score, so the server asks', async () => {
       const user = await render()
 

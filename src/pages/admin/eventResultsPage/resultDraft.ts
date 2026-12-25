@@ -87,6 +87,29 @@ export const rebaseResultEdit = (
 }
 
 /**
+ * A draft as its row shows it (KOE-1775). How the round ended follows what is stored for as long as the secretary
+ * has not changed it, as a save takes it (`rebaseResultEdit`), and is then measured from that: clearing one that
+ * came from another writer is the secretary's own change. The scores stay as the edit has them until it is saved.
+ */
+export const shownDraft = (
+  { edit, outcomeTouched, version }: TouchedDraft,
+  current: EventResult | undefined,
+  { eventType }: ResultReading
+): ResultDraft => {
+  const draft = { edit, version }
+  if (!current || !scoresAtPosts(eventType) || !outcomeDiffers(current, version)) return draft
+  const changed = outcomeTouched || outcomeDiffers(edit, version)
+  if (changed && outcomeDiffers(edit, current)) return draft
+
+  const { elimination, retirement } = current
+  const { elimination: _elimination, retirement: _retirement, ...rest } = edit
+  return {
+    edit: { ...rest, ...outcomeOf(current) },
+    version: { ...(version ?? { updatedBy: current.updatedBy }), elimination, retirement },
+  }
+}
+
+/**
  * What stays of a dog's edit when a save has settled only a part of it: the result as the save stored it, with
  * what the save could not take kept as the edit has it. What stays is measured from its own start, and saved on
  * the version it was made on, so that another writer's change to it is asked about. The rest is measured from

@@ -1,7 +1,7 @@
 import type { EventResult } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
 import { sameResultEdit, seededResultEdit } from '../../components/stationScoring/types'
-import { heldDraft, rebaseResultEdit, saveCollides } from './resultDraft'
+import { heldDraft, rebaseResultEdit, saveCollides, shownDraft } from './resultDraft'
 
 const atStart = new Date('2026-09-12T10:00:00.000Z')
 const nowt = { eventType: 'NOWT' }
@@ -37,6 +37,33 @@ describe('rebaseResultEdit of a NOME-A stop (KOE-1692)', () => {
     const stop = { cause: 'judgeStopped' as const }
     const reordered = stopped('-', { ...stop, assessmentWithheld: true })
     expect(sameResultEdit(edit, seededResultEdit(reordered, 'NOME-A'))).toBe(true)
+  })
+})
+
+describe('shownDraft (KOE-1775)', () => {
+  const retirement = { cause: 'injury' as const, exercise: 2 }
+  const version = storedResult([task(1, 15)])
+  const edit: ResultEdit = { tasks: [task(1, 17)] }
+  const later = new Date('2026-09-12T10:05:00.000Z')
+  const ended = storedResult([task(1, 15)], { retirement, updatedAt: later })
+
+  it('keeps an outcome the secretary changed and changed back', () => {
+    expect(shownDraft({ edit, outcomeTouched: true, version }, ended, nowt)).toEqual({ edit, version })
+  })
+
+  it("asks still about another writer's score of a dog that had none, once the row has taken the outcome", () => {
+    const draft = shownDraft({ edit }, ended, nowt)
+
+    expect(draft.edit).toEqual({ ...edit, retirement })
+    expect(draft.version?.updatedAt).toBeUndefined()
+    expect(rebaseResultEdit(draft, ended, nowt)).toMatchObject({ collidedExercises: [1], outcomeCollided: false })
+  })
+
+  it('leaves alone a result that is whole', () => {
+    const whole: ResultEdit = { resultCode: '1', tasks: [] }
+    const stopped = storedResult([], { result: 'NOME-A0', retirement: { cause: 'judgeStopped' } })
+
+    expect(shownDraft({ edit: whole }, stopped, { eventType: 'NOME-A' })).toEqual({ edit: whole })
   })
 })
 

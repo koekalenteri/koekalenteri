@@ -265,7 +265,7 @@ poistuu tallentamatta, sivu kysyy ensin: **{t:unsavedChanges.stay}** jää sivul
 **{t:unsavedChanges.leave}** hylkää muutokset. Välilehden sulkemisesta tai uudelleenlataamisesta
 varoittaa selain itse.
 
-Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat koiran riviä, kun joku tallentaa saman koiran tuloksia, rivillä näkyvät omat tietosi tallennukseen asti, ja tallennus muuttaa vain ne, joita muutit: toisen tallentamat pisteet ja keskeytys säilyvät tallentajineen, samoin sertifikaatti, ja rivi näyttää ne tallennuksen jälkeen. Jos sama rasti, keskeytys tai sertifikaatti on ehditty kirjata muualla toisin kuin itse sen muutit, tallennus pysähtyy ikkunaan
+Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat koiran riviä, kun joku tallentaa saman koiran tuloksia, tallennus muuttaa vain ne tiedot, joita itse muutit: toisen tallentamat pisteet ja keskeytys säilyvät tallentajineen, samoin sertifikaatti. Toisen kirjaama keskeytys näkyy rivillä heti, ellet ole itse muuttanut sitä. Pisteet näkyvät rivillä sellaisina kuin ne sinulla ovat, ja toisen tallentamat pisteet tulevat näkyviin tallennuksen jälkeen. Jos sama rasti, keskeytys tai sertifikaatti on ehditty kirjata muualla toisin kuin itse sen muutit, tallennus pysähtyy ikkunaan
 **{t:results.conflictTitle}**, joka näyttää molemmat versiot ja kysyy, kumpi jää voimaan;
 **{t:results.conflictResolve}** tallentaa valinnat. Ikkuna kertoo, kuka on tallentanut tuloksen viimeksi, ja näyttää
 kummankin version tuloksen, pisteet ja ne rastit, joiden pisteet, nollan syy tai tuomari eroavat. Se näyttää myös,
