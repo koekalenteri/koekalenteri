@@ -11,6 +11,7 @@ import {
   formatDogName,
   isMicrochip,
   isValidDob,
+  koiranetUrl,
   latestDobForAge,
   MIN_RESULT_AGE_MONTHS,
   minDogAgeFor,
@@ -231,6 +232,17 @@ describe('dog utility functions', () => {
 
     it('leaves letters and dashes for the rule to refuse', () => {
       expect(normalizeMicrochip('985-120 01234567A')).toBe('985-12001234567A')
+    })
+  })
+
+  describe('koiranetUrl', () => {
+    it.each([
+      ['FI10000/20', 'FI10000%2F20'],
+      ['LSVK LR 1234/19', 'LSVK%20LR%201234%2F19'],
+      ['ÖHZB 1234', '%C3%96HZB%201234'],
+      [' SE10000/2020 ', 'SE10000%2F2020'],
+    ])('opens the dog %s by its registration number', (regNo, query) => {
+      expect(koiranetUrl(regNo)).toBe(`https://jalostus.kennelliitto.fi/frmKoira.aspx?RekNo=${query}`)
     })
   })
 })

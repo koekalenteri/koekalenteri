@@ -82,7 +82,8 @@ const cancelledRegistration: Registration = {
   cancelReason: 'dog-heat',
   class: 'ALO',
   dates: [apGroup],
-  dog: dog('TESTDOG-0005', 'Perunut Koira'),
+  // Longer than the column, as the Lithuanian and Latvian numbers are.
+  dog: dog('LSVK LR 12345/19', 'Perunut Koira'),
   group: { key: GROUP_KEY_CANCELLED, number: 1 },
   id: 'cancelled-1',
 }
@@ -179,6 +180,14 @@ it('keeps the actions menu in reach at phone width, cancelled entries included',
   const gridBox = grid!.getBoundingClientRect()
   expect(kebabBox.right).toBeLessThanOrEqual(gridBox.right)
   expect(kebabBox.left).toBeGreaterThanOrEqual(gridBox.left)
+
+  // KOE-856: a number too long for its column is cut, but never the link to Koiranet with it.
+  const link = cancelledRow?.querySelector('[data-field="dog.regNo"] a')
+  expect(link).toBeTruthy()
+  const linkBox = link!.getBoundingClientRect()
+  const cellBox = link!.closest('[data-field="dog.regNo"]')!.getBoundingClientRect()
+  expect(linkBox.width).toBeGreaterThan(0)
+  expect(linkBox.right).toBeLessThanOrEqual(cellBox.right)
 
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('class-entry-selection-phone-width')
 })

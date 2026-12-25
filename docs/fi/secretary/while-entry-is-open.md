@@ -30,6 +30,10 @@ kolmeen osaan:
 Jokainen uusi ilmoittautuminen tulee kohtaan *Ilmoittautuneet* ja pysyy siellä, kunnes koesihteeri
 siirtää sen osallistujiin ilmoittautumisajan päätyttyä.
 
+Koiran tiedot voi tarkistaa Koiranetistä: rekisterinumeron vieressä oleva kuvake avaa koiran sivun
+uuteen välilehteen. Rekisterinumeron klikkaus kopioi numeron. Jos Koiranet ei tunne numeroa, se avaa
+etusivunsa, jonka haulla koiraa voi etsiä nimellä.
+
 !shot[ClassEntrySelection/class-entry-selection-groups-and-reserve] Luokan ilmoittautumiset kolmessa osassa
 
 Oikean laidan **{t:eventManagement.tabs.management}** -paneeli näyttää luokittain, montako on nostettu
