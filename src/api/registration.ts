@@ -263,7 +263,10 @@ export interface EventResultSubmission {
   stationId?: string
   /** The version this edit was made against: the post's own when scoped, the whole result otherwise. */
   basedOn?: string | Date
-  /** The outcome a post's stated one was changed from: the post's version does not cover it (KOE-1491). */
+  /**
+   * The outcome a post's stated one was changed from: the post's version does not cover it (KOE-1491). Sent with
+   * no outcome in `eventResult` it clears the stored one; with neither sent, the stored one stands.
+   */
   outcomeBasedOn?: ComparedOutcome
 }
 

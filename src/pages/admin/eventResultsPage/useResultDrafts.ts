@@ -1,7 +1,7 @@
 import type { FormatOwner } from '@/lib/event'
 import type { EventResult, Registration } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
-import type { RebasedEdit, ResultDraft } from './resultDraft'
+import type { RebasedEdit, ResultDraft, TouchedDraft } from './resultDraft'
 import { useCallback, useMemo, useState } from 'react'
 import { formatTypeOf } from '@/lib/event'
 import { getRegistrationClass } from '@/lib/registration'
@@ -10,7 +10,7 @@ import { seededResultEdit } from '../../components/stationScoring/types'
 import { rebaseResultEdit } from './resultDraft'
 
 /** One dog's draft as it would be saved, the version it started from and whether its outcome was touched. */
-type RebasedDraft = RebasedEdit & Pick<ResultDraft, 'outcomeTouched' | 'version'>
+type RebasedDraft = RebasedEdit & Pick<TouchedDraft, 'outcomeTouched' | 'version'>
 
 /**
  * The results page's unsaved edits, each with what it started from (`ResultDraft`, KOE-1701). The page reads
@@ -43,7 +43,7 @@ export const useResultDrafts = (
   // no change there, and the draft may have been touched in the other view.
   const byTouch = exercisesOnView !== undefined
   const rebase = useCallback(
-    ({ outcomeTouched, ...draft }: ResultDraft, id: string, current: EventResult | undefined): RebasedEdit =>
+    ({ outcomeTouched, ...draft }: TouchedDraft, id: string, current: EventResult | undefined): RebasedEdit =>
       rebaseResultEdit({ ...draft, outcomeTouched: byTouch && outcomeTouched }, current, readingOf(id)),
     [byTouch, readingOf]
   )
@@ -55,8 +55,8 @@ export const useResultDrafts = (
       const outcomeTouched = touched.has(id) || outcomeDiffers(edit, drafts[id]?.edit ?? stored)
       if (outcomeTouched) setTouched((prev) => new Set(prev).add(id))
       setDrafts((prev) => {
-        const draft: ResultDraft = { edit, outcomeTouched, version: id in prev ? prev[id].version : stored }
-        if (!isClean(rebase(draft, id, stored).edit)) return { ...prev, [id]: draft }
+        const draft: ResultDraft = { edit, version: id in prev ? prev[id].version : stored }
+        if (!isClean(rebase({ ...draft, outcomeTouched }, id, stored).edit)) return { ...prev, [id]: draft }
         const { [id]: _clean, ...rest } = prev
         return rest
       })
@@ -73,9 +73,10 @@ export const useResultDrafts = (
       const stored = registrationOf(id)?.eventResult
       const { eventClass, eventType: type } = readingOf(id)
       const draft: ResultDraft = drafts[id] ?? { edit: seededResultEdit(stored, type, eventClass), version: stored }
-      return { ...rebase(draft, id, current), outcomeTouched: draft.outcomeTouched, version: draft.version }
+      const outcomeTouched = id in drafts && touched.has(id)
+      return { ...rebase({ ...draft, outcomeTouched }, id, current), outcomeTouched, version: draft.version }
     },
-    [drafts, readingOf, rebase, registrationOf]
+    [drafts, readingOf, rebase, registrationOf, touched]
   )
 
   /**

@@ -13,6 +13,10 @@ import { outcomeOf, sameResultEdit, seededResultEdit } from '../../components/st
 export interface ResultDraft {
   edit: ResultEdit
   version?: EventResult
+}
+
+/** A draft to rebase, with what is known of its outcome beside it. */
+export interface TouchedDraft extends ResultDraft {
   /**
    * Whether the secretary has changed the outcome, even if back to what it was. It is a change either way: a
    * save whose answer was lost may have stored the outcome since taken back (KOE-1491).
@@ -43,7 +47,7 @@ export interface RebasedEdit {
  * qualitative type's result is one address.
  */
 export const rebaseResultEdit = (
-  { edit, outcomeTouched, version }: ResultDraft,
+  { edit, outcomeTouched, version }: TouchedDraft,
   current: EventResult | undefined,
   reading: ResultReading
 ): RebasedEdit => {

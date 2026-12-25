@@ -126,7 +126,8 @@ interface ResultSubmission {
   basedOn?: string
   /**
    * The outcome a post's submission changed its own from (KOE-1491), which the post's version does not cover:
-   * the post may have no score, or the outcome be at another post. Only compared with the stored one.
+   * the post may have no score, or the outcome be at another post. Compared with the stored one, never stored.
+   * Sent with no outcome in `eventResult` it clears the stored one; with neither sent, the stored one stands.
    */
   outcomeBasedOn?: ComparedOutcome
 }
