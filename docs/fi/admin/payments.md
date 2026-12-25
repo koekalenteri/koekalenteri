@@ -54,8 +54,19 @@ kohdasta *Tilitysraportit*.
 Koesihteeri palauttaa maksun suoraan koekalenterista: ilmoittautumisen rivin valikosta (⋮)
 **{t:registration.actions.refundPayment}**. Palautus menee samalle maksutavalle, jolla maksu
 tuli, ja yhdistys voi pidättää siitä *{t:registration.refundDialog.handlingCost}*-kentän
-suuruisen käsittelykulun. Joillakin maksutavoilla Paytrail pyytää ilmoittautujalta tilinumeron
-sähköpostilla, ja palautus näkyy keskeneräisenä, kunnes ilmoittautuja on vastannut.
+suuruisen käsittelykulun. Joillakin maksutavoilla Paytrail pyytää tilinumeron sähköpostilla
+ilmoittautumisen maksajalta, ja palautus näkyy keskeneräisenä, kunnes maksaja on vastannut.
+
+Kun maksu on valittu, ikkuna kertoo, kuka on merkitty sen maksajaksi. Nimi on se, joka
+ilmoittautumisella oli maksajana maksua aloitettaessa. Koekalenteri ei tiedä, kenen tililtä maksu tuli,
+joten raha voi palautua myös toisen henkilön tilille. Jos ilmoittautumisen maksajaa on muutettu maksun
+jälkeen, ikkuna kertoo myös nykyisen maksajan: häneltä Paytrail kysyy tilinumeron, jos palautus vaatii sen.
+Vanhasta maksusta nimi voi puuttua. Silloin ikkuna kertoo, ettei maksajaa ole tallennettu, ja näyttää
+erikseen ilmoittautumisen nykyisen maksajan.
+
+Ilmoittautumisen muutoshistoria kertoo, kenelle maksu palautettiin: palautuksen rivillä on maksajaksi
+merkityn nimi. Jos tilinumero kysyttiin sähköpostilla, rivillä on sen henkilön nimi, jolta se kysyttiin.
+Jos maksulle ei ole tallennettu maksajaa eikä tilinumeroa kysytty, rivillä ei ole nimeä.
 
 Palautus ja käsittelykulu voivat yhteensä olla enintään sen verran kuin valitusta maksusta ja
 ilmoittautumisen rahoista on jäljellä. Kesken oleva palautus lasketaan mukaan, joten samaa rahaa ei voi

@@ -71,6 +71,8 @@
       "refundFailed": "Refund failed ({{provider}}), {{amount}}",
       "refundPaytrailFailed": "Refund failed at Paytrail ({{status}}): {{error}}",
       "refundPending": "Refund in progress ({{provider}}), {{amount}}",
+      "refundPendingWithPayer": "Refund in progress ({{provider}}), {{amount}}, marked as the payer: {{payer}}",
+      "refundWithPayer": "Refund ({{provider}}), {{amount}}, marked as the payer: {{payer}}",
       "registrationAdded": "Added the registration",
       "registrationCancelled": "Registration cancelled, reason: {{reason}}",
       "registrationConfirmed": "Registration confirmed",
@@ -1152,15 +1154,19 @@
       "excessTitle": "The entrant has paid over the fee: entry fee {{cost}}, paid {{paid}}",
       "handlingCost": "Handling fee",
       "noCostsText": "The selected payment was made in a version of Koekalenteri prior to the refund feature. Such a payment can only be refunded in full through Koekalenteri.",
+      "payer": "Marked as the payer: {{payer}}",
+      "payerNotRecorded": "No payer is recorded for this payment.",
+      "payerNow": "The entry's payer is now {{payer}}. If the account number is asked for by email, Paytrail asks them.",
+      "refundTarget": "The money goes back to the payment method it was paid with, or to an account whose number Paytrail asks for by email. The account can also be another person's.",
       "refundTotal": "To be refunded",
       "status": {
         "ok": "Payment refunded",
-        "okEmail": "The refund is in progress. The registrant has been sent an email to complete the refund. The audit trail shows when the refund has been processed.",
+        "okEmail": "The refund is in progress. The entry's payer has been sent an email to complete the refund. The audit trail shows when the refund has been processed.",
         "pending": "The refund has been started. The audit trail shows when the refund has been processed.",
-        "pendingEmail": "The refund has been started. The registrant has been sent an email to complete the refund. The audit trail shows when the refund has been processed."
+        "pendingEmail": "The refund has been started. The entry's payer has been sent an email to complete the refund. The audit trail shows when the refund has been processed."
       },
       "text": "Select the payment to be refunded.",
-      "title": "Refund, {{dogName}} / {{payer}}",
+      "title": "Refund, {{dogName}}",
       "total": "Transactions total",
       "transactionType": {
         "payment": "Payment",

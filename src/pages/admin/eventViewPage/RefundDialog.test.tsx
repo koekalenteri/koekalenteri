@@ -178,7 +178,7 @@ describe('RefundDialog', () => {
       })
       await flushPromises()
 
-      expect(screen.getByText('Maksun palautus, Dog Name 10 / Owner Name')).toBeInTheDocument()
+      expect(screen.getByText('Maksun palautus, Dog Name 10')).toBeInTheDocument()
       expect(screen.queryByText(/TESTDOG-0010/)).not.toBeInTheDocument()
     })
 
@@ -192,7 +192,7 @@ describe('RefundDialog', () => {
       })
       await flushPromises()
 
-      expect(screen.getByText('Maksun palautus, TESTDOG-0010 / Owner Name')).toBeInTheDocument()
+      expect(screen.getByText('Maksun palautus, TESTDOG-0010')).toBeInTheDocument()
     })
 
     // KOE-1765: the entry's payer can be edited after the payment, and the refund follows the payment.
@@ -216,15 +216,51 @@ describe('RefundDialog', () => {
       fireEvent.click(second)
       await flushPromises()
       expect(screen.getByText('Maksajaksi merkitty: Pekka Puoliso')).toBeInTheDocument()
+      // Whom Paytrail would ask for an account number, now someone else.
+      expect(screen.getByText(/^Ilmoittautumisen maksaja on nyt Owner Name\./)).toBeInTheDocument()
     })
 
-    it("names the entry's payer for a payment stored without a name", async () => {
+    it("says no payer is recorded, and names the entry's payer of today apart from that", async () => {
       render(<RefundDialog event={eventWithStaticDates} registration={registrationWithStaticDates} open={true} />, {
         wrapper: Wrapper,
       })
       await flushPromises()
 
+      expect(screen.getByText('Maksulle ei ole tallennettu maksajaa.')).toBeInTheDocument()
+      expect(screen.getByText(/^Ilmoittautumisen maksaja on nyt Owner Name\./)).toBeInTheDocument()
+      expect(screen.queryByText(/Maksajaksi merkitty/)).not.toBeInTheDocument()
+    })
+
+    it('names the same payer once, whatever the spaces around the name', async () => {
+      mockTransactions = [{ ...defaultMockTransactions[0], payerName: 'Owner Name ' }]
+      render(
+        <RefundDialog
+          event={eventWithStaticDates}
+          registration={{ ...registrationWithStaticDates, payer: { name: ' Owner Name' } }}
+          open={true}
+        />,
+        { wrapper: Wrapper }
+      )
+      await flushPromises()
+
       expect(screen.getByText('Maksajaksi merkitty: Owner Name')).toBeInTheDocument()
+      expect(screen.queryByText(/Ilmoittautumisen maksaja on nyt/)).not.toBeInTheDocument()
+    })
+
+    it('names no one when neither the payment nor the entry has a payer', async () => {
+      render(
+        <RefundDialog
+          event={eventWithStaticDates}
+          registration={{ ...registrationWithStaticDates, payer: undefined }}
+          open={true}
+        />,
+        { wrapper: Wrapper }
+      )
+      await flushPromises()
+
+      expect(screen.getByText('Maksulle ei ole tallennettu maksajaa.')).toBeInTheDocument()
+      expect(screen.getByText(/^Raha palautuu maksutavalle/)).toBeInTheDocument()
+      expect(screen.queryByText(/Maksajaksi merkitty|Ilmoittautumisen maksaja on nyt/)).not.toBeInTheDocument()
     })
   })
 

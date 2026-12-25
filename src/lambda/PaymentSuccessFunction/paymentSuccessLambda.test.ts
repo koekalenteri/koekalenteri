@@ -855,6 +855,30 @@ describe('paymentSuccessLambda', () => {
     errorSpy.mockRestore()
   })
 
+  // The receipt goes to the entry's current payer, who may be another person by now (KOE-1765).
+  it("keeps the payment's recorded payer out of the receipt", async () => {
+    mockReadTransaction.mockResolvedValue({
+      amount: 5000,
+      payerName: 'Maija Maksaja',
+      reference: 'event123:reg456',
+      status: 'pending',
+      transactionId: 'tx123',
+      type: 'payment',
+      user: 'user123',
+    })
+
+    await paymentSuccessLambda(event)
+
+    expect(mockSendTemplatedMail).toHaveBeenCalledWith(
+      'receipt',
+      'fi',
+      expect.any(String),
+      ['test@example.com'],
+      expect.not.objectContaining({ payerName: expect.anything() }),
+      expect.any(Array)
+    )
+  })
+
   // The counts go out again with the strict publication in the last phase; the early push must not
   // hold the receipt and confirmation back (KOE-1566).
   it('sends the receipt and confirmation when the event counts cannot be pushed', async () => {

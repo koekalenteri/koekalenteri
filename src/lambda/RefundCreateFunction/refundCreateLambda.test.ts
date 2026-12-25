@@ -463,19 +463,51 @@ describe('refundCreateLambda', () => {
     expect(mockCreateSettledRefundTransaction).not.toHaveBeenCalled()
   })
 
-  // KOE-1765: the payment's own payer, and the entry's current one only for a payment stored without a name.
+  // KOE-1765. The refund and its audit row hold only a name known to be the recipient's: the payer the
+  // payment records, or for an email refund the entry's current payer, whom Paytrail asks for the
+  // account number.
   it.each([
-    ['the payer of the payment', { payerName: 'Maija Maksaja' }, 'Maija Maksaja'],
-    ["the entry's payer for a payment stored without a name", {}, 'Pekka Puoliso'],
-  ])('names %s on the refund and its audit row', async (_name, stored, payer) => {
+    {
+      key: 'refundPendingWithPayer',
+      name: 'the payer of the payment',
+      payer: 'Maija Maksaja',
+      payment: { payerName: 'Maija Maksaja' },
+      provider: 'paytrail',
+      providerName: 'Paytrail',
+    },
+    {
+      key: 'refundPendingWithPayer',
+      name: 'the person who started an older payment without a login, though the payer was edited',
+      payer: 'Maija Maksaja',
+      payment: { user: 'Maija Maksaja', userSource: 'registration' },
+      provider: 'paytrail',
+      providerName: 'Paytrail',
+    },
+    {
+      key: 'refundPending',
+      name: 'no one for a payment that records no payer',
+      payer: undefined,
+      payment: { user: 'Sirpa Sihteeri' },
+      provider: 'paytrail',
+      providerName: 'Paytrail',
+    },
+    {
+      key: 'refundPendingWithPayer',
+      name: "the entry's payer for an email refund of someone else's payment",
+      payer: 'Pekka Puoliso',
+      payment: { payerName: 'Maija Maksaja' },
+      provider: 'email refund',
+      providerName: 'Sähköposti + tilisiirto',
+    },
+  ])('names $name', async ({ key, payer, payment, provider, providerName }) => {
     mockRead.mockImplementation(async (_key: unknown, table?: string) =>
-      table === 'organizer' ? mockOrganizer : { ...mockPaymentTransaction, ...stored }
+      table === 'organizer' ? mockOrganizer : { ...mockPaymentTransaction, ...payment }
     )
     mockGetRegistration.mockResolvedValue({
       ...mockRegistration,
       payer: { email: 'payer@example.com', name: 'Pekka Puoliso' },
     })
-    mockRefundPayment.mockResolvedValueOnce({ provider: 'paytrail', status: 'pending', transactionId: 'refund123' })
+    mockRefundPayment.mockResolvedValueOnce({ provider, status: 'pending', transactionId: 'refund123' })
 
     await refundCreateLambda(event)
 
@@ -487,8 +519,8 @@ describe('refundCreateLambda', () => {
     )
     expect(mockAudit).toHaveBeenCalledWith({
       auditKey: 'event123:reg456',
-      messageKey: 'audit.messages.refundPendingWithPayer',
-      messageParams: { amount: '10,00 €', payer, provider: 'Paytrail' },
+      messageKey: `audit.messages.${key}`,
+      messageParams: { amount: '10,00\u00A0€', provider: providerName, ...(payer ? { payer } : {}) },
       user: 'Test User',
     })
   })

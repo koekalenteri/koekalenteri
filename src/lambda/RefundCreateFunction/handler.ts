@@ -8,9 +8,16 @@ import type {
   TransactionItem,
 } from '../../types'
 import { nanoid } from 'nanoid'
-import { paymentAudit } from '../../lib/audit'
+import { refundAudit } from '../../lib/audit'
 import { formatMoney } from '../../lib/money'
-import { getProviderName, getRefundableAmount, paytrailRefusalBody } from '../../lib/payment'
+import {
+  EMAIL_REFUND_PROVIDER,
+  getProviderName,
+  getRefundableAmount,
+  paymentPayerName,
+  paytrailRefusalBody,
+} from '../../lib/payment'
+import { trimmedName } from '../../lib/registration'
 import { refundCreateSchema } from '../../lib/schema/payment'
 import { audit, registrationAuditKey } from '../lib/audit'
 import { authorizeWithMemberOf } from '../lib/auth'
@@ -140,11 +147,18 @@ const refundCreateLambda = lambda('refundCreate', async (event) => {
     throw new LambdaError(500, 'refundPayment did not return a result')
   }
 
+  // Paytrail asks the entry's current payer, whose address it was given above, for the account of an
+  // email refund; any other refund follows the payment. A payment that records no payer leaves the
+  // name out of the refund and its audit row: the current payer would be a guess (KOE-1765).
+  const isEmailRefund = result.provider === EMAIL_REFUND_PROVIDER
+  const payerName = isEmailRefund ? trimmedName(registration.payer) : paymentPayerName(paymentTransaction)
+
   const transaction: JsonRefundTransaction = {
     amount,
     createdAt: new Date().toISOString(),
     handlingCost,
     items,
+    payerName,
     provider: result.provider,
     reference,
     stamp,
@@ -157,14 +171,14 @@ const refundCreateLambda = lambda('refundCreate', async (event) => {
   // settleFailedTransaction drops it again. `refundStatus` itself is written only for a synchronous,
   // already-settled refund (KOE-1529): PENDING is never written any more, and a pending or email
   // refund's own SUCCESS comes later, from applySuccessfulRefund, once it has actually been applied.
-  const isPendingRefund = result.status === 'pending' || result.provider === 'email refund'
+  const isPendingRefund = result.status === 'pending' || isEmailRefund
   const createRefund = isPendingRefund ? createPendingRefundTransaction : createSettledRefundTransaction
   await createRefund(transaction, eventId, registrationId, new Date().toISOString())
 
   if (isPendingRefund) {
     await audit({
       auditKey: registrationAuditKey(registration),
-      ...paymentAudit('refundPending', getProviderName(transaction.provider), formatMoney(amount / 100)),
+      ...refundAudit('refundPending', getProviderName(transaction.provider), formatMoney(amount / 100), payerName),
       user: transaction.user,
     })
   }

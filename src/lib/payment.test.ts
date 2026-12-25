@@ -29,12 +29,14 @@ import {
   PAYMENT_RETURN_FRESH_MS,
   PAYMENT_RETURN_MAX_AGE_MS,
   PROVIDER_NAMES,
+  paymentPayerName,
   paymentTermsDiffer,
   paytrailErrorMessage,
   paytrailErrorText,
   paytrailRefusalBody,
   STALE_PENDING_PAYMENT_AGE_MS,
   transactionActor,
+  transactionTemplateData,
 } from './payment'
 import { patchMerge } from './utils'
 
@@ -975,6 +977,41 @@ describe('payment', () => {
     it('falls back to anonymous for a transaction without a user', () => {
       expect(transactionActor({})).toEqual({ name: 'anonymous' })
     })
+  })
+
+  describe('paymentPayerName (KOE-1765)', () => {
+    it.each([
+      ['the stored name', { payerName: ' Maija Maksaja ', user: 'Sirpa Sihteeri' }, 'Maija Maksaja'],
+      [
+        'the person an older payment was started as without a login',
+        { user: 'Maija Maksaja', userSource: 'registration' as const },
+        'Maija Maksaja',
+      ],
+      ['no one when a logged-in user started it', { user: 'Sirpa Sihteeri' }, undefined],
+      [
+        'no one when the entry named no one then',
+        { user: 'anonymous', userSource: 'registration' as const },
+        undefined,
+      ],
+      ['no one when the stored name is blank', { payerName: ' ' }, undefined],
+      ['no one when nothing is stored', {}, undefined],
+    ])('gives %s', (_name, transaction, expected) => {
+      expect(paymentPayerName(transaction)).toBe(expected)
+    })
+  })
+
+  it('transactionTemplateData leaves the recorded payer out and keeps the rest (KOE-1765)', () => {
+    const transaction: JsonPaymentTransaction = {
+      amount: 5000,
+      createdAt: '2026-01-01T12:00:00.000Z',
+      reference: 'event:reg',
+      stamp: 'stamp',
+      status: 'ok',
+      transactionId: 'tx',
+      type: 'payment',
+    }
+
+    expect(transactionTemplateData({ ...transaction, payerName: 'Maija Maksaja' })).toEqual(transaction)
   })
 
   describe('getRegistrationPaymentDetails', () => {

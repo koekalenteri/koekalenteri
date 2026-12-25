@@ -1178,7 +1178,8 @@ type RegistrationActorSource = Pick<
   'handler' | 'owner' | 'ownerHandles' | 'ownerPays' | 'owners' | 'payer'
 >
 
-const trimmedName = (person: unknown): string | undefined => {
+/** A person's name without the spaces around it, or undefined when there is no name. */
+export const trimmedName = (person: unknown): string | undefined => {
   const name = isObject(person) && typeof person.name === 'string' ? person.name.trim() : ''
   return name || undefined
 }

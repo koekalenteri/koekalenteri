@@ -13,7 +13,13 @@ import {
 import { getCostSegmentName } from '../../lib/cost'
 import { isEventOver } from '../../lib/event'
 import { formatMoney, getNetPaidAmount } from '../../lib/money'
-import { getPaymentPicture, getProviderName, getRegistrationPaymentDetails, transactionActor } from '../../lib/payment'
+import {
+  getPaymentPicture,
+  getProviderName,
+  getRegistrationPaymentDetails,
+  transactionActor,
+  transactionTemplateData,
+} from '../../lib/payment'
 import { shouldSendInvitationAfterPayment } from '../../lib/registration'
 import { CONFIG } from '../config'
 import { audit, registrationAuditKey } from '../lib/audit'
@@ -202,7 +208,7 @@ const sendPaymentReceipt = async ({
     receiptTo,
     {
       ...templateData,
-      ...transaction,
+      ...transactionTemplateData(transaction),
       amount: formatMoney(paidAmount),
       createdAt: t('dateFormat.long', { date: transaction.createdAt }),
       optionalCosts,

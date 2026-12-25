@@ -266,6 +266,16 @@ type PaymentAuditKind = 'payment' | 'paymentFailed' | 'refund' | 'refundFailed' 
 export const paymentAudit = (kind: PaymentAuditKind, provider: string, amount: string) =>
   auditMessage(`audit.messages.${kind}`, { amount, provider })
 
+/**
+ * A refund done or on its way, with whom it goes to as the refund records it (`paymentPayerName`,
+ * KOE-1765). Without a name the row is the plain one: i18next would print the placeholder of a missing
+ * parameter. A failed refund names no one, since no one was paid.
+ */
+export const refundAudit = (kind: 'refund' | 'refundPending', provider: string, amount: string, payer?: string) =>
+  payer
+    ? auditMessage(`audit.messages.${kind}WithPayer`, { amount, payer, provider })
+    : paymentAudit(kind, provider, amount)
+
 /** A payment that arrived for a dog already paid for: written on both registrations, each naming the other. */
 export const duplicatePaymentAudit = (provider: string, amount: string, otherRegistrationId: string) =>
   auditMessage('audit.messages.paymentDuplicate', { amount, provider, registrationId: otherRegistrationId })

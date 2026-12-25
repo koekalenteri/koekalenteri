@@ -71,6 +71,8 @@
       "refundFailed": "Palautus epäonnistui ({{provider}}), {{amount}}",
       "refundPaytrailFailed": "Maksun palautus epäonnistui Paytrailissa ({{status}}): {{error}}",
       "refundPending": "Palautus on kesken ({{provider}}), {{amount}}",
+      "refundPendingWithPayer": "Palautus on kesken ({{provider}}), {{amount}}, maksajaksi merkitty: {{payer}}",
+      "refundWithPayer": "Palautus ({{provider}}), {{amount}}, maksajaksi merkitty: {{payer}}",
       "registrationAdded": "Lisäsi ilmoittautumisen",
       "registrationCancelled": "Ilmoittautuminen peruttiin, syy: {{reason}}",
       "registrationConfirmed": "Ilmoittautumisen vahvistus",
@@ -1152,15 +1154,19 @@
       "excessTitle": "Ilmoittautuja on maksanut liikaa: osallistumismaksu {{cost}}, maksettu {{paid}}",
       "handlingCost": "Käsittelykulu",
       "noCostsText": "Valittu maksu on tehty koekalenterin maksupalautuksia edeltävässä versiossa. Tällaisen maksun voi palauttaa ainoastaan kokonaisena koekalenterin kautta.",
+      "payer": "Maksajaksi merkitty: {{payer}}",
+      "payerNotRecorded": "Maksulle ei ole tallennettu maksajaa.",
+      "payerNow": "Ilmoittautumisen maksaja on nyt {{payer}}. Jos tilinumero kysytään sähköpostilla, Paytrail kysyy sen häneltä.",
+      "refundTarget": "Raha palautuu maksutavalle, jolla maksu tehtiin, tai tilille, jonka numeron Paytrail kysyy sähköpostilla. Tili voi olla myös toisen henkilön.",
       "refundTotal": "Palautetaan",
       "status": {
         "ok": "Maksu palautettu",
-        "okEmail": "Maksun palautus on kesken. Ilmoittautujalle on lähetetty sähköposti rahojen palautuksen viimeistelyä varten. Näet audit trailista, kun palautus on käsitelty loppuun.",
+        "okEmail": "Maksun palautus on kesken. Ilmoittautumisen maksajalle on lähetetty sähköposti rahojen palautuksen viimeistelyä varten. Näet audit trailista, kun palautus on käsitelty loppuun.",
         "pending": "Maksun palautus on aloitettu. Näet audit trailista, kun palautus on käsitelty loppuun.",
-        "pendingEmail": "Maksun palautus on aloitettu. Ilmoittautujalle on lähetetty sähköposti rahojen palautuksen viimeistelyä varten. Näet audit trailista, kun palautus on käsitelty loppuun."
+        "pendingEmail": "Maksun palautus on aloitettu. Ilmoittautumisen maksajalle on lähetetty sähköposti rahojen palautuksen viimeistelyä varten. Näet audit trailista, kun palautus on käsitelty loppuun."
       },
       "text": "Valitse palautettava maksu.",
-      "title": "Maksun palautus, {{dogName}} / {{payer}}",
+      "title": "Maksun palautus, {{dogName}}",
       "total": "Tapahtumat yhteensä",
       "transactionType": {
         "payment": "Maksu",
