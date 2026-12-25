@@ -477,6 +477,23 @@ describe('RefundDialog', () => {
     })
   })
 
+  describeWithTranslations('en', () => {
+    it('names the email refund in English, and a brand as it is (KOE-1773)', async () => {
+      const [payment] = defaultMockTransactions
+      mockTransactions = [
+        payment,
+        { ...payment, amount: 1000, provider: 'email refund', transactionId: 'refund-456', type: 'refund' },
+      ]
+      render(<RefundDialog event={eventWithStaticDates} registration={registrationWithStaticDates} open={true} />, {
+        wrapper: Wrapper,
+      })
+      await flushPromises()
+
+      expect(screen.getByRole('gridcell', { name: 'Nordea' })).toBeInTheDocument()
+      expect(screen.getByRole('gridcell', { name: 'Email + bank transfer' })).toBeInTheDocument()
+    })
+  })
+
   it('handles pending refund status', async () => {
     mockRefundImplementation = vi.fn().mockResolvedValue({
       provider: 'nordea',

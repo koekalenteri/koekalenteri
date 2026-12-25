@@ -10,7 +10,7 @@ import type {
 } from '../types'
 import { formatDate, formatDateSpan } from '../i18n/dates'
 import { localizedEventName } from './event'
-import { EMAIL_REFUND_PROVIDER, getProviderName, hasMoneyMoved, paymentPayerName } from './payment'
+import { EMAIL_REFUND_PROVIDER, hasMoneyMoved, localizedProviderName, paymentPayerName } from './payment'
 import { trimmedName } from './registration'
 
 /**
@@ -144,12 +144,12 @@ const reportedPayer = ({ currentPayerName, payerName }: PaymentReportRow) => {
 }
 
 /** A row's values as the page's table and the spreadsheet both show them. */
-export const paymentReportRowTexts = (row: PaymentReportRow, language: Language) => ({
+export const paymentReportRowTexts = (row: PaymentReportRow, t: TFunction<'translation'>, language: Language) => ({
   eventDate: formatDateSpan(row.event.startDate, language, { end: row.event.endDate }),
   eventName: localizedEventName(row.event, language),
   kind: reportedKind(row),
   payer: reportedPayer(row),
-  provider: getProviderName(row.provider),
+  provider: localizedProviderName(row.provider, t),
   // In Finnish time, whatever the reader's: the month is a Finnish one.
   settledAt: formatDate(row.settledAt, 'dd.MM.yyyy HH:mm'),
 })
@@ -182,7 +182,7 @@ export const paymentReportSpreadsheetRows = (
     t('paymentReport.columns.reference'),
   ],
   ...rows.map((row) => {
-    const { eventDate, eventName, kind, payer, provider, settledAt } = paymentReportRowTexts(row, language)
+    const { eventDate, eventName, kind, payer, provider, settledAt } = paymentReportRowTexts(row, t, language)
     return [
       eventDate,
       row.event.eventType,

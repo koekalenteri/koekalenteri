@@ -1,7 +1,7 @@
 import type { JsonConfirmedEvent, JsonRefundTransaction, JsonRegistration } from '../../types'
 import type { PaytrailCallbackParams } from '../types/paytrail'
 import { getFixedT } from '../../i18n/lambda'
-import { emailSentAudit, emailSubjectAuditKey, paymentAudit, refundAudit } from '../../lib/audit'
+import { emailSentAudit, paymentAudit, refundAudit } from '../../lib/audit'
 import { formatMoney } from '../../lib/money'
 import { getProviderName, paymentPayerName, transactionActor, transactionTemplateData } from '../../lib/payment'
 import { isDuplicatePayment } from '../../lib/registration'
@@ -168,8 +168,8 @@ const refundSuccessLambda = lambda('refundSuccess', async (event) => {
 
     await audit({
       auditKey: registrationAuditKey(registration),
-      // There is no refund subject: the context falls back to the plain one, and so does the key.
-      ...emailSentAudit(emailSubjectAuditKey(), recipient, templateData.subject),
+      // By its template: the subject it goes out with is the registration confirmation's (KOE-1773).
+      ...emailSentAudit('emailTemplate.refund', recipient),
       user: transaction.user,
     })
   } catch (e) {

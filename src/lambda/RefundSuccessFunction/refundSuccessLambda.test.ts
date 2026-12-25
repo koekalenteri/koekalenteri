@@ -62,7 +62,7 @@ vi.doMock('../lib/event', () => ({
 
 vi.doMock('../lib/email', () => ({
   registrationEmailTags: mockRegistrationEmailTags,
-  registrationEmailTemplateData: vi.fn(() => ({})),
+  registrationEmailTemplateData: vi.fn(() => ({ subject: 'Ilmoittautumisen vahvistus' })),
   sendTemplatedMail: mockSendTemplatedMail,
 }))
 
@@ -365,6 +365,8 @@ describe('refundSuccessLambda', () => {
         refundAmount: 10,
         refundStatus: 'SUCCESS',
         status: 'pending',
+        // What the mail itself is sent with stays, whatever the trail calls it (KOE-1773).
+        subject: 'Ilmoittautumisen vahvistus',
         transactionId: 'transaction123',
         type: 'refund',
         user: 'Test User',
@@ -383,15 +385,20 @@ describe('refundSuccessLambda', () => {
       messageParams: { amount: '10,00\u00A0€', provider: 'Paytrail' },
       user: 'Test User',
     })
-    expect(mockAudit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        messageKey: 'audit.messages.emailSentTo',
-        messageParams: expect.objectContaining({ templateKey: 'registration.email.subject' }),
-      })
-    )
 
     // Verify response was returned
     expect(mockResponse).toHaveBeenCalledWith(200, undefined, event)
+  })
+
+  it("names the mail as the refund's on the audit row, not as a confirmation (KOE-1773)", async () => {
+    await refundSuccessLambda(event)
+
+    expect(mockAudit).toHaveBeenCalledWith({
+      auditKey: 'event123:reg456',
+      messageKey: 'audit.messages.emailSentTo',
+      messageParams: { recipients: 'payer@example.com', templateKey: 'emailTemplate.refund' },
+      user: 'Test User',
+    })
   })
 
   // The mail goes to the entry's current payer, who may be another person than the payment's (KOE-1765).

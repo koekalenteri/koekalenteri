@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import type {
   CustomCost,
   DogEventCost,
@@ -51,6 +52,7 @@ export const PROVIDER_NAMES: Record<string, string> = {
   collectorb2c: 'Walley',
   creditcard: 'Visa / Mastercard',
   'danske-business': 'Danske B2B',
+  // Stored on audit rows, and recognized there by this text (`providerParam` in audit.ts): not to be reworded.
   'email refund': 'Sähköposti + tilisiirto',
   handelsbanken: 'Handkesbanken',
   jousto: 'Jousto',
@@ -73,6 +75,10 @@ const hasName = (provider?: string): provider is keyof typeof PROVIDER_NAMES => 
 
 export const getProviderName = (provider?: string) =>
   hasName(provider) ? PROVIDER_NAMES[provider] : capitalize(provider ?? '')
+
+/** The provider's name in the reader's language. All but the email refund are brands, the same in every language. */
+export const localizedProviderName = (provider: string | undefined, t: TFunction) =>
+  provider === EMAIL_REFUND_PROVIDER ? t('paymentProvider.emailRefund') : getProviderName(provider)
 
 /** When the trial is paid for, all a payment decision reads of the event besides its fee. */
 type PaymentTimeEvent = { paymentTime?: PaymentTime }

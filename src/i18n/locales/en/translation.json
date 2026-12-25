@@ -871,6 +871,9 @@
     "registrationNotFound": "Registration {{registrationId}} not found.",
     "title": "Paying for the registration"
   },
+  "paymentProvider": {
+    "emailRefund": "Email + bank transfer"
+  },
   "paymentReport": {
     "choose": "Choose an organization and a month.",
     "columns": {

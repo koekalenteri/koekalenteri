@@ -14,6 +14,7 @@ import type {
 import { formatDate } from '../i18n/dates'
 import { dayStart, isDayKey, TIME_ZONE } from './day'
 import { eventDayKey } from './event'
+import { EMAIL_REFUND_PROVIDER, getProviderName, localizedProviderName } from './payment'
 import { GROUP_KEY_CANCELLED, GROUP_KEY_RESERVE, isKeyRespelling, isPredefinedReason } from './registration'
 
 /**
@@ -191,7 +192,7 @@ export const startNumbersEnteredAudit = (count: number, eventClass?: string) =>
  * The translation that names a sent registration email by its subject for the context, as the email
  * itself is named (KOE-1455). Other emails go by their template, `emailTemplate.<id>`.
  */
-export const emailSubjectAuditKey = (context?: string) =>
+export const emailSubjectAuditKey = (context: string) =>
   context ? `registration.email.subject_${context}` : 'registration.email.subject'
 
 /**
@@ -260,7 +261,7 @@ export const invitationAwaitingPaymentAudit = () => auditMessage('audit.messages
 
 export const internalNotesChangedAudit = () => auditMessage('audit.messages.internalNotesChanged')
 
-/** A money movement: the provider's name and the amount are written as the receipt shows them. */
+/** A money movement: the provider by its name (`providerParam` reads it back) and the amount as the receipt shows it. */
 type PaymentAuditKind = 'payment' | 'paymentFailed' | 'refund' | 'refundFailed' | 'refundPending'
 
 export const paymentAudit = (kind: PaymentAuditKind, provider: string, amount: string) =>
@@ -461,12 +462,23 @@ const groupLabel = (t: TFunction, params: AuditReadParams, side: 'from' | 'to') 
 const namesGroup = (params: AuditReadParams) =>
   typeof params.toNumber === 'number' || typeof params.fromNumber === 'number'
 
+/**
+ * The provider of a money row is stored as the name `getProviderName` gave it. Every name is a brand but
+ * the email refund's, which is Finnish text, so that one is read in the reader's language. The rule is on
+ * the text, not on a stored key, so that it reads the rows written before it too (KOE-1773).
+ */
+const providerParam = (t: TFunction, { provider }: AuditReadParams): AuditReadParams =>
+  provider === getProviderName(EMAIL_REFUND_PROVIDER)
+    ? { provider: localizedProviderName(EMAIL_REFUND_PROVIDER, t) }
+    : {}
+
 const auditMessageParams = (t: TFunction, params?: AuditReadParams): AuditReadParams => {
   const translated = translateAuditParams(t, params)
   const day = dayLabel(t, translated, '')
 
   return {
     ...translated,
+    ...providerParam(t, translated),
     ...(day ? { day } : {}),
     ...(namesGroup(translated)
       ? {

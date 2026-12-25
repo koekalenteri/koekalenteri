@@ -13,6 +13,7 @@ import theme from '../../assets/Theme'
 import { locales } from '../../i18n'
 import { reportError } from '../../lib/client/error'
 import { downloadXlsx } from '../../lib/client/xlsx'
+import { describeWithTranslations } from '../../test-utils/language'
 import {
   flushPromises,
   renderSuspendedWithUserEvents,
@@ -24,6 +25,10 @@ import AppSnackbarProvider from '../components/AppSnackbarProvider'
 import { idTokenAtom } from '../state'
 import PaymentReportPage from './PaymentReportPage'
 
+// The file's other tests read keys; the English one reads the app's real English (KOE-1773).
+vi.mock('react-i18next', async (importOriginal) =>
+  (await import('../../test-utils/language')).spyOnUseTranslation(importOriginal)
+)
 vi.mock('../../api/organizer')
 vi.mock('../../api/payment')
 vi.mock('../../api/user')
@@ -168,6 +173,17 @@ describe('PaymentReportPage', () => {
     expect(within(refunded).getByText('Uusi Maksaja')).toBeInTheDocument()
     expect(within(refunded).getByText('paymentReport.payerSource.current')).toBeInTheDocument()
     expect(screen.getByText('paymentReport.notes.payer')).toBeInTheDocument()
+  })
+
+  describeWithTranslations('en', () => {
+    it('names the email refund in English, and a brand as it is (KOE-1773)', async () => {
+      answerWith([payment, { ...refund, provider: 'email refund' }])
+      await renderPage()
+
+      const [, paid, refunded] = within(screen.getByRole('table', { name: 'Payment report' })).getAllByRole('row')
+      expect(within(paid).getByRole('cell', { name: 'Nordea' })).toBeInTheDocument()
+      expect(within(refunded).getByRole('cell', { name: 'Email + bank transfer' })).toBeInTheDocument()
+    })
   })
 
   it('downloads the rows with a refund as a negative number and the source of each payer', async () => {

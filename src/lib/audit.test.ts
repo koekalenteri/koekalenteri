@@ -47,6 +47,7 @@ import {
   startNumbersEnteredAudit,
   startNumbersPublishedAudit,
 } from './audit'
+import { EMAIL_REFUND_PROVIDER, getProviderName, PROVIDER_NAMES } from './payment'
 
 describe('auditUser', () => {
   it('names an authenticated user without a source', () => {
@@ -207,7 +208,6 @@ describe('emailDeliveryFailedAudit', () => {
 describe('emailSubjectAuditKey', () => {
   it('names a registration email by its subject for the context', () => {
     expect(emailSubjectAuditKey('')).toBe('registration.email.subject')
-    expect(emailSubjectAuditKey()).toBe('registration.email.subject')
     expect(emailSubjectAuditKey('cancel')).toBe('registration.email.subject_cancel')
   })
 })
@@ -515,6 +515,49 @@ describe('formatAuditMessage', () => {
     expect(formatAuditMessage(en(), { message: 'Tallennettu', messageKey: 'audit.messages.notYet' })).toBe(
       'Tallennettu'
     )
+  })
+
+  // The provider is stored as the text it had when the row was written, so the rows are spelled out here:
+  // a renamed provider must not leave the old ones in Finnish (KOE-1773).
+  it.each([
+    ['refund', 'Refund (Email + bank transfer), 19,00 €', 'Palautus (Sähköposti + tilisiirto), 19,00 €'],
+    [
+      'refundPending',
+      'Refund in progress (Email + bank transfer), 19,00 €',
+      'Palautus on kesken (Sähköposti + tilisiirto), 19,00 €',
+    ],
+    [
+      'refundFailed',
+      'Refund failed (Email + bank transfer), 19,00 €',
+      'Palautus epäonnistui (Sähköposti + tilisiirto), 19,00 €',
+    ],
+  ])('names the email refund of a stored %s row in the language of the reader (KOE-1773)', (kind, english, finnish) => {
+    const stored = {
+      messageKey: `audit.messages.${kind}`,
+      messageParams: { amount: '19,00 €', provider: 'Sähköposti + tilisiirto' },
+    }
+
+    expect(formatAuditMessage(en(), stored)).toBe(english)
+    expect(formatAuditMessage(fi(), stored)).toBe(finnish)
+  })
+
+  it('names the email refund of a row written today in the language of the reader (KOE-1773)', () => {
+    const row = refundAudit('refund', getProviderName('email refund'), '19,00 €', 'Maija Maksaja')
+
+    expect(formatAuditMessage(en(), row)).toBe(
+      'Refund (Email + bank transfer), 19,00 €, marked as the payer: Maija Maksaja'
+    )
+  })
+
+  it.each(
+    Object.entries(PROVIDER_NAMES)
+      .filter(([id]) => id !== EMAIL_REFUND_PROVIDER)
+      .map(([, name]) => name)
+  )('shows the brand %s as it is in both languages (KOE-1773)', (name) => {
+    const row = paymentAudit('payment', name, '19,00 €')
+
+    expect(formatAuditMessage(en(), row)).toBe(`Payment (${name}), 19,00 €`)
+    expect(formatAuditMessage(fi(), row)).toBe(`Maksu (${name}), 19,00 €`)
   })
 
   it('names a key this bundle does not know, rather than showing nothing (KOE-1511)', () => {
