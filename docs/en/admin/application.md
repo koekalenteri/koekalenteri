@@ -8,7 +8,7 @@ covers:
   - src/pages/admin/EmailTemplateListPage.tsx
   - src/pages/admin/emailTemplateListPage/**
   - src/lambda/lib/emailTemplateDefaults/**
-sourceHash: e189dc
+sourceHash: a63048
 ---
 
 The application administrator — SNJ's calendar contact — sees a section of their own at the foot
@@ -73,15 +73,10 @@ block or a brace left open, and also
 - a block other than `if`, `unless` or `each`
 - a partial (`{{> name}}`).
 
-A template saved earlier keeps working as it is until it is saved again.
-
 Ctrl-Shift-M (Cmd-Shift-M on a Mac) also lists the findings under the editor. **{t:save}** puts
 the template into use from the next message on; a template that is not accepted leaves a notice
 above the buttons naming the language and the reason, and the line when it is known, and the editor switches
 to that language's tab. **{t:cancel}** restores the saved version.
 
 A new template comes with the calendar's version already written, and is in use as soon as the
-version is deployed. A new version does not replace a template that already exists. The team's row is
-added once to a template that does not have the field `teamName` yet and whose table has one Dog row
-with the registration number. The rest of the text stays as it was, and the row can be removed: it
-does not come back.
+version is deployed. A new version does not replace a template that already exists.
