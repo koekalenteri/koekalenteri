@@ -395,6 +395,15 @@ describe('eventResults', () => {
         ).rejects.toMatchObject({ status: 422 })
       })
 
+      it('refuses one brought to a stop already stored in a NOME-B', async () => {
+        const stored = dog('ALO', { result: 'ALO0', retirement: stop })
+
+        await expect(save(trial('NOME-B'), stored, { resultCode: '0', retirement: withheld })).rejects.toMatchObject({
+          status: 422,
+        })
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+
       it('takes it off the row when it is unticked, the result back to the nought', async () => {
         const stored = dog(undefined, { result: 'NOME-A-', retirement: withheld })
 

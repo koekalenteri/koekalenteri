@@ -324,6 +324,10 @@ describe('EventResultsPage', () => {
       await pick(result(), 'A-')
       expect(box()).toBeChecked()
 
+      // Clearing the result says nothing of the stop, so what the stop says stays.
+      await pick(result(), 'results.resultNone')
+      expect(box()).toBeChecked()
+
       await pick(result(), 'A0')
       expect(box()).not.toBeChecked()
 

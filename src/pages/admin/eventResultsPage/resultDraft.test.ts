@@ -33,7 +33,9 @@ describe('rebaseResultEdit of a NOME-A stop (KOE-1692)', () => {
   })
 
   it('reads the fields of a stop in any order as the same stop', () => {
-    const reordered = stopped('-', { assessmentWithheld: true, cause: 'judgeStopped' })
+    // Spread, since Biome sorts the keys of a literal and would put them in the edit's order.
+    const stop = { cause: 'judgeStopped' as const }
+    const reordered = stopped('-', { ...stop, assessmentWithheld: true })
     expect(sameResultEdit(edit, seededResultEdit(reordered, 'NOME-A'))).toBe(true)
   })
 })
