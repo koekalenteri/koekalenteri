@@ -1281,7 +1281,7 @@ describe('runMigrationLambda', () => {
       )
       expect(mockResponse).toHaveBeenCalledWith(
         200,
-        [{ count: 1, name: 'storeEventDaysAsKeys', unreadable: 1 }],
+        [{ count: 1, name: 'storeEventDaysAsKeys', unreadable: 1, unreadableIds: ['event1'] }],
         directEvent
       )
       // The rows it could change are written; the migration runs again on the next deploy.
@@ -1451,12 +1451,68 @@ describe('runMigrationLambda', () => {
       expect(mockWriteMigratedRegistration).not.toHaveBeenCalled()
       expect(mockResponse).toHaveBeenCalledWith(
         200,
-        [{ count: 0, name: 'storeRegistrationDaysAsKeys', unreadable: 1 }],
+        [{ count: 0, name: 'storeRegistrationDaysAsKeys', unreadable: 1, unreadableIds: ['event1/reg1'] }],
         directEvent
       )
       // It runs again on the next deploy.
       expect(mockMarkApplied).not.toHaveBeenCalled()
       expect(loggedLines(warn)).toEqual([expect.objectContaining({ ids: ['event1/reg1'] })])
+      warn.mockRestore()
+    })
+
+    it('names the first 50 of the rows it cannot read, and counts them all', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mockReadApplied.mockResolvedValue(pendingOnly('storeRegistrationDaysAsKeys'))
+      mockReadRegistrationEventIds.mockResolvedValueOnce(['event1', 'event2'])
+      const unreadable = (eventId: string) =>
+        Array.from({ length: 30 }, (_, i) => ({
+          dates: [{ date: 'eilen' }],
+          eventId,
+          id: `reg${i}`,
+          updatedAt: 'read',
+        }))
+      mockReadEventRegistrations.mockImplementation(async (eventId: string) => unreadable(eventId))
+
+      await runMigrationLambda(directEvent)
+
+      const ids = [...unreadable('event1'), ...unreadable('event2')].map(({ eventId, id }) => `${eventId}/${id}`)
+      expect(mockResponse).toHaveBeenCalledWith(
+        200,
+        [{ count: 0, name: 'storeRegistrationDaysAsKeys', unreadable: 60, unreadableIds: ids.slice(0, 50) }],
+        directEvent
+      )
+      warn.mockRestore()
+      mockReadEventRegistrations.mockReset()
+    })
+
+    it.each([
+      { became: 'readable', fresh: '2026-06-01', read: 'eilen', unreadable: {} },
+      {
+        became: 'unreadable',
+        fresh: 'eilen',
+        read: '2026-06-01',
+        unreadable: { unreadable: 1, unreadableIds: ['event1/reg1'] },
+      },
+    ])('names a row by what it held when it was written: a conflicting save made it $became', async (row) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mockReadApplied.mockResolvedValue(pendingOnly('storeRegistrationDaysAsKeys'))
+      mockReadRegistrationEventIds.mockResolvedValueOnce(['event1'])
+      const stored = (date: string) => ({ ...storedRegistration(), dates: [{ date, time: 'ap' }] })
+      mockReadEventRegistrations.mockResolvedValueOnce([stored(row.read)])
+      mockWriteMigratedRegistration.mockRejectedValueOnce(conflict())
+      mockReadRegistration.mockResolvedValueOnce({ ...stored(row.fresh), updatedAt: 'saved' })
+
+      await runMigrationLambda(directEvent)
+
+      expect(mockResponse).toHaveBeenCalledWith(
+        200,
+        [{ count: 1, name: 'storeRegistrationDaysAsKeys', ...row.unreadable }],
+        directEvent
+      )
+      // The log names the same rows as the answer.
+      expect(loggedLines(warn).map(({ ids }) => ids)).toEqual(
+        row.unreadable.unreadableIds ? [row.unreadable.unreadableIds] : []
+      )
       warn.mockRestore()
     })
 
@@ -1508,7 +1564,7 @@ describe('runMigrationLambda', () => {
       expect(mockWriteMigratedDog).not.toHaveBeenCalled()
       expect(mockResponse).toHaveBeenCalledWith(
         200,
-        [{ count: 0, name: 'storeDogDaysAsKeys', unreadable: 1 }],
+        [{ count: 0, name: 'storeDogDaysAsKeys', unreadable: 1, unreadableIds: ['FI1/21'] }],
         directEvent
       )
       expect(mockMarkApplied).not.toHaveBeenCalled()

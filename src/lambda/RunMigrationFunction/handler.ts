@@ -524,9 +524,15 @@ interface TableRunState<T> {
   written: ReadRow<T>[]
 }
 
-/** What one batch came to: each row's outcomes, and each pending migration's skipped rows in it. */
+/** A row's id and what each pending migration did to it, as it was finally written. */
+interface MigratedRow {
+  id: string
+  outcomes: DayRekeying[]
+}
+
+/** What one batch came to: its rows, and each pending migration's skipped rows in it. */
 interface BatchResult {
-  outcomes: DayRekeying[][]
+  rows: MigratedRow[]
   skipped: (SkippedRows | undefined)[]
 }
 
@@ -541,24 +547,47 @@ const migrateBatch = async <T extends object>(
   // As read, for the skip reports: the migrations change the rows in place.
   const asRead = rows.map(({ before }) => before)
   const skipped = pending.map(({ migration }) => migration.skipped?.(asRead, run.context))
-  const unchanged = rows.filter((row) => !isChanged(row)).map((row) => row.outcomes)
-  const written = await mapWithConcurrency(rows.filter(isChanged), WRITE_CONCURRENCY, (row) =>
-    writeRow(table, row, pending, run)
-  )
-  logUnreadable(table, rows, pending)
-  return { outcomes: [...unchanged, ...written], skipped }
+  const unchanged = rows
+    .filter((row) => !isChanged(row))
+    .map((row) => ({ id: table.id(row.item), outcomes: row.outcomes }))
+  const written = await mapWithConcurrency(rows.filter(isChanged), WRITE_CONCURRENCY, async (row) => ({
+    id: table.id(row.item),
+    outcomes: await writeRow(table, row, pending, run),
+  }))
+  const migrated = [...unchanged, ...written]
+  logUnreadable(migrated, pending)
+  return { rows: migrated, skipped }
+}
+
+/** How many rows with unreadable values are named, in a log line and in a migration's answer. */
+const MAX_UNREADABLE_IDS = 50
+
+/** The rows a pending migration, by its index, could not read a day of: how many, and the ids of the first. */
+const unreadableOf = (rows: MigratedRow[], index: number) => {
+  const ids = rows.filter(({ outcomes }) => outcomes[index].unreadable).map(({ id }) => id)
+  return { count: ids.length, ids: ids.slice(0, MAX_UNREADABLE_IDS) }
 }
 
 /** The rows a migration could not read a day of, named in the log so the leftovers can be found. */
-const logUnreadable = <T extends object>(table: MigratedTable<T>, rows: ReadRow<T>[], pending: Pending<T>[]) => {
+const logUnreadable = <T extends object>(rows: MigratedRow[], pending: Pending<T>[]) => {
   pending.forEach(({ migration }, index) => {
-    const ids = rows.filter((row) => row.outcomes[index].unreadable).map((row) => table.id(row.item))
-    if (ids.length)
-      logger.warn('migration left unreadable values', { ids: ids.slice(0, 50), migration: migration.name })
+    const { ids } = unreadableOf(rows, index)
+    if (ids.length) logger.warn('migration left unreadable values', { ids, migration: migration.name })
   })
 }
 
-type MigrationResult = { count: number; name: string; skipped?: { count: number; ids: string[] }; unreadable?: number }
+interface MigrationResult {
+  count: number
+  name: string
+  skipped?: { count: number; ids: string[] }
+  /** How many rows held a value the migration could not read. */
+  unreadable?: number
+  /**
+   * The ids of those rows, the first MAX_UNREADABLE_IDS. The deploy prints them in a public log, so
+   * never the value or another field of the row.
+   */
+  unreadableIds?: string[]
+}
 
 /** A result with the reasons for its skipped rows, which go to the log but not into the answer. */
 type MigrationReport = MigrationResult & { detail?: SkippedRows['detail'] }
@@ -586,14 +615,14 @@ const migrateTable = async <T extends object>(
   const batches = await mapWithConcurrency(loaders, LOADER_CONCURRENCY, (load) =>
     migrateBatch(table, load, pending, run)
   )
-  const outcomes = batches.flatMap((batch) => batch.outcomes)
+  const rows = batches.flatMap((batch) => batch.rows)
   return pending.map(({ migration }, index) => {
-    const unreadable = outcomes.filter((row) => row[index].unreadable).length
+    const unreadable = unreadableOf(rows, index)
     return {
-      count: outcomes.filter((row) => row[index].changed).length,
+      count: rows.filter(({ outcomes }) => outcomes[index].changed).length,
       name: migration.name,
       ...skippedOf(batches, index),
-      ...(unreadable ? { unreadable } : {}),
+      ...(unreadable.count ? { unreadable: unreadable.count, unreadableIds: unreadable.ids } : {}),
     }
   })
 }
