@@ -10,7 +10,9 @@ import koemuotoNOWT from './KLIntegraatio-fixtures/koemuoto-NOWT.json'
 import koiraFI99999 from './KLIntegraatio-fixtures/koira-FI99999_99.json'
 import koiraFI130131 from './KLIntegraatio-fixtures/koira-FI130131_11.json'
 import koiraSF06626 from './KLIntegraatio-fixtures/koira-SF06626_92.json'
+import kokeetSM from './KLIntegraatio-fixtures/kokeet-NOME-B-SM.json'
 import kokeetNOU from './KLIntegraatio-fixtures/kokeet-NOU.json'
+import kokeetNOUv101 from './KLIntegraatio-fixtures/kokeet-NOU-v1.01.json'
 import lueNOU from './KLIntegraatio-fixtures/lue-NOU.json'
 import maat from './KLIntegraatio-fixtures/maat.json'
 
@@ -441,13 +443,44 @@ describe('KLIntegraatio', () => {
       )
     })
 
-    it('accepts a trial without a koeGUID and names the state tilanNimi', async () => {
-      replies.push(tokenReply(3600), { body: kokeetNOU })
+    it.each([
+      { body: kokeetNOU, version: 1.02 },
+      { body: kokeetNOUv101, version: 1.01 },
+    ])('gives the v$version answer under the names of v1.02 alone', async ({ body }) => {
+      replies.push(tokenReply(3600), { body })
+
+      const result = await klint.lueKokeet({ alku: '2026-01-01', koemuoto: 'NOU', loppu: '2026-12-31' })
+
+      expect(result.json).toEqual([
+        expect.objectContaining({ tapahtumanNimi: '', tapahtumantyyppiNimi: 'yleinen', tilaNimi: 'Valmistunut' }),
+        expect.objectContaining({ tapahtumanNimi: '', tapahtumantyyppiNimi: 'yleinen', tilaNimi: 'Hyväksytty' }),
+      ])
+      for (const oldName of ['tapahtuma', 'tilanNimi', 'tyyppi']) expect(result.json?.[0]).not.toHaveProperty(oldName)
+    })
+
+    it('reads the name of a v1.02 trial from tapahtumanNimi, not from the number in tapahtuma', async () => {
+      replies.push(tokenReply(3600), { body: kokeetSM })
+
+      const result = await klint.lueKokeet({ alku: '2026-09-04', koemuoto: 'NOME-B', loppu: '2026-09-06' })
+
+      expect(result.json?.[0].tapahtumanNimi).toBe('SM-NOME-B')
+    })
+
+    it('does not take the number for a name when tapahtumanNimi is missing', async () => {
+      const { tapahtumanNimi: _name, ...unnamed } = kokeetSM[0]
+      replies.push(tokenReply(3600), { body: [unnamed] })
+
+      const result = await klint.lueKokeet({ alku: '2026-09-04', koemuoto: 'NOME-B', loppu: '2026-09-06' })
+
+      expect(result.json?.[0].tapahtumanNimi).toBe('')
+    })
+
+    it('accepts a trial without a koeGUID', async () => {
+      replies.push(tokenReply(3600), { body: kokeetNOUv101 })
 
       const result = await klint.lueKokeet({ alku: '2026-01-01', koemuoto: 'NOU', loppu: '2026-12-31' })
 
       expect(result.json?.map((k) => k.koeGUID)).toEqual([null, '2b81e6a1-559b-407c-87c7-b8a9b89b1987'])
-      expect(result.json?.map((k) => k.tilanNimi)).toEqual(['Valmistunut', 'Hyväksytty'])
     })
   })
 
@@ -459,7 +492,7 @@ describe('KLIntegraatio', () => {
 
       expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/Koe/Lue?koeGuid=${lueNOU.koeGUID}`)
       expect(result.json?.tilaNimi).toBe('Hyväksytty')
-      expect(result.json?.tapahtumatyyppi).toBe(410)
+      expect(result.json?.tapahtumantyyppi).toBe(410)
       expect(result.json?.henkilöstö[2].jäsennumero).toBeNull()
     })
   })
@@ -526,6 +559,14 @@ describe('KLIntegraatio', () => {
       expect(result).toEqual({ error: 'not found', status: 404 })
     })
 
+    it('returns the 404 Testi2 answers for both of them since v1.02 as it is', async () => {
+      replies.push(tokenReply(3600), { body: { virheet: ['Ei tulosta'] }, status: 404 })
+
+      const result = await klint.lueKoira({ rekisterinumero: 'FI99999/99' })
+
+      expect(result).toEqual({ status: 404, virheet: ['Ei tulosta'] })
+    })
+
     it('turns a 200 without a body into a 404', async () => {
       replies.push(tokenReply(3600), { status: 200 })
 
@@ -586,9 +627,9 @@ describe('KLIntegraatio', () => {
       expect(requests[3].body).toBe(requests[1].body)
     })
 
-    it('Tulos/Poista posts the body as JSON', async () => {
-      replies.push(tokenReply(3600), { status: 200 })
-      const poisto = { koeGUID: 'guid-1', päivä: '2026-09-26', rekisterinumero: 'FI12345/21' }
+    it('Tulos/Poista posts the trial and the dog as JSON, without a day', async () => {
+      replies.push(tokenReply(3600), { body: 1 })
+      const poisto = { koeGUID: 'guid-1', rekisterinumero: 'FI12345/21' }
 
       const result = await klint.poistaTulos(poisto)
 

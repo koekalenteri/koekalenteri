@@ -24,10 +24,16 @@ const LUE_CONCURRENCY = 3
 const NO_RESULT = 'Ei tulosta'
 
 /**
- * Koe/Kokeet does not know every format the old API lists (Testi2 refused NOTO, NOTO-M, NOVA, AJO and
- * KVA, 15.10.2026): there is nothing to find for those, which is an empty result, not a failure.
+ * Koe/Kokeet does not know every format the old API lists (v1.01 on Testi2 refused NOTO, NOTO-M, NOVA,
+ * AJO and KVA, 15.10.2026): there is nothing to find for those, which is an empty result, not a failure.
  */
 const UNSUPPORTED_KOEMUOTO = 'Virheellinen koemuoto'
+
+/**
+ * What v1.02 answers with 403 instead, both for a format it does not know and for one our credentials
+ * have no right to (Testi2, 25.12.2026: NOTO, NOTO-M, NOVA, and NKM, which v1.01 had listed).
+ */
+const NO_RIGHT_TO_KOEMUOTO = 'Ei käyttöoikeutta koemuotoon'
 
 /** The day a Kennel Club timestamp ('2026-09-26T00:00:00', Finnish local time with no zone) names. */
 const klDay = (local: string | undefined) => {
@@ -67,7 +73,7 @@ const scoreMatch = (event: KcIdLookupCriteria, { koe, listed }: Candidate) => {
   if (sameDate(event.startDate, listed.alku)) score += 4
   if (sameDate(event.endDate, endOf(listed))) score += 2
   if (normalize(event.location) && normalize(event.location) === normalize(listed.paikkakunta)) score += 2
-  if (normalize(event.name) && normalize(listed.tapahtuma).includes(normalize(event.name))) score += 1
+  if (normalize(event.name) && normalize(listed.tapahtumanNimi).includes(normalize(event.name))) score += 1
   if (classOverlap(event, koe)) score += 1
   return score
 }
@@ -77,11 +83,12 @@ const callOptions = (signal?: AbortSignal): [] | [{ signal: AbortSignal }] => (s
 
 const clean = (value?: string | null) => value?.trim() || undefined
 
-const isChampionship = (listed: KLIntKoeListassa) => normalize(listed.tyyppi) === 'sm koe tai muu mestaruusottelu'
+const isChampionship = (listed: KLIntKoeListassa) =>
+  normalize(listed.tapahtumantyyppiNimi) === 'sm koe tai muu mestaruusottelu'
 
 /**
- * The event type of the lookup, which is the abbreviation Koe/Kokeet was asked for (its answer names
- * the format in words), with " SM" when the trial is a championship. It never needs Koe/Lue.
+ * The event type of the lookup, which is the abbreviation Koe/Kokeet was asked for (v1.01 names the
+ * format in words in its answer), with " SM" when the trial is a championship. It never needs Koe/Lue.
  */
 const toEventType = (koemuoto: string, listed: KLIntKoeListassa) => {
   const eventType = isChampionship(listed) ? `${koemuoto} SM` : koemuoto
@@ -147,7 +154,7 @@ const toChoice = (koemuoto: string, candidate: Candidate) => {
   const { koe, listed } = candidate
   const kcTunnus = clean(listed.koeTunnus)
   const judge = clean(koe?.ylituomariNimi) ?? clean(listed.ylituomariNimi)
-  const status = clean(koe?.tilaNimi) ?? clean(listed.tilanNimi)
+  const status = clean(koe?.tilaNimi) ?? clean(listed.tilaNimi)
 
   return {
     ...toDetails(koe),
@@ -160,7 +167,7 @@ const toChoice = (koemuoto: string, candidate: Candidate) => {
     ...(listed.ylituomariNumero ? { judgeId: listed.ylituomariNumero } : undefined),
     kcGuid: listed.koeGUID,
     ...(kcTunnus ? { kcTunnus } : undefined),
-    name: clean(listed.tapahtuma) ?? clean(listed.tarkenne) ?? '',
+    name: clean(listed.tapahtumanNimi) ?? clean(listed.tarkenne) ?? '',
     organizer: listed.yhdistysNimi,
     startDate: klDay(listed.alku),
     ...(status ? { status } : undefined),
@@ -172,6 +179,15 @@ const sortCandidates = (event: KcIdLookupCriteria, candidates: Candidate[]) =>
 
 const isNoResults = ({ status, virheet }: KLIntegraatioResult<unknown>) =>
   status === 404 && Boolean(virheet?.some((virhe) => virhe.includes(NO_RESULT) || virhe.includes(UNSUPPORTED_KOEMUOTO)))
+
+/**
+ * A 403 for a format outside the app's own is the same empty result as v1.01's 404. For one of its own it
+ * stays a failure: "no trials" would hide that our credentials lack the right.
+ */
+const isUnsupportedFormat = (eventType: string, { status, virheet }: KLIntegraatioResult<unknown>) =>
+  status === 403 &&
+  !OFFICIAL_EVENT_TYPES.includes(eventType) &&
+  Boolean(virheet?.some((virhe) => virhe.includes(NO_RIGHT_TO_KOEMUOTO)))
 
 const upstreamError = ({ error, status, virheet }: KLIntegraatioResult<unknown>) =>
   // Status 0 is a call that never got an answer: a bad gateway, not a status KL gave.
@@ -193,7 +209,7 @@ const findEvents = async (
     },
     ...callOptions(signal)
   )
-  if (isNoResults(result)) return []
+  if (isNoResults(result) || isUnsupportedFormat(item.eventType, result)) return []
   if (result.status !== 200 || !result.json) throw upstreamError(result)
   // A listing without a first day matches no event's days and gives a browser nothing to read: it is
   // left out before the search decides whether to widen to a week's margin.

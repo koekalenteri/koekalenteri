@@ -266,8 +266,8 @@ describe('kennelliittoResults', () => {
     it('spells a certificate as the format lists it: SERT and vara-SERT in NOME-A', () => {
       const cert = dog(result({ cert: true, result: 'NOME-A1' }))
       const reserve = dog(result({ resCert: true, result: 'NOME-A1' }))
-      expect(sent(buildKcResult(event('NOME-A'), cert, koemuotoNOME_A)).lisätiedot).toEqual('SERT')
-      expect(sent(buildKcResult(event('NOME-A'), reserve, koemuotoNOME_A)).lisätiedot).toEqual('vara-SERT')
+      expect(sent(buildKcResult(event('NOME-A'), cert, koemuotoNOME_A)).lisätiedot).toEqual(['SERT'])
+      expect(sent(buildKcResult(event('NOME-A'), reserve, koemuotoNOME_A)).lisätiedot).toEqual(['vara-SERT'])
     })
 
     it('refuses a certificate in a format that has none', () => {
@@ -402,14 +402,19 @@ describe('kennelliittoResults', () => {
     })
 
     it('sends sert and vara sert as the format spells them', () => {
-      expect(sent(nowt({ cert: true, percentage: 90, result: 'VOI1' })).lisätiedot).toEqual('sert')
-      expect(sent(nowt({ percentage: 90, resCert: true, result: 'VOI1' })).lisätiedot).toEqual('vara sert')
+      expect(sent(nowt({ cert: true, percentage: 90, result: 'VOI1' })).lisätiedot).toEqual(['sert'])
+      expect(sent(nowt({ percentage: 90, resCert: true, result: 'VOI1' })).lisätiedot).toEqual(['vara sert'])
     })
 
     it('sends Mock Trial for a dog of a Mock trial, in the classes that run one', () => {
-      expect(sent(nowt({ percentage: 55, result: 'VOI3' }, { mockTrial: true })).lisätiedot).toEqual('Mock Trial')
+      expect(sent(nowt({ percentage: 55, result: 'VOI3' }, { mockTrial: true })).lisätiedot).toEqual(['Mock Trial'])
       const alo = nowt({ percentage: 55, result: 'ALO3' }, { cls: 'ALO', mockTrial: true })
       expect(sent(alo).lisätiedot).toBeUndefined()
+    })
+
+    it('sends two infos as two items, which Kennelliitto refuses joined into one string (KOE-1754)', () => {
+      const both = nowt({ cert: true, percentage: 90, result: 'VOI1' }, { mockTrial: true })
+      expect(sent(both).lisätiedot).toEqual(['sert', 'Mock Trial'])
     })
   })
 

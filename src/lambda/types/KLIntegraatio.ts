@@ -3,10 +3,10 @@ import type { JsonObject } from '../../types'
 /**
  * Types for Kennelliitto's Integraatio API (KLIntegraatio.ts).
  *
- * Response types follow real Testi2 responses read on 15.10.2026, not the API document's tables.
- * Where no real sample exists the type says so. Of the write calls' request bodies, Tallenna and Poista
- * were taken by Testi2 on 2.11.2026; the others follow the API document and are exercised with mocked
- * fetch only.
+ * Response types follow real Testi2 responses, not the API document's tables: v1.01 of the API was read
+ * on 15.10.2026 and v1.02 on 25.12.2026. Where no real sample exists the type says so. Of the write calls'
+ * request bodies, Tallenna and Poista were taken by Testi2 on 25.12.2026; the others follow the API
+ * document and are exercised with mocked fetch only.
  */
 
 export type KLIntegraatioConfig = {
@@ -32,7 +32,7 @@ export type KLIntegraatioResult<T> = {
   json?: T
   status: number
   /**
-   * The reasons KL gave for a 400 or 404, also logged; for a refusal without them, its `title` (the 403
+   * The reasons KL gave for a 400, 403 or 404, also logged; for a refusal without them, its `title` (the 403
    * `{ "title": "Ei käyttöoikeutta." }` of an endpoint the credentials have no right to) as the one reason.
    */
   virheet?: string[]
@@ -63,6 +63,8 @@ type KLIntKoemuodonTulos = {
 }
 
 type KLIntKoemuodonTapahtuma = {
+  /** The number of the event, since v1.02. */
+  tapahtuma?: number
   tapahtumanNimi: string
   tapahtumantyyppi: number
   tapahtumantyyppiNimi: string
@@ -88,26 +90,48 @@ export type KLIntKoemuotoParametrit = {
   koemuoto: string
 }
 
-/** One trial in the Koe/Kokeet list. Note `tilanNimi`, where Koe/Lue says `tilaNimi`. */
-export type KLIntKoeListassa = {
+/** What both versions of the API call by the same name in a trial of the Koe/Kokeet list. */
+type KLIntKoeListassaYhteiset = {
   alku: string
   /** null for trials that KL has not given a GUID, which is most of the old ones. */
   koeGUID: string | null
   koeTunnus: string
+  /** The abbreviation (NOME-B) in v1.02, the name in words in v1.01. */
   koemuoto: string
   kokokaudenkoe: boolean
   kennelpiiri: number
   loppu: string
   paikkakunta: string
-  tapahtuma: string
   tarkenne: string
   tila: number
-  tilanNimi: string
-  tyyppi: string
   yhdistysNimi: string
   yhdistysNumero: number
   ylituomariNimi: string
   ylituomariNumero: number
+}
+
+/** One trial in the Koe/Kokeet list, under the names of v1.02 whichever version answered. */
+export type KLIntKoeListassa = KLIntKoeListassaYhteiset & {
+  /** The name of the event, such as SM-NOME-B; empty for a trial that is none. */
+  tapahtumanNimi: string
+  tapahtumantyyppiNimi: string
+  tilaNimi: string
+}
+
+/**
+ * A trial of the Koe/Kokeet list as KL sends it, which KLIntegraatio.lueKokeet turns into
+ * {@link KLIntKoeListassa}. v1.02 (Testi2, 25.12.2026) sends `tapahtumanNimi`, `tapahtumantyyppiNimi`,
+ * `tilaNimi` and `tapahtuma` as a number, which the document leaves out: 0 for none, 1 for SM-NOME-B.
+ * v1.01 (Testi2, 15.10.2026) sent the same three as `tapahtuma`, a string, `tyyppi` and `tilanNimi`.
+ * Which one production answers has not been measured; the v1.01 names can go when it answers v1.02.
+ */
+export type KLIntKoeListassaWire = KLIntKoeListassaYhteiset & {
+  tapahtuma?: number | string
+  tapahtumanNimi?: string
+  tapahtumantyyppiNimi?: string
+  tilaNimi?: string
+  tilanNimi?: string
+  tyyppi?: string
 }
 
 export type KLIntKokeetParametrit = {
@@ -134,7 +158,10 @@ export type KLIntHenkilö = {
   tehtävä: string
 }
 
-/** The Koe/Lue answer. Note `tilaNimi` and `tapahtumatyyppi`, which Koe/Kokeet spells differently. */
+/**
+ * The Koe/Lue answer. v1.01 spelled the two `tapahtumantyyppi` fields `tapahtumatyyppi` and
+ * `tapahtumatyyppiNimi`; nothing reads them.
+ */
 export type KLIntKoe = {
   alku: string
   henkilöstö: KLIntHenkilö[]
@@ -154,8 +181,8 @@ export type KLIntKoe = {
   paikka: string
   paikkakunta: string
   rajoitukset: KLIntRajoitus[]
-  tapahtumatyyppi: number
-  tapahtumatyyppiNimi: string
+  tapahtumantyyppi: number
+  tapahtumantyyppiNimi: string
   tarkenteet: string[]
   tila: number
   tilaNimi: string
@@ -177,12 +204,14 @@ export type KLIntKoiraParametrit =
   { rekisterinumero: string } | { tunnistusmerkinta: string } | { nimi: string } | { id: number }
 
 /**
- * The Koira answer, from real Testi2 responses (15.10.2026). A dog KL does not find, and a dead
- * one, comes back as 200 with every string empty and every other field null, so check
- * `rekisterinumero` before trusting it (KLIntegraatio.lueKoira does). An unknown birth date can be
- * `0001-01-01T00:00:00`.
+ * The Koira answer, from real Testi2 responses. A dog KL does not find, and a dead one, is a 404
+ * `Ei tulosta` in v1.02 (25.12.2026). In v1.01 (15.10.2026) it came back as 200 with every string empty
+ * and every other field null, so check `rekisterinumero` before trusting it (KLIntegraatio.lueKoira
+ * does). An unknown birth date can be `0001-01-01T00:00:00`.
  */
 export type KLIntKoira = {
+  /** In every v1.02 answer; the v1.01 samples (koira-*.json) have none. */
+  id?: number
   id_Emä: number | null
   id_Isä: number | null
   id_Sukupuoli: number | null
@@ -201,12 +230,15 @@ export type KLIntKoira = {
 /**
  * Request body of Koe/Tulos/Tallenna, from the API document. Testi2 took it on 2.11.2026 (AVO3 with
  * pisteet 63.75: 200), so decimals are accepted.
+ *
+ * `lisätiedot` is a list also when there is one: Testi2 took `["SERT"]` and `["SERT", "MESTARI"]` and
+ * refused a string with 400 (25.12.2026, KOE-1754).
  */
 export type KLIntTulosTallenna = {
   hylätty: boolean
   keskeytetty: boolean
   koeGUID: string
-  lisätiedot?: string
+  lisätiedot?: string[]
   nimi: string
   palkintotuomarit: number[]
   pisteet?: number
@@ -224,10 +256,12 @@ export type KLIntTulosTallenna = {
  */
 export type KLIntTulosTallennaVastaus = number | { TulosId: number }
 
-/** Request body of Koe/Tulos/Poista, verified on Testi2 2.11.2026 (200, body `1`). */
+/**
+ * Request body of Koe/Tulos/Poista, verified on Testi2 25.12.2026 (200, body `1`; 400 when the result is
+ * already gone). A dog has one result in a trial, so no day is given.
+ */
 export type KLIntTulosPoista = {
   koeGUID: string
-  päivä: string
   rekisterinumero: string
 }
 

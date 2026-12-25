@@ -6,26 +6,31 @@
   "osaAlueValinnat": [],
   "tapahtumat": [
     {
+      "tapahtuma": 62,
       "tapahtumanNimi": "Noutajien NOME-A KV-koe",
       "tapahtumantyyppi": 332,
       "tapahtumantyyppiNimi": "KV-koe"
     },
     {
+      "tapahtuma": 147,
       "tapahtumanNimi": "Noutajien PM",
       "tapahtumantyyppi": 763,
       "tapahtumantyyppiNimi": "maaottelu"
     },
     {
+      "tapahtuma": 158,
       "tapahtumanNimi": "SM-NOME-A",
       "tapahtumantyyppi": 333,
       "tapahtumantyyppiNimi": "SM-koe tai muu mestaruusottelu"
     },
     {
+      "tapahtuma": 160,
       "tapahtumanNimi": "SM-NOME-A karsinta",
       "tapahtumantyyppi": 333,
       "tapahtumantyyppiNimi": "SM-koe tai muu mestaruusottelu"
     },
     {
+      "tapahtuma": 179,
       "tapahtumanNimi": "Noutajien EM ",
       "tapahtumantyyppi": 763,
       "tapahtumantyyppiNimi": "maaottelu"

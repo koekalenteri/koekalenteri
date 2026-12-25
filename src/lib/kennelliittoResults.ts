@@ -105,7 +105,8 @@ export interface KcResultBody {
   pisteet?: number
   /** The rank among the awarded dogs of the class and day. Only the formats scored at posts have one. */
   sijoitus?: number
-  lisätiedot?: string
+  /** A list also when there is one: Kennelliitto refuses a string (KOE-1754). */
+  lisätiedot?: string[]
   tarkenne?: string
 }
 
@@ -371,7 +372,7 @@ export const buildKcResult = (
       tuomarit: judges.tuomarit,
       ...(scoresAtPosts(event.eventType) ? { pisteet: pointsOf(registration) } : {}),
       ...(rank.sijoitus === undefined ? {} : { sijoitus: rank.sijoitus }),
-      ...(info.infos.length ? { lisätiedot: info.infos.join(', ') } : {}),
+      ...(info.infos.length ? { lisätiedot: info.infos } : {}),
       ...(type.tarkenne ? { tarkenne: type.tarkenne } : {}),
     },
     ok: true,
