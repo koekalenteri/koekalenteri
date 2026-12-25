@@ -28,7 +28,7 @@ import {
   selectCost,
 } from './cost'
 import { objectsDiffer } from './diff'
-import { storedDayKey } from './event'
+import { isPaymentWindowOpen, storedDayKey } from './event'
 import {
   canRefund,
   hasRefundableBalance,
@@ -255,8 +255,9 @@ type FormPayment = { due: number; waitsForPlace: boolean }
 
 /**
  * What the form shows as still owed, and whether paying it waits for a place, as the row is edited.
- * A paid entry cannot change its price in the form (KOE-1070), so the amount is read from the edited
- * row and a change before paying shows at once (KOE-722). The one exception is a fee that went back
+ * The amount is read from the edited row, so a change shows at once: the participant's before paying,
+ * after which the price is locked for them (KOE-1070), and the secretary's at any time (KOE-722). The
+ * one exception is a fee that went back
  * on the participant's row: only the server knows the group, and read without it the row is a
  * reserve's, owing nothing, so the server's picture says what is owed (KOE-1526). Whether paying
  * waits is read from the picture the pay offer reads: nothing owed waits for nothing, and otherwise
@@ -271,6 +272,23 @@ export const getFormPayment = (event: PictureEvent, row: PaymentPictureRow): For
   const held = offer.status === 'inProgress'
 
   return { due, waitsForPlace: due > 0 && event.paymentTime === 'confirmation' && !offer.canPay && !held }
+}
+
+/**
+ * What an edited entry owes when the edit changed its price and the fee can be asked for, by the rule
+ * the row menu's payment request reads: the picture's `canPay` and the payment window. Undefined when
+ * there is nothing to ask. `before` is the row the edit was made from and `saved` the row the server
+ * stored. Their fees are compared, not what they owe: a payment that arrived while the entry was
+ * being edited changes what is owed without anyone having changed the price (KOE-1493).
+ */
+export const getDueAfterPriceEdit = (
+  event: PictureEvent & Parameters<typeof isPaymentWindowOpen>[0],
+  before: MinimalRegistrationForCost,
+  saved: PictureRegistration
+): number | undefined => {
+  if (calculateCost(event, before).amount === calculateCost(event, saved).amount) return undefined
+  const { canPay, due } = getPaymentPicture(event, saved, [])
+  return canPay && isPaymentWindowOpen(event) ? due : undefined
 }
 
 /**

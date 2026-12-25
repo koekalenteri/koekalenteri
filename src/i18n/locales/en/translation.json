@@ -645,6 +645,11 @@
         "label": "Rearrange the reserve list even though the reserve notifications have already been sent"
       }
     },
+    "paymentRequest": {
+      "decline": "Do not send",
+      "description": "{{due}} is unpaid. The message the entrant gets about the change is not a payment request. Do you want to send the entrant a payment request?",
+      "title": "The price of the entry has changed"
+    },
     "results": {
       "changedMeanwhile": "The results were published or hidden elsewhere at the same time. Please try again.",
       "confirm": "Publish the results for class {{eventClass}} in Koekalenteri?",
