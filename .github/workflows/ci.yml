@@ -65,7 +65,7 @@ jobs:
         id: filter
         with:
           base: ${{ steps.base-commit.outputs.sha }}
-          filters: |
+          filters: &scope-filters |
             backend:
               - '.github/**'
               - 'scripts/**'
@@ -147,52 +147,23 @@ jobs:
             )
             core.setOutput('run-id', run ? String(run.id) : '')
 
-      - name: Resolve build scope
-        id: scope
-        env:
-          PREVIOUS_FAILED: ${{ steps.previous-ci.outputs.failed }}
-          FILTER_BACKEND: ${{ steps.filter.outputs.backend }}
-          FILTER_FRONTEND: ${{ steps.filter.outputs.frontend }}
-          FILTER_E2E: ${{ steps.filter.outputs.e2e }}
-          MERGE_QUEUE_RUN_ID: ${{ steps.merge-queue-run.outputs.run-id }}
-        run: |
-          if [[ "$PREVIOUS_FAILED" == "true" ]]; then
-            echo "Previous main CI run was not successful; building both backend and frontend."
-            {
-              echo "backend=true"
-              echo "frontend=true"
-              echo "e2e=true"
-              echo "tested=false"
-            } >> "$GITHUB_OUTPUT"
-          else
-            {
-              echo "backend=$FILTER_BACKEND"
-              echo "frontend=$FILTER_FRONTEND"
-              echo "e2e=$FILTER_E2E"
-            } >> "$GITHUB_OUTPUT"
-            # The merge_group run compared against the main it was queued on, so its scope holds
-            # this push's. After a failed main run the scope above is the full one, which the
-            # merge queue did not test, so the tests run here.
-            if [[ -n "$MERGE_QUEUE_RUN_ID" ]]; then
-              echo "Merge queue run $MERGE_QUEUE_RUN_ID tested this commit; skipping the tests."
-              echo "tested=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "tested=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-
-      # Whether deploy-dev's frontend build has to wait for its backend deploy: it does when the
-      # backend deploy may change what the Amplify build reads from the stack (release.yml,
-      # deploy-frontend). The comparison is with the commit dev's stack was last deployed from, not
-      # with the previous push, so the changes of a push whose deploy failed, was cancelled or has
-      # not finished yet still count. Unfinished runs are looked at too: a deploy-backend that
-      # succeeded in a run cancelled afterwards has deployed the stack all the same.
-      - name: Find the commit the dev stack was deployed from
-        id: deployed-stack
+      # What dev is behind on. The previous push says nothing of a deploy that failed, was cancelled or
+      # has not finished: two pushes seconds apart, where the second cancels the first one's deploy,
+      # once left the first one's frontend out. So each side is compared with the commit it was last
+      # deployed from. Unfinished runs are looked at too: a deploy that succeeded in a run cancelled
+      # afterwards is on dev all the same. The frontend job builds the newest main, which is this
+      # commit or a later one, so its run's commit never claims too much.
+      - name: Find the commits dev was deployed from
+        id: deployed
         if: ${{ github.event_name == 'push' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
+            const sides = {
+              backend: ['deploy-dev / deploy-backend'],
+              frontend: ['deploy-dev / deploy-frontend', 'deploy-dev / deploy-frontend-beside-backend'],
+            }
+            const deployed = { backend: '', frontend: '' }
             const { data } = await github.rest.actions.listWorkflowRuns({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -207,17 +178,90 @@ jobs:
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 run_id: run.id,
+                per_page: 100,
               })
-              const job = jobs.jobs.find((j) => j.name === 'deploy-dev / deploy-backend')
-              if (job?.conclusion === 'success') {
-                core.info(`dev stack last deployed by run ${run.id} from ${run.head_sha}`)
-                core.setOutput('sha', run.head_sha)
-                return
+              for (const [side, names] of Object.entries(sides)) {
+                if (deployed[side]) continue
+                if (jobs.jobs.some((j) => names.includes(j.name) && j.conclusion === 'success')) {
+                  core.info(`dev ${side} last deployed by run ${run.id} from ${run.head_sha}`)
+                  deployed[side] = run.head_sha
+                }
               }
+              if (deployed.backend && deployed.frontend) break
             }
-            core.info('no successful dev backend deploy among the last 30 runs')
-            core.setOutput('sha', '')
+            for (const [side, sha] of Object.entries(deployed)) {
+              if (!sha) core.info(`no successful dev ${side} deploy among the last 30 runs`)
+              core.setOutput(side, sha)
+            }
 
+      - name: Compare with the deployed backend
+        id: pending-backend
+        if: ${{ steps.deployed.outputs.backend != '' }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          base: ${{ steps.deployed.outputs.backend }}
+          filters: *scope-filters
+
+      - name: Compare with the deployed frontend
+        id: pending-frontend
+        if: ${{ steps.deployed.outputs.frontend != '' }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          base: ${{ steps.deployed.outputs.frontend }}
+          filters: *scope-filters
+
+      - name: Resolve build scope
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          PREVIOUS_FAILED: ${{ steps.previous-ci.outputs.failed }}
+          FILTER_BACKEND: ${{ steps.filter.outputs.backend }}
+          FILTER_FRONTEND: ${{ steps.filter.outputs.frontend }}
+          FILTER_E2E: ${{ steps.filter.outputs.e2e }}
+          # Empty on a push when the side has no deploy to compare with; it is deployed then.
+          PENDING_BACKEND: ${{ steps.pending-backend.outputs.backend }}
+          PENDING_FRONTEND: ${{ steps.pending-frontend.outputs.frontend }}
+          MERGE_QUEUE_RUN_ID: ${{ steps.merge-queue-run.outputs.run-id }}
+        run: |
+          if [[ "$PREVIOUS_FAILED" == "true" ]]; then
+            echo "Previous main CI run was not successful; building both backend and frontend."
+            {
+              echo "backend=true"
+              echo "frontend=true"
+              echo "e2e=true"
+              echo "tested=false"
+            } >> "$GITHUB_OUTPUT"
+          else
+            BACKEND="$FILTER_BACKEND"
+            FRONTEND="$FILTER_FRONTEND"
+            # A push with nothing of its own deploys nothing, so it cancels no running deploy either.
+            # What is missing then goes with the next push that deploys. Its merge queue run built no
+            # backend, and building one here would let a newer push deploy first and be overwritten.
+            if [[ "$EVENT" == "push" && "$FILTER_BACKEND$FILTER_FRONTEND$FILTER_E2E" == *true* ]]; then
+              if [[ "$PENDING_BACKEND" != "false" ]]; then BACKEND=true; fi
+              if [[ "$PENDING_FRONTEND" != "false" ]]; then FRONTEND=true; fi
+            fi
+            {
+              echo "backend=$BACKEND"
+              echo "frontend=$FRONTEND"
+              echo "e2e=$FILTER_E2E"
+            } >> "$GITHUB_OUTPUT"
+            # The merge_group run compared against the main it was queued on, so its scope holds
+            # this push's, and it built the backend, which it does for any scope that is not empty.
+            # What an earlier push left out was tested in that push's own run and is in this commit.
+            # After a failed main run the scope above is the full one, which the merge queue did
+            # not test, so the tests run here.
+            if [[ -n "$MERGE_QUEUE_RUN_ID" ]]; then
+              echo "Merge queue run $MERGE_QUEUE_RUN_ID tested this commit; skipping the tests."
+              echo "tested=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "tested=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      # Whether deploy-dev's frontend build has to wait for its backend deploy: it does when the
+      # backend deploy may change what the Amplify build reads from the stack (release.yml,
+      # deploy-frontend). The comparison is with the commit dev's stack was last deployed from.
       # The stack paths are everything the Amplify build can read from the stack: the templates
       # outside template/functions and template/tables (those define functions with their alarms and
       # log groups, and tables, none of which AmplifyApp or AmplifyBranch references), the scripts
@@ -227,7 +271,7 @@ jobs:
         id: stack
         if: ${{ github.event_name == 'push' }}
         env:
-          BASE: ${{ steps.deployed-stack.outputs.sha }}
+          BASE: ${{ steps.deployed.outputs.backend }}
           HEAD: ${{ github.sha }}
         run: |
           paths=(template ':!template/functions' ':!template/tables'
