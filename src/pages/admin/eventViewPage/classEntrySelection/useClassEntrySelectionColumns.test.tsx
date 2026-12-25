@@ -387,7 +387,13 @@ describe('useClassEntrySectionColumns', () => {
   })
 
   describe('the link to Koiranet (KOE-856)', () => {
-    const RegNoGrid = ({ regNo, onCellClick }: { readonly regNo: string; readonly onCellClick?: () => void }) => {
+    interface RegNoGridProps {
+      readonly onCellClick?: () => void
+      readonly onRowDoubleClick?: () => void
+      readonly regNo: string
+    }
+
+    const RegNoGrid = ({ onCellClick, onRowDoubleClick, regNo }: RegNoGridProps) => {
       const { entryColumns } = useClassEntrySelectionColumns(mockAvailableDates, eventWithStaticDatesAnd3Classes)
       const row = { ...registrationWithStaticDates, dog: { ...registrationWithStaticDates.dog, name: 'Koira', regNo } }
       return (
@@ -395,6 +401,7 @@ describe('useClassEntrySectionColumns', () => {
           columns={entryColumns.filter((col) => col.field === 'dog.regNo')}
           disableVirtualization
           onCellClick={onCellClick}
+          onRowDoubleClick={onRowDoubleClick}
           rows={[row]}
         />
       )
@@ -414,6 +421,17 @@ describe('useClassEntrySectionColumns', () => {
 
       await user.click(screen.getByText('FI10000/20'))
       expect(onCellClick).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not open the entry on a double click of the link, as the rest of the row does', async () => {
+      const onRowDoubleClick = vi.fn()
+      const { user } = renderWithUserEvents(<RegNoGrid regNo="FI10000/20" onRowDoubleClick={onRowDoubleClick} />)
+
+      await user.dblClick(screen.getByRole('link'))
+      expect(onRowDoubleClick).not.toHaveBeenCalled()
+
+      await user.dblClick(screen.getByText('FI10000/20'))
+      expect(onRowDoubleClick).toHaveBeenCalledTimes(1)
     })
 
     it('has no link for a dog without a number', () => {

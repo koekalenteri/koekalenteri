@@ -351,12 +351,12 @@ export function useClassEntrySelectionColumns(
         field: 'dog.regNo',
         headerName: t('dog.regNo'),
         // A click on the number copies it (useEntryHandlers), so the link is an icon of its own (KOE-856).
+        // It comes first: a long foreign number is cut at the cell's edge, and would take the icon with it.
         renderCell: (p) => {
           const { name, regNo } = p.row.dog
           if (!regNo) return ''
           return (
             <>
-              {regNo}
               <Link
                 aria-label={t('dog.openInKoiranet', { dog: name || regNo })}
                 draggable={false}
@@ -364,13 +364,14 @@ export function useClassEntrySelectionColumns(
                 onClick={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
                 rel="noopener"
-                sx={{ mx: 0.5 }}
+                sx={{ mr: 0.5 }}
                 tabIndex={p.tabIndex}
                 target="_blank"
                 title={t('dog.openInKoiranet', { dog: name || regNo })}
               >
                 <OpenInNewOutlined sx={{ fontSize: '1rem', verticalAlign: 'text-bottom' }} />
               </Link>
+              {regNo}
             </>
           )
         },
