@@ -16,6 +16,7 @@ import { useAuthSessionRefresh } from './hooks/useAuthSessionRefresh'
 import WebSocketProvider from './hooks/WebSocketProvider'
 import { locales, muiLocales } from './i18n'
 import { reportError } from './lib/client/error'
+import { followRouter } from './lib/client/navigation'
 import AppSnackbarProvider from './pages/components/AppSnackbarProvider'
 import ServiceWorkerUpdateNotifier from './pages/components/ServiceWorkerUpdateNotifier'
 import { LoadingPage } from './pages/LoadingPage'
@@ -29,6 +30,7 @@ try {
 }
 
 const router = createBrowserRouter(routes)
+followRouter(router)
 
 function App() {
   const language = useAtomValue(languageAtom)

@@ -1,6 +1,8 @@
 import type { SnackbarKey } from 'notistack'
 import type { VersionChange } from '../../serviceWorkerRegistration'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
+import Stack from '@mui/material/Stack'
 import { lightFormat } from 'date-fns/lightFormat'
 import { useSnackbar } from 'notistack'
 import { useEffect, useRef } from 'react'
@@ -10,6 +12,7 @@ import { Path } from '../../routeConfig'
 import {
   activateServiceWorkerUpdate,
   consumeServiceWorkerUpdated,
+  subscribeToReloadWait,
   subscribeToServiceWorkerUpdates,
 } from '../../serviceWorkerRegistration'
 import SnackbarCloseButton from './SnackbarCloseButton'
@@ -72,8 +75,27 @@ const UpdateNotice = ({ versionChange }: UpdateNoticeProps) => {
   return t('app.updated', versionChange)
 }
 
+const updatingKey = 'service-worker-updating'
+
+/**
+ * How long the notice stays once the reload has been called: the page is on screen until the next
+ * one answers. After it the page is still there because the user chose to stay on an unsaved form.
+ */
+const updatingLinger = 3_000
+
+const UpdatingNotice = () => {
+  const { t } = useTranslation()
+
+  return (
+    <Stack component="span" direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+      <CircularProgress aria-hidden color="inherit" size={18} />
+      <span>{t('app.updating')}</span>
+    </Stack>
+  )
+}
+
 function ServiceWorkerUpdateNotifier() {
-  const { enqueueSnackbar } = useSnackbar()
+  const { closeSnackbar, enqueueSnackbar } = useSnackbar()
   const notifiedWorker = useRef<ServiceWorker | undefined>(undefined)
 
   useEffect(() => {
@@ -91,6 +113,29 @@ function ServiceWorkerUpdateNotifier() {
       activateServiceWorkerUpdate(registration, worker)
     })
   }, [enqueueSnackbar])
+
+  useEffect(() => {
+    let closing: number | undefined
+
+    const unsubscribe = subscribeToReloadWait((waiting) => {
+      window.clearTimeout(closing)
+      if (waiting) {
+        enqueueSnackbar(<UpdatingNotice />, {
+          hideIconVariant: true,
+          key: updatingKey,
+          persist: true,
+          variant: 'info',
+        })
+      } else {
+        closing = window.setTimeout(() => closeSnackbar(updatingKey), updatingLinger)
+      }
+    })
+
+    return () => {
+      window.clearTimeout(closing)
+      unsubscribe()
+    }
+  }, [closeSnackbar, enqueueSnackbar])
 
   return null
 }

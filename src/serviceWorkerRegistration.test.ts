@@ -1,8 +1,12 @@
+import { createMemoryRouter } from 'react-router'
+
 const mockReportError = vi.fn()
 
 vi.mock('./lib/client/error', () => ({
   reportError: mockReportError,
 }))
+
+const pendingForever = () => new Promise<never>(() => undefined)
 
 const originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
 const originalCaches = Object.getOwnPropertyDescriptor(window, 'caches')
@@ -291,7 +295,20 @@ describe('serviceWorkerRegistration', () => {
   // the server no longer has must take the new version into use before it reloads.
   describe('reloadWithUpdate', () => {
     const timeLimit = 15_000
+    const assign = vi.fn()
     const reload = vi.fn()
+
+    /** A click on a link to a view whose file is still loading. */
+    const clickPendingView = async (to: string) => {
+      const { followRouter } = await import('./lib/client/navigation')
+      const router = createMemoryRouter([
+        { element: null, path: '/' },
+        { lazy: pendingForever, path: '*' },
+      ])
+      followRouter(router)
+      void router.navigate(to)
+      await vi.waitFor(() => expect(router.state.navigation.location).toBeDefined())
+    }
 
     /** A worker that answers its version and records what it was asked. */
     const mockUpdateWorker = (state: ServiceWorkerState) => {
@@ -334,9 +351,10 @@ describe('serviceWorkerRegistration', () => {
     }
 
     beforeEach(() => {
+      assign.mockClear()
       reload.mockClear()
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      vi.spyOn(globalThis, 'location', 'get').mockReturnValue({ ...globalThis.location, reload })
+      vi.spyOn(globalThis, 'location', 'get').mockReturnValue({ ...globalThis.location, assign, reload })
     })
 
     afterEach(() => {
@@ -365,6 +383,90 @@ describe('serviceWorkerRegistration', () => {
 
       expect(reload).toHaveBeenCalledTimes(1)
       expect(consumeServiceWorkerUpdated()).toEqual({ from: expect.any(String), to: '99.0.0' })
+    })
+
+    // KOE-1771: the router changes the address only when the view's file has loaded, so a reload of the
+    // address would bring back the view the click was made in.
+    it('opens the clicked view when there is no update', async () => {
+      const { reloadWithUpdate } = await setup()
+      await clickPendingView('/support?a=1#b')
+
+      await reloadWithUpdate()
+
+      expect(assign).toHaveBeenCalledWith(`${window.location.origin}/support?a=1#b`)
+      expect(reload).not.toHaveBeenCalled()
+    })
+
+    it('opens the view clicked by the time the update has activated', async () => {
+      const { worker } = mockUpdateWorker('installed')
+      const { container, reloadWithUpdate } = await setup({ waiting: worker })
+
+      const reloaded = reloadWithUpdate()
+      await settle()
+      await clickPendingView('/support?a=1#b')
+      container.dispatchEvent(new Event('controllerchange'))
+      await reloaded
+
+      expect(assign).toHaveBeenCalledWith(`${window.location.origin}/support?a=1#b`)
+      expect(reload).not.toHaveBeenCalled()
+    })
+
+    it('opens the clicked view when an update activates in the background', async () => {
+      const { worker } = mockUpdateWorker('installed')
+      const { activateServiceWorkerUpdate, container, registration } = await setup({ waiting: worker })
+      await clickPendingView('/support')
+
+      activateServiceWorkerUpdate(registration)
+      container.dispatchEvent(new Event('controllerchange'))
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
+
+      expect(assign).toHaveBeenCalledWith(`${window.location.origin}/support`)
+      expect(reload).not.toHaveBeenCalled()
+    })
+
+    it('tells its subscribers when the wait starts and ends', async () => {
+      const { worker } = mockUpdateWorker('installing')
+      const { reloadWithUpdate, subscribeToReloadWait } = await setup({ installing: worker })
+      const early = vi.fn()
+      const gone = vi.fn()
+      subscribeToReloadWait(early)
+      subscribeToReloadWait(gone)()
+      expect(early).not.toHaveBeenCalled()
+
+      const reloaded = reloadWithUpdate()
+      void reloadWithUpdate()
+      expect(early).toHaveBeenCalledTimes(1)
+      expect(early).toHaveBeenLastCalledWith(true)
+
+      // Lazy views load before React mounts, so the wait may be running when the subscriber comes.
+      const late = vi.fn()
+      subscribeToReloadWait(late)
+      expect(late).toHaveBeenCalledTimes(1)
+      expect(late).toHaveBeenLastCalledWith(true)
+
+      await settle()
+      setWorkerState(worker, 'redundant')
+      await reloaded
+      expect(early).toHaveBeenCalledTimes(2)
+      expect(early).toHaveBeenLastCalledWith(false)
+      expect(late).toHaveBeenCalledTimes(2)
+      expect(late).toHaveBeenLastCalledWith(false)
+      expect(gone).not.toHaveBeenCalled()
+    })
+
+    it('has no wait to tell of when an update activates in the background', async () => {
+      const { worker } = mockUpdateWorker('installed')
+      const { activateServiceWorkerUpdate, container, registration, subscribeToReloadWait } = await setup({
+        waiting: worker,
+      })
+      const listener = vi.fn()
+      subscribeToReloadWait(listener)
+
+      activateServiceWorkerUpdate(registration)
+      container.dispatchEvent(new Event('controllerchange'))
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+
+      expect(listener).not.toHaveBeenCalled()
     })
 
     it('activates an update that is already waiting', async () => {

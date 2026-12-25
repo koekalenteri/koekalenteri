@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@mui/material/styles'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { fetchAuthSession } from 'aws-amplify/auth'
 import i18n from 'i18next'
 import { createStore, Provider } from 'jotai'
@@ -7,6 +7,7 @@ import { enqueueSnackbar } from 'notistack'
 import App from './App'
 import theme from './assets/Theme'
 import { useAuthSessionInitialization } from './hooks/useAuthSessionInitialization'
+import { reloadPage } from './lib/client/navigation'
 import { languageStorageKey } from './lib/client/storage'
 import { idTokenAtom } from './pages/state'
 import { switchLanguage } from './test-utils/language'
@@ -36,6 +37,7 @@ vi.mock('./routes', async () => {
   const { useSnackbar } = await import('notistack')
   const { createElement, useEffect } = await import('react')
   const { default: Pagination } = await import('@mui/material/Pagination')
+  const { Link } = await import('react-router')
   const { usePickerAdapter } = await import('@mui/x-date-pickers/hooks')
   const SavingPage = () => {
     const { enqueueSnackbar } = useSnackbar()
@@ -51,10 +53,16 @@ vi.mock('./routes', async () => {
       null,
       createElement('p', null, 'PAGE'),
       createElement('p', null, adapter.format(new Date(2024, 0, 1), 'weekday')),
-      createElement(Pagination, { count: 1 })
+      createElement(Pagination, { count: 1 }),
+      createElement(Link, { to: '/loading' }, 'loading view')
     )
   }
-  return { default: [{ Component: SavingPage, path: '*' }] }
+  return {
+    default: [
+      { lazy: () => new Promise(() => undefined), path: '/loading' },
+      { Component: SavingPage, path: '*' },
+    ],
+  }
 })
 
 const renderApp = (store = createStore()) =>
@@ -99,6 +107,21 @@ describe('App', () => {
     })
     expect(screen.getByText('Saved')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'close' })).toBeInTheDocument()
+  })
+
+  // KOE-1771: a reload during the wait for a view's file opens that view, which only App's router knows.
+  it('opens the clicked view when the page reloads before it has loaded', async () => {
+    const assign = vi.fn()
+    renderApp()
+    fireEvent.click(await screen.findByRole('link', { name: 'loading view' }))
+    await flushPromises()
+    const { origin } = window.location
+    const location = vi.spyOn(globalThis, 'location', 'get').mockReturnValue({ ...globalThis.location, assign })
+
+    reloadPage()
+    location.mockRestore()
+
+    expect(assign).toHaveBeenCalledWith(`${origin}/loading`)
   })
 
   it('shows the loading page and no route until the auth session has initialized', () => {

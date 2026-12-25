@@ -5,8 +5,10 @@ import { useTranslation } from 'react-i18next'
 import {
   activateServiceWorkerUpdate,
   consumeServiceWorkerUpdated,
+  subscribeToReloadWait,
   subscribeToServiceWorkerUpdates,
 } from '../../serviceWorkerRegistration'
+import { runAllTimers } from '../../test-utils/utils'
 import AppSnackbarProvider from './AppSnackbarProvider'
 import ServiceWorkerUpdateNotifier from './ServiceWorkerUpdateNotifier'
 
@@ -16,6 +18,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('../../serviceWorkerRegistration', () => ({
   activateServiceWorkerUpdate: vi.fn(),
   consumeServiceWorkerUpdated: vi.fn(),
+  subscribeToReloadWait: vi.fn(),
   subscribeToServiceWorkerUpdates: vi.fn(),
 }))
 
@@ -29,6 +32,8 @@ const mockConsumeUpdated = consumeServiceWorkerUpdated as import('vitest').Mocke
 const mockSubscribe = subscribeToServiceWorkerUpdates as import('vitest').MockedFunction<
   typeof subscribeToServiceWorkerUpdates
 >
+
+const mockSubscribeWait = subscribeToReloadWait as import('vitest').MockedFunction<typeof subscribeToReloadWait>
 
 type Translate = (key: string, options?: Record<string, string>) => string
 
@@ -60,6 +65,7 @@ describe('ServiceWorkerUpdateNotifier', () => {
     // change out once and every later call finds nothing.
     mockConsumeUpdated.mockReturnValue(undefined)
     mockSubscribe.mockReturnValue(vi.fn())
+    mockSubscribeWait.mockReturnValue(vi.fn())
     switchLanguage((key) => key)
     mockUseTranslation.mockImplementation(() => useMockTranslation() as ReturnType<typeof useTranslation>)
   })
@@ -130,6 +136,71 @@ describe('ServiceWorkerUpdateNotifier', () => {
     renderNotifier()
 
     expect(await screen.findByRole('link', { name: 'app.whatsNew' })).toHaveAttribute('href', '/whats-new#1.10.3')
+  })
+
+  describe('while a reload waits for the new version', () => {
+    let tell: (waiting: boolean) => void = () => {}
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      mockSubscribeWait.mockImplementation((listener) => {
+        tell = listener
+        return vi.fn()
+      })
+    })
+
+    afterEach(() => {
+      runAllTimers()
+      vi.useRealTimers()
+    })
+
+    it('says so in an alert until told otherwise', () => {
+      renderNotifier()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      act(() => tell(true))
+      act(() => vi.advanceTimersByTime(20_000))
+
+      expect(screen.getByRole('alert')).toHaveTextContent('app.updating')
+    })
+
+    it('says so when the wait started before the notifier mounted', () => {
+      mockSubscribeWait.mockImplementation((listener) => {
+        listener(true)
+        return vi.fn()
+      })
+
+      renderNotifier()
+
+      expect(screen.getByRole('alert')).toHaveTextContent('app.updating')
+    })
+
+    // The page is still on screen while the reload loads the next one, so the notice stays for that,
+    // and goes when the user has answered the browser's question by staying.
+    it('stays over the reload and closes when the page is still there', () => {
+      renderNotifier()
+      act(() => tell(true))
+      act(() => tell(false))
+
+      act(() => vi.advanceTimersByTime(2_900))
+      expect(screen.getByRole('alert')).toHaveTextContent('app.updating')
+
+      // The closing, and then the notice's way out.
+      act(() => vi.advanceTimersByTime(100))
+      runAllTimers()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('stays when a new wait starts before the notice has closed', () => {
+      renderNotifier()
+      act(() => tell(true))
+      act(() => tell(false))
+      act(() => vi.advanceTimersByTime(1_000))
+      act(() => tell(true))
+      act(() => vi.advanceTimersByTime(20_000))
+
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+    })
   })
 
   it('reports the build time when the version number did not change', async () => {

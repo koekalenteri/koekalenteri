@@ -1,9 +1,12 @@
 import { reportError } from './lib/client/error'
+import { reloadPage } from './lib/client/navigation'
 import { appVersion } from './lib/version'
 
 type UpdateListener = (registration: ServiceWorkerRegistration, worker: ServiceWorker) => void
+type ReloadWaitListener = (waiting: boolean) => void
 
 const updateListeners = new Set<UpdateListener>()
+const reloadWaitListeners = new Set<ReloadWaitListener>()
 let waitingUpdate: { registration: ServiceWorkerRegistration; worker: ServiceWorker } | undefined
 /** The activation this page has asked for, until the reload that ends it has been called. */
 let activation: Promise<void> | undefined
@@ -144,7 +147,7 @@ const reloadOnControllerChange = (updatedVersion: Promise<string>) =>
         }
         reloadedByActivation = true
         activation = undefined
-        window.location.reload()
+        reloadPage()
         resolve()
       },
       { once: true }
@@ -187,7 +190,7 @@ const activateNewestVersion = async () => {
 
 /**
  * Long enough to install a version on a slow connection, short enough to wait for on a page that
- * shows nothing.
+ * does not answer the click.
  */
 const updateTimeLimit = 15_000
 
@@ -209,21 +212,45 @@ const reloadAfterUpdate = async () => {
 
   await Promise.race([takeNewestVersionIntoUse(), timeLimit])
   window.clearTimeout(timer)
-  if (!reloadedByActivation) window.location.reload()
+  if (!reloadedByActivation) reloadPage()
 }
 
 /**
- * Reloads the page in the newest version. The installed service worker answers a plain reload with
- * the index.html it was installed with, so a page whose files a deploy has removed from the server
- * comes back as the same page, missing the same files, until the new version is in use (KOE-1770).
+ * Reloads the page in the newest version, in the view the user has clicked. The installed service
+ * worker answers a plain reload with the index.html it was installed with, so a page whose files a
+ * deploy has removed from the server comes back as the same page, missing the same files, until the
+ * new version is in use (KOE-1770).
  * Without an update to take, or when taking it passes the time limit, the reload is a plain one.
  * Resolves once the reload has been called; a call during another joins it.
  */
 export const reloadWithUpdate = () => {
-  runningReload ??= reloadAfterUpdate().finally(() => {
-    runningReload = undefined
-  })
+  if (!runningReload) {
+    runningReload = reloadAfterUpdate().finally(() => {
+      runningReload = undefined
+      tellReloadWait(false)
+    })
+    tellReloadWait(true)
+  }
   return runningReload
+}
+
+const tellReloadWait = (waiting: boolean) => {
+  reloadWaitListeners.forEach((listener) => {
+    listener(waiting)
+  })
+}
+
+/**
+ * Tells the listener when `reloadWithUpdate` starts to wait for the new version, at once if it
+ * already does, and when it has called the reload.
+ */
+export const subscribeToReloadWait = (listener: ReloadWaitListener) => {
+  reloadWaitListeners.add(listener)
+  if (runningReload) listener(true)
+
+  return () => {
+    reloadWaitListeners.delete(listener)
+  }
 }
 
 export const consumeServiceWorkerUpdated = (): VersionChange | undefined => {

@@ -8,6 +8,7 @@
   "app": {
     "updated": "Sovellus päivitetty: {{from}} → {{to}}",
     "updatedBuild": "Sovellus päivitetty: {{to}} ({{date}} klo {{time}})",
+    "updating": "Sovellusta päivitetään, odota hetki…",
     "whatsNew": "Katso mitä uutta"
   },
   "audit": {
