@@ -181,12 +181,7 @@ const refundSuccessLambda = lambda('refundSuccess', async (event) => {
     auditKey: registrationAuditKey(registration),
     // A refund found missing, or stored without a name, names no one: this row is permanent, and the
     // entry's present payer would be a guess (KOE-1765).
-    ...refundAudit(
-      'refund',
-      providerName,
-      formatMoney(amount),
-      storedTransaction && paymentPayerName(storedTransaction)
-    ),
+    ...refundAudit('refund', providerName, formatMoney(amount), paymentPayerName(transaction)),
     user: transaction.user,
   })
   // Everything is recorded by now (KOE-1566).
