@@ -1,3 +1,5 @@
+import { reloadWithUpdate } from '../../serviceWorkerRegistration'
+
 const CHUNK_LOAD_RELOAD_KEY = 'koekalenteri:chunk-load-reloaded'
 
 /**
@@ -42,21 +44,39 @@ const markChunkLoadReloadAttempted = (now: number) => {
   }
 }
 
+let reloading = false
+
+const startReload = async (reload: () => Promise<void>) => {
+  reloading = true
+  try {
+    await reload()
+  } finally {
+    reloading = false
+  }
+}
+
+/**
+ * The reload first takes the new version into use, which can take seconds. A chunk that fails
+ * meanwhile stays pending with the first one: its error would put up the error page just before the
+ * reload.
+ */
 export async function reloadOnChunkLoadError<T>(
   load: () => Promise<T>,
-  reload: () => void = () => globalThis.location.reload(),
+  reload: () => Promise<void> = reloadWithUpdate,
   now: () => number = Date.now
 ): Promise<T> {
   try {
     return await load()
   } catch (error) {
-    const time = now()
-    if (globalThis.window !== undefined && isChunkLoadError(error) && isChunkLoadReloadAllowed(time)) {
-      markChunkLoadReloadAttempted(time)
-      reload()
-      return new Promise<T>(() => undefined)
-    }
+    if (globalThis.window === undefined || !isChunkLoadError(error)) throw error
 
-    throw error
+    if (!reloading) {
+      const time = now()
+      if (!isChunkLoadReloadAllowed(time)) throw error
+
+      markChunkLoadReloadAttempted(time)
+      void startReload(reload)
+    }
+    return new Promise<T>(() => undefined)
   }
 }
