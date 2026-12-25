@@ -23,7 +23,8 @@ const mockMarkParticipants = vi.fn()
 const mockReadEventRegistrations = vi.fn()
 const mockReadRegistration = vi.fn()
 const mockReadEvent = vi.fn()
-const mockWriteEventFields = vi.fn()
+const mockHideUnsetStartList = vi.fn()
+const mockPublishPublicStartList = vi.fn()
 const mockAudit = vi.fn()
 const mockEventAuditKey = vi.fn()
 const mockPublishEventPatch = vi.fn()
@@ -73,6 +74,7 @@ vi.doMock('../lib/ws/actions', async () => ({
   publishParticipantRegistrationPatches: (
     await vi.importActual<typeof import('../lib/ws/actions')>('../lib/ws/actions')
   ).publishParticipantRegistrationPatches,
+  publishPublicStartList: mockPublishPublicStartList,
   publishRegistrationPatches: mockPublishRegistrationPatches,
 }))
 
@@ -85,6 +87,7 @@ vi.doMock('../lib/registration', async () => ({
 
 vi.doMock('../lib/event', async () => ({
   ...(await vi.importActual<typeof import('../lib/event')>('../lib/event')),
+  hideUnsetStartList: mockHideUnsetStartList,
   markParticipants: mockMarkParticipants,
 }))
 
@@ -98,7 +101,6 @@ vi.doMock('../lib/repositories/registrationRepository', () => ({
 
 vi.doMock('../lib/repositories/eventRepository', () => ({
   readEvent: mockReadEvent,
-  writeEventFields: mockWriteEventFields,
 }))
 
 const { default: sendMessagesLambda } = await import('./handler')
@@ -184,8 +186,8 @@ describe('sendMessagesLambda', () => {
       ok: ['recipient@example.com'],
     })
 
-    mockMarkParticipants.mockImplementation((event: JsonConfirmedEvent, state: string) =>
-      state === 'invited' ? { ...event, startListPublished: event.startListPublished ?? false } : event
+    mockMarkParticipants.mockImplementation(async (_eventId: string, state: string) =>
+      state === 'invited' ? { ...mockEvent, startListPublished: false } : { ...mockEvent }
     )
     mockEventAuditKey.mockImplementation((event: { id: string }) => `event:${event.id}`)
   })
@@ -244,7 +246,7 @@ describe('sendMessagesLambda', () => {
     )
 
     // Verify participants were marked
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.objectContaining(mockEvent), 'invited', 'ALO')
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['ALO'])
 
     // Verify response was returned
     expect(mockResponse).toHaveBeenCalledWith(
@@ -272,7 +274,8 @@ describe('sendMessagesLambda', () => {
       user: 'Test User',
     })
     expect(mockPublishRegistrationPatches).toHaveBeenCalledWith('event123', mockRegistrations, 'org-1')
-    expect(mockWriteEventFields).toHaveBeenCalledWith('event123', { set: { startListPublished: false } })
+    expect(mockHideUnsetStartList).toHaveBeenCalledWith('event123')
+    expect(mockHideUnsetStartList).toHaveBeenCalledBefore(mockMarkParticipants)
     expect(mockPublishEventPatch).toHaveBeenCalledWith(
       {
         classes: mockEvent.classes,
@@ -282,6 +285,9 @@ describe('sendMessagesLambda', () => {
       },
       'org-1'
     )
+    // The rows follow the event patch they go with (KOE-1521).
+    expect(mockPublishPublicStartList).toHaveBeenCalledWith('event123')
+    expect(mockPublishPublicStartList).toHaveBeenCalledAfter(mockPublishEventPatch)
   })
 
   it.each([
@@ -376,8 +382,8 @@ describe('sendMessagesLambda', () => {
     )
 
     // Verify participants were marked
-    expect(mockMarkParticipants).toHaveBeenCalledWith(mockEvent, 'picked', 'ALO')
-    expect(mockWriteEventFields).not.toHaveBeenCalled()
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'picked', ['ALO'])
+    expect(mockHideUnsetStartList).not.toHaveBeenCalled()
     expect(mockAudit).toHaveBeenCalledWith({
       auditKey: 'event:event123',
       messageKey: 'audit.messages.classEmailSent',
@@ -392,13 +398,57 @@ describe('sendMessagesLambda', () => {
     })
   })
 
-  it('preserves an existing start list publication value when sending invitations', async () => {
+  it('answers, broadcasts and audits the event as stored after the marking, not as read before the send', async () => {
+    const stored = {
+      ...mockEvent,
+      classes: [
+        { class: 'ALO', entries: 7, state: 'invited' },
+        { class: 'AVO', state: 'draft' },
+      ],
+      startListPublished: { AVO: true },
+      state: 'invited',
+    }
     mockReadEvent.mockResolvedValueOnce({ ...mockEvent, startListPublished: true })
+    mockMarkParticipants.mockResolvedValueOnce(stored)
 
     await sendMessagesLambda(event)
 
-    expect(mockWriteEventFields).not.toHaveBeenCalled()
-    expect(mockPublishEventPatch).toHaveBeenCalledWith(expect.objectContaining({ startListPublished: true }), 'org-1')
+    const { classes, startListPublished, state } = stored
+    expect(mockPublishEventPatch).toHaveBeenCalledWith(
+      { classes, eventId: 'event123', startListPublished, state },
+      'org-1'
+    )
+    expect(mockResponse).toHaveBeenCalledWith(
+      200,
+      expect.objectContaining({ classes, startListPublished, state }),
+      event
+    )
+  })
+
+  it('answers with the event as stored after a send that completed no class (KOE-1521)', async () => {
+    mockGetReadyRegistrationsByEventId.mockResolvedValueOnce([
+      mockRegistrations[0],
+      { ...mockRegistrations[1], messagesSent: {} },
+    ])
+    mockReadEvent
+      .mockResolvedValueOnce({ ...mockEvent, startListPublished: true })
+      .mockResolvedValueOnce({ ...mockEvent, startListPublished: { ALO: false } })
+
+    await sendMessagesLambda(event)
+
+    expect(mockMarkParticipants).not.toHaveBeenCalled()
+    expect(mockReadEvent).toHaveBeenLastCalledWith('event123', true)
+    const { classes, state } = mockEvent
+    expect(mockPublishEventPatch).toHaveBeenCalledWith(
+      { classes, eventId: 'event123', startListPublished: { ALO: false }, state },
+      'org-1'
+    )
+    expect(mockPublishPublicStartList).toHaveBeenCalledWith('event123')
+    expect(mockResponse).toHaveBeenCalledWith(
+      200,
+      expect.objectContaining({ classes, startListPublished: { ALO: false }, state }),
+      event
+    )
   })
 
   it('sends reserve emails and marks registrations as notified', async () => {
@@ -425,6 +475,7 @@ describe('sendMessagesLambda', () => {
 
     // Verify registrations were marked as notified
     expect(mockSetReserveNotified).toHaveBeenCalledWith(mockRegistrations)
+    expect(mockPublishPublicStartList).not.toHaveBeenCalled()
 
     // Verify participants were not marked
     expect(mockMarkParticipants).not.toHaveBeenCalled()
@@ -700,8 +751,8 @@ describe('sendMessagesLambda', () => {
       expect.any(String)
     )
 
-    // Verify participants were marked with the class of the first registration
-    expect(mockMarkParticipants).toHaveBeenCalledWith(testEvent, 'invited', 'ALO')
+    // Both classes in one marking
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['ALO', 'AVO'])
   })
 
   it('only marks participants when all registrations for a class have received the message', async () => {
@@ -744,11 +795,9 @@ describe('sendMessagesLambda', () => {
 
     await sendMessagesLambda(event)
 
-    // Verify markParticipants was not called for ALO class since not all ALO registrations have received the message
-    expect(mockMarkParticipants).not.toHaveBeenCalledWith(expect.anything(), 'invited', 'ALO')
-
-    // But it should have been called for AVO class since all AVO registrations have received the message
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'invited', 'AVO')
+    // AVO alone, since not all ALO registrations have received the message
+    expect(mockMarkParticipants).toHaveBeenCalledTimes(1)
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['AVO'])
   })
 
   it('marks participants when all registrations for a class have received the message', async () => {
@@ -791,9 +840,9 @@ describe('sendMessagesLambda', () => {
 
     await sendMessagesLambda(event)
 
-    // Verify markParticipants was called for both classes since all registrations have received the message
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'invited', 'ALO')
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'invited', 'AVO')
+    // Both classes, since all registrations have received the message
+    expect(mockMarkParticipants).toHaveBeenCalledTimes(1)
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['ALO', 'AVO'])
   })
 
   it('only marks participants when all registrations in participant groups have received the message', async () => {
@@ -844,11 +893,9 @@ describe('sendMessagesLambda', () => {
 
     await sendMessagesLambda(event)
 
-    // Verify markParticipants was not called for ALO class since not all participant groups have received the message
-    expect(mockMarkParticipants).not.toHaveBeenCalledWith(expect.anything(), 'invited', 'ALO')
-
-    // But it should have been called for AVO class since all participant groups have received the message
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'invited', 'AVO')
+    // AVO alone, since not all participant groups have received the message
+    expect(mockMarkParticipants).toHaveBeenCalledTimes(1)
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['AVO'])
   })
 
   it.each([
@@ -887,7 +934,7 @@ describe('sendMessagesLambda', () => {
 
       await sendMessagesLambda(event)
 
-      expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), state, 'ALO')
+      expect(mockMarkParticipants).toHaveBeenCalledWith('event123', state, ['ALO'])
     }
   )
 
@@ -905,7 +952,7 @@ describe('sendMessagesLambda', () => {
 
     await sendMessagesLambda(event)
 
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'invited', 'DERBY')
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['DERBY'])
   })
 
   it('handles registrations with no class by using eventType', async () => {
@@ -940,8 +987,8 @@ describe('sendMessagesLambda', () => {
 
     await sendMessagesLambda(event)
 
-    // Verify markParticipants was called with undefined since NOME is not a valid registration class
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'invited', undefined)
+    // The whole event, since NOME is not a class of it
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', 'all')
   })
 
   it('uses the correct state when marking participants based on template', async () => {
@@ -955,7 +1002,7 @@ describe('sendMessagesLambda', () => {
     })
 
     await sendMessagesLambda(event)
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'invited', expect.anything())
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'invited', ['ALO'])
 
     // Reset mocks
     vi.clearAllMocks()
@@ -976,7 +1023,7 @@ describe('sendMessagesLambda', () => {
     })
 
     await sendMessagesLambda(event)
-    expect(mockMarkParticipants).toHaveBeenCalledWith(expect.anything(), 'picked', expect.anything())
+    expect(mockMarkParticipants).toHaveBeenCalledWith('event123', 'picked', ['ALO'])
   })
   describe('the entrant pages (KOE-1567)', () => {
     const storedAt = '2030-01-01T00:00:00.500Z'

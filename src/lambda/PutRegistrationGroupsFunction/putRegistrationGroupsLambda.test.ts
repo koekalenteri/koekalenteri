@@ -1,4 +1,11 @@
-import type { JsonRegistration, JsonRegistrationGroupInfo, JsonUser, RegistrationClass } from '../../types'
+import type {
+  JsonConfirmedEvent,
+  JsonRegistration,
+  JsonRegistrationGroupInfo,
+  JsonUser,
+  RegistrationClass,
+} from '../../types'
+import type { EventClassWrite } from '../lib/repositories/eventRepository'
 import { vi } from 'vitest'
 import { eventWithALOClassInvited, eventWithParticipantsInvited } from '../../__mockData__/events'
 import {
@@ -19,7 +26,7 @@ import { loggedLines } from '../test-utils/logs'
 const constructAPIGwEvent = (body: unknown, options?: Parameters<typeof constructRawAPIGwEvent>[1]) =>
   constructRawAPIGwEvent(
     Array.isArray(body)
-      ? body.map((move: any) =>
+      ? body.map((move?: Partial<JsonRegistrationGroupInfo>) =>
           move?.eventId
             ? {
                 cancelReason: move.cancelReason,
@@ -39,11 +46,11 @@ vi.doMock('../lib/auth', () => ({
 const mockReadEvent = vi.fn()
 const mockWriteWorkflowLock = vi.fn()
 const mockClearWorkflowLock = vi.fn()
-const mockWriteEventFields = vi.fn()
+const mockWriteEventClassFields = vi.fn()
 vi.doMock('../lib/repositories/eventRepository', () => ({
   clearWorkflowLock: mockClearWorkflowLock,
   readEvent: mockReadEvent,
-  writeEventFields: mockWriteEventFields,
+  writeEventClassFields: mockWriteEventClassFields,
   writeWorkflowLock: mockWriteWorkflowLock,
 }))
 
@@ -67,7 +74,7 @@ const writeMocks = {
   'remove registration field': mockRemoveRegistrationField,
   'take lock': mockWriteWorkflowLock,
   'update registration field': mockUpdateRegistrationField,
-  'write event': mockWriteEventFields,
+  'write event': mockWriteEventClassFields,
   'write registration': mockWriteRegistrationFields,
 }
 const expectNothingWritten = () => {
@@ -169,6 +176,14 @@ describe('putRegistrationGroupsLambda', () => {
   const mockConsoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
   const { stageName } = CONFIG
+
+  // The counts land on the row the event mock answers with, as the repository's write does.
+  beforeEach(() => {
+    mockWriteEventClassFields.mockImplementation(async (stored: JsonConfirmedEvent, write: EventClassWrite) => {
+      for (const { index, set } of write.classes) Object.assign(stored.classes[index], set)
+      Object.assign(stored, write.event)
+    })
+  })
 
   afterEach(() => {
     CONFIG.stageName = stageName
@@ -313,7 +328,7 @@ describe('putRegistrationGroupsLambda', () => {
     expect(mockWriteWorkflowLock).toHaveBeenCalledTimes(1)
     expect(mockClearWorkflowLock).toHaveBeenCalledTimes(1)
     expect(mockWriteRegistrationFields).not.toHaveBeenCalled()
-    expect(mockWriteEventFields).not.toHaveBeenCalled()
+    expect(mockWriteEventClassFields).not.toHaveBeenCalled()
   })
 
   it('should move from cancelled to reserve', async () => {
@@ -361,26 +376,13 @@ describe('putRegistrationGroupsLambda', () => {
         updatedAt: expect.any(String),
       },
     })
-    expect(mockWriteEventFields).toHaveBeenCalledWith('testInvited', {
-      set: {
-        classes: [
-          { class: 'ALO', date: expect.any(String), entries: 5, members: 0, places: 3 },
-          { class: 'AVO', date: expect.any(String), entries: 2, members: 0, places: 1 },
-        ],
-        entries: 7,
-        members: 0,
-        updatedAt: expect.any(String),
-      },
+    expect(mockWriteEventClassFields).toHaveBeenCalledWith(expect.objectContaining({ id: event.id }), {
+      classes: [
+        { index: 0, set: { entries: 5, members: 0 } },
+        { index: 1, set: { members: 0 } },
+      ],
+      event: { entries: 7, members: 0 },
     })
-    expect(mockWriteEventFields).toHaveBeenCalledWith(
-      event.id,
-      expect.objectContaining({
-        set: expect.objectContaining({
-          entries: 7,
-          members: 0,
-        }),
-      })
-    )
 
     expect(res.statusCode).toBe(200)
     const resultItems: JsonRegistration[] = JSON.parse(res.body).items
@@ -468,7 +470,7 @@ describe('putRegistrationGroupsLambda', () => {
       )
     )
     expect(mockWriteRegistrationFields).toHaveBeenCalledTimes(2)
-    expect(mockWriteEventFields).toHaveBeenCalledTimes(1)
+    expect(mockWriteEventClassFields).toHaveBeenCalledTimes(1)
     expect(mockWriteRegistrationFields).toHaveBeenNthCalledWith(1, 'testInvited', 'testInvited7', {
       set: {
         cancelled: false,
@@ -483,16 +485,12 @@ describe('putRegistrationGroupsLambda', () => {
         updatedAt: expect.any(String),
       },
     })
-    expect(mockWriteEventFields).toHaveBeenCalledWith('testInvited', {
-      set: {
-        classes: [
-          { class: 'ALO', date: expect.any(String), entries: 4, members: 0, places: 3 },
-          { class: 'AVO', date: expect.any(String), entries: 2, members: 0, places: 1 },
-        ],
-        entries: 6,
-        members: 0,
-        updatedAt: expect.any(String),
-      },
+    expect(mockWriteEventClassFields).toHaveBeenCalledWith(expect.objectContaining({ id: event.id }), {
+      classes: [
+        { index: 0, set: { entries: 4, members: 0 } },
+        { index: 1, set: { members: 0 } },
+      ],
+      event: { entries: 6, members: 0 },
     })
 
     expect(res.statusCode).toBe(200)
@@ -676,7 +674,7 @@ describe('putRegistrationGroupsLambda', () => {
       for (const write of [
         mockRemoveRegistrationField,
         mockUpdateRegistrationField,
-        mockWriteEventFields,
+        mockWriteEventClassFields,
         mockWriteRegistrationFields,
       ])
         expect(write).not.toHaveBeenCalled()
@@ -1203,7 +1201,7 @@ describe('putRegistrationGroupsLambda', () => {
       )
     )
     expect(mockWriteRegistrationFields).toHaveBeenCalledTimes(1)
-    expect(mockWriteEventFields).toHaveBeenCalledTimes(1)
+    expect(mockWriteEventClassFields).toHaveBeenCalledTimes(1)
     expect(mockWriteRegistrationFields).toHaveBeenNthCalledWith(1, 'testInvited', 'testInvited4', {
       set: {
         cancelled: true,
@@ -1212,26 +1210,13 @@ describe('putRegistrationGroupsLambda', () => {
         updatedAt: expect.any(String),
       },
     })
-    expect(mockWriteEventFields).toHaveBeenCalledWith('testInvited', {
-      set: {
-        classes: [
-          { class: 'ALO', date: expect.any(String), entries: 4, members: 0, places: 3 },
-          { class: 'AVO', date: expect.any(String), entries: 1, members: 0, places: 1 },
-        ],
-        entries: 5,
-        members: 0,
-        updatedAt: expect.any(String),
-      },
+    expect(mockWriteEventClassFields).toHaveBeenCalledWith(expect.objectContaining({ id: event.id }), {
+      classes: [
+        { index: 0, set: { entries: 4, members: 0 } },
+        { index: 1, set: { entries: 1, members: 0 } },
+      ],
+      event: { entries: 5, members: 0 },
     })
-    expect(mockWriteEventFields).toHaveBeenCalledWith(
-      event.id,
-      expect.objectContaining({
-        set: expect.objectContaining({
-          entries: 5,
-          members: 0,
-        }),
-      })
-    )
 
     expect(res.statusCode).toBe(200)
     const result = JSON.parse(res.body)
