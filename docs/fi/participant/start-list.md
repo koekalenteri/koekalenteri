@@ -116,5 +116,7 @@ viivan perässä. Palkitun koiran rivillä näkyy myös sen sija luokassa sinä 
 julkaistaan luokittain, ja useampipäiväisessä kokeessa päivä kerrallaan, joten sivulla voi olla
 luokkia, joiden tulokset ovat jo näkyvissä, ja luokkia, joilla ei vielä ole niitä.
 
-Tulokset näkyvät vain Koekalenterin starttilistalla. Kennelliiton jalostustietojärjestelmään ne
-kirjataan Koekalenterista riippumatta.
+Julkaisu näyttää tulokset vain Koekalenterin starttilistalla. Virallisessa kokeessa järjestäjä voi
+lähettää tulokset Koekalenterista erikseen Kennelliiton Omakoiraan, ja sieltä ne tulevat
+jalostustietojärjestelmään. Tulos näkyy koiralla Koiranetissä himmeänä, kunnes tuomari on vahvistanut
+sen.

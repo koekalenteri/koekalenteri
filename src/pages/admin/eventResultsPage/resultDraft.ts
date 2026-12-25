@@ -1,8 +1,9 @@
 import type { EventResult } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
+import { certificateOf } from '@/lib/certificates'
 import { scoresAtPosts } from '@/lib/liveFormat'
 import { outcomeDiffers, rebaseTasks } from '@/lib/resultTasks'
-import { outcomeOf, sameResultEdit, seededResultEdit } from '../../components/stationScoring/types'
+import { outcomeOf, sameResultEdit, seededResultEdit, withCertificate } from '../../components/stationScoring/types'
 
 /**
  * A dog's unsaved edit on the results page and what it started from: the row as stored at the first change.
@@ -40,6 +41,8 @@ export interface RebasedEdit {
   collidedExercises: number[]
   /** The same of the rest of the result: the outcome pair, or a qualitative type's whole result. */
   outcomeCollided: boolean
+  /** The same of the certificate, which is an address of its own in every format (KOE-1704). */
+  certificateCollided: boolean
 }
 
 /**
@@ -47,7 +50,7 @@ export interface RebasedEdit {
  * started takes the stored value, what the secretary changed stands, and it is a collision where the stored
  * value has also changed since the start and differs. A round's addresses are its tasks and its outcome, a
  * pair since only one of the two is ever recorded, and changed once touched (`outcomeTouched`). A
- * qualitative type's result is one address.
+ * qualitative type's result is one address. The certificate is one of its own in both.
  */
 export const rebaseResultEdit = (
   { edit, outcomeTouched, version }: TouchedDraft,
@@ -57,21 +60,28 @@ export const rebaseResultEdit = (
   const { eventClass, eventType } = reading
   const start = seededResultEdit(version, eventType, eventClass)
   const now = seededResultEdit(current, eventType, eventClass)
+  const keptCertificate = edit.certificate === start.certificate
+  const certificate = keptCertificate ? now.certificate : edit.certificate
+  const certificateCollided =
+    !keptCertificate && now.certificate !== start.certificate && now.certificate !== edit.certificate
 
   if (!scoresAtPosts(eventType)) {
-    const untouched = sameResultEdit(edit, start)
+    const sameResult = (a: ResultEdit, b: ResultEdit) => sameResultEdit(withCertificate(a), withCertificate(b))
+    const untouched = sameResult(edit, start)
     return {
+      certificateCollided,
       collidedExercises: [],
-      edit: untouched ? now : edit,
-      outcomeCollided: !untouched && !sameResultEdit(now, start) && !sameResultEdit(now, edit),
+      edit: withCertificate(untouched ? now : edit, certificate),
+      outcomeCollided: !untouched && !sameResult(now, start) && !sameResult(now, edit),
     }
   }
 
   const { collided, tasks } = rebaseTasks(start.tasks, edit.tasks, now.tasks)
   const untouched = !outcomeTouched && !outcomeDiffers(edit, start)
   return {
+    certificateCollided,
     collidedExercises: collided,
-    edit: { ...outcomeOf(untouched ? now : edit), tasks },
+    edit: withCertificate({ ...outcomeOf(untouched ? now : edit), tasks }, certificate),
     outcomeCollided: !untouched && outcomeDiffers(now, start) && outcomeDiffers(now, edit),
   }
 }
@@ -81,7 +91,8 @@ export const rebaseResultEdit = (
  * what the save could not take kept as the edit has it. What stays is measured from its own start, and saved on
  * the version it was made on, so that another writer's change to it is asked about. The rest is measured from
  * what is stored now, so that the next edit is no dispute with the secretary's own save.
- * `holds` tells the exercises that stay.
+ * `holds` tells the exercises that stay. A certificate the secretary changed always does, since no post's save
+ * sends it.
  */
 export const heldDraft = (
   { edit, version }: ResultDraft,
@@ -94,16 +105,27 @@ export const heldDraft = (
     ...own.filter((task) => holds(task.exercise)),
     ...settled.filter((task) => !holds(task.exercise)),
   ]
+  const changed = edit.certificate !== certificateOf(version)
   return {
-    edit: { ...start, tasks: merged(edit.tasks, start.tasks) },
-    version: { ...stored, tasks: merged(version?.tasks, stored.tasks), updatedAt: version?.updatedAt },
+    edit: withCertificate(
+      { ...start, tasks: merged(edit.tasks, start.tasks) },
+      changed ? edit.certificate : start.certificate
+    ),
+    version: {
+      ...stored,
+      ...(changed ? { cert: version?.cert, resCert: version?.resCert } : {}),
+      tasks: merged(version?.tasks, stored.tasks),
+      updatedAt: version?.updatedAt,
+    },
   }
 }
 
 /**
  * Whether a save holds a collision: anywhere in a whole-round save, and in a post's own view at the exercises
- * it sends. A score held back for another post is decided when the whole round saves it.
+ * it sends. A score held back for another post, and a certificate, which no post sends, are decided when the
+ * whole round saves them.
  */
 export const saveCollides = (rebased: RebasedEdit, sentExercises: readonly number[] | undefined): boolean =>
   rebased.outcomeCollided ||
+  (!sentExercises && rebased.certificateCollided) ||
   rebased.collidedExercises.some((exercise) => !sentExercises || sentExercises.includes(exercise))

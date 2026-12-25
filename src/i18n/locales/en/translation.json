@@ -1316,6 +1316,17 @@
     "assessmentWithheld": "Quality assessment withheld",
     "backToEvent": "Back to event",
     "backToResults": "Back to results entry",
+    "certificate": "Certificate",
+    "certificateNone": "No certificate",
+    "certificates": {
+      "cert": "SERT",
+      "resCert": "vara-SERT"
+    },
+    "certificateWarning": {
+      "noFirstPrize": "Check the result: a certificate takes a 1st prize.",
+      "sameCertificate": "Check: another dog has the same certificate.",
+      "tooFewDogs": "Check the number of dogs: a certificate takes at least six."
+    },
     "column": {
       "dog": "Dog",
       "handler": "Handler",
@@ -1361,6 +1372,7 @@
       "swappedGame": "Swapped game",
       "unauthorizedRun": "Running in"
     },
+    "heldCertificate": "A certificate was not saved, because it is not saved from the view of one post. It is still there under All posts, and is saved there.",
     "heldScores": "Some scores were not saved because their exercises do not belong to the post on view. They are still there under All posts, and are saved there.",
     "interruption": "Interruption",
     "judge": "Judge",
@@ -1403,7 +1415,6 @@
       "failure_other": "Saving the results to Omakoira failed for {{count}} dogs",
       "force": "Send again also the results that are unchanged (for example if a result was changed in Omakoira)",
       "handOver": {
-        "certificates": "Certificate and reserve certificate results do not reach the Kennel Club yet: they have to be marked in Omakoira.",
         "confirm": "The secretary can no longer edit the results in Koekalenteri or in Omakoira after handing them over.",
         "done": "The results have been handed to the judge.",
         "failed": "Handing over failed. Try again.",

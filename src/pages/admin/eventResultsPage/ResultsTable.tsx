@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { CertificateWarning } from '@/lib/certificates'
 import type { FormatOwner } from '@/lib/event'
 import type { ExerciseScoringOwner } from '@/lib/exerciseScoring'
 import type { KcBadge } from '@/lib/kennelliittoResults'
@@ -17,7 +18,8 @@ import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { formatTypeOf } from '@/lib/event'
+import { certificateOf } from '@/lib/certificates'
+import { classAwardsCertificates, formatTypeOf } from '@/lib/event'
 import { pointStep } from '@/lib/exerciseScoring'
 import { scoresAtPosts } from '@/lib/liveFormat'
 import { getRegistrationPlacement } from '@/lib/registration'
@@ -27,7 +29,8 @@ import { JudgeSelect } from '../../components/stationScoring/JudgeSelect'
 import { ResultSummary } from '../../components/stationScoring/ResultSummary'
 import { asksOutcome, outcomeLabelKeys, RoundOutcome } from '../../components/stationScoring/RoundOutcome'
 import { TaskScore } from '../../components/stationScoring/TaskScore'
-import { sameResultEdit, seededResultEdit } from '../../components/stationScoring/types'
+import { sameResultEdit, seededResultEdit, withCertificate } from '../../components/stationScoring/types'
+import { CertificateSelect } from './CertificateSelect'
 import { KennelliittoStatus } from './KennelliittoStatus'
 
 interface Props {
@@ -82,6 +85,8 @@ interface Props {
    * with an unsaved edit shows none: the rank is of what is stored, and the edit may move it.
    */
   readonly placements?: ReadonlyMap<string, number>
+  /** What to check of the certificate each dog's row shows (`certificateWarnings`, KOE-1704). */
+  readonly certificateWarnings?: ReadonlyMap<string, readonly CertificateWarning[]>
 }
 
 /** A dog's controls, built once and placed by whichever layout is showing. */
@@ -92,6 +97,8 @@ interface RowControls {
   tasks: ReactNode[]
   outcome: ReactNode
   result: ReactNode
+  /** SERT or vara-SERT, for a dog that may have one or has one stored. */
+  certificate?: ReactNode
 }
 
 /** A judge's stop stored on the dog's result, which stays clearable where the format has none (KOE-1643). */
@@ -127,6 +134,7 @@ function ResultsTable({
   compact,
   kennelliitto,
   placements,
+  certificateWarnings,
 }: Props) {
   const { t } = useTranslation()
   const eventType = formatTypeOf(event)
@@ -134,6 +142,13 @@ function ResultsTable({
   const outcomeColumn = outcomeLabelKeys().column
   // A format with nothing to ask has no column, unless a dog's stored stop still needs clearing.
   const showOutcome = asksOutcome(eventType, registrations.some(carriesStop))
+
+  // The certificate is the whole round's to enter: a post's own view neither asks nor saves it (KOE-1704). In
+  // a class that awards none a dog that has one keeps the field, so it can be cleared: Omakoira is sent it.
+  const awarded = classAwardsCertificates(event, eventClass)
+  const asksCertificate = (registration: Registration): boolean =>
+    !stationId && (awarded || Boolean(certificateOf(registration.eventResult) ?? edits[registration.id]?.certificate))
+  const showCertificate = registrations.some(asksCertificate)
 
   // The stored result seeds the row, so an edit cannot quietly drop what is already recorded. For a
   // qualitative type that is the judge's decision; for a post-scored round it is every task the posts
@@ -203,6 +218,17 @@ function ResultsTable({
       writeTask(task, { points, zeroFault })
 
     return {
+      certificate: asksCertificate(registration) ? (
+        <CertificateSelect
+          awarded={awarded}
+          disabled={disabled}
+          inline={!compact}
+          onChange={(certificate) => report(registration, attributed(withCertificate(edit, certificate)))}
+          stored={certificateOf(registration.eventResult)}
+          value={edit.certificate}
+          warnings={certificateWarnings?.get(registration.id)}
+        />
+      ) : undefined,
       judge: qualitative ? (
         <JudgeSelect
           disabled={disabled}
@@ -312,6 +338,7 @@ function ResultsTable({
             {qualitative && <TableCell>{t('results.column.result')}</TableCell>}
             {showOutcome && <TableCell>{t(outcomeColumn)}</TableCell>}
             {!qualitative && <TableCell align="right">{t('results.column.result')}</TableCell>}
+            {showCertificate && <TableCell>{t('results.certificate')}</TableCell>}
             {kennelliitto && <TableCell>{t('results.kennelliitto.column')}</TableCell>}
           </TableRow>
         </TableHead>
@@ -337,6 +364,7 @@ function ResultsTable({
                 {qualitative && <TableCell>{controls.result}</TableCell>}
                 {showOutcome && <TableCell>{controls.outcome}</TableCell>}
                 {!qualitative && <TableCell align="right">{controls.result}</TableCell>}
+                {showCertificate && <TableCell>{controls.certificate}</TableCell>}
                 {kennelliitto && (
                   <TableCell>
                     <KennelliittoStatus badge={kennelliitto.get(registration.id)} registration={registration} />
@@ -418,6 +446,7 @@ const ResultCard = ({ registration, qualitative, controls, kennelliitto }: CardP
         )}
         {qualitative && controls.result}
         {controls.outcome}
+        {controls.certificate}
       </Stack>
     </Paper>
   )

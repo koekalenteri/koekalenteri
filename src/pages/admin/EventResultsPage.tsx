@@ -29,6 +29,7 @@ import { Link, useParams } from 'react-router'
 import { APIError } from '../../api/http'
 import { useEventSubscription } from '../../hooks/useEventSubscription'
 import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning'
+import { certificateChange, certificateWarnings } from '../../lib/certificates'
 import { reportError } from '../../lib/client/error'
 import { resultConflictResponse } from '../../lib/client/resultConflict'
 import { errorSnackbarOptions } from '../../lib/client/snackbar'
@@ -52,7 +53,7 @@ import { dayStations, rotationDogOf } from '../../lib/rotation'
 import { Path } from '../../routeConfig'
 import { AsyncButton } from '../components/AsyncButton'
 import { ConflictDialog } from '../components/stationScoring/ConflictDialog'
-import { outcomeOf } from '../components/stationScoring/types'
+import { outcomeOf, resultCodeOfEdit } from '../components/stationScoring/types'
 import { idTokenAtom } from '../state'
 import { EntryPageHeader } from './components/EntryPageHeader'
 import EventNotFound from './components/EventNotFound'
@@ -255,6 +256,23 @@ export default function EventResultsPage() {
     rebasedEdit,
     settleEdits: settleDrafts,
   } = useResultDrafts(registrations, formatOwner, scoped ? exercisesHere : undefined)
+  // What to check of the certificates as saving now would leave them, another writer's among them, over every dog
+  // of the trial: the other day of a two-day NOME-A counts too. No result is worked out for a dog with none.
+  // A row whose field still shows another certificate than its save would leave says nothing of the one unseen.
+  const warnings = useMemo(() => {
+    const dogs = scorable.map((registration) => {
+      const { edit } = rebasedEdit(registration.id, registration.eventResult)
+      const { certificate } = edit
+      const resultCode = certificate && resultCodeOfEdit(edit, formatType, fullRoundFor(registration))
+      return { certificate, registration, resultCode }
+    })
+    const found = certificateWarnings(dogs, formatOwner)
+    for (const { certificate, registration } of dogs) {
+      const shown = edits[registration.id]
+      if (shown && shown.certificate !== certificate) found.delete(registration.id)
+    }
+    return found
+  }, [edits, formatOwner, formatType, fullRoundFor, rebasedEdit, scorable])
   // A whole round's scores can ride on these edits; one stray swipe must not discard them (KOE-1283).
   useUnsavedChangesWarning(Object.keys(edits).length > 0)
 
@@ -285,6 +303,8 @@ export default function EventResultsPage() {
           ...(!scoped || statesOutcome ? outcomeToSave(edit, stored, exercisePostsOf(round)) : {}),
           ...(edit.judge ? { judge: edit.judge } : {}),
           ...(edit.resultCode ? { resultCode: edit.resultCode } : {}),
+          // The certificate is the whole round's to save, and one left out stands (KOE-1704).
+          ...(scoped ? {} : certificateChange(edit.certificate, stored)),
           tasks,
         },
         id,
@@ -295,7 +315,7 @@ export default function EventResultsPage() {
     [exercisesHere, fullRoundFor, rebasedEdit, registrations, scope, scoped]
   )
 
-  // Takes the dogs whose save is settled off the screen, and tells the secretary of a score that stayed behind
+  // Takes the dogs whose save is settled off the screen, and tells the secretary of what stayed behind
   // (`useResultDrafts`). `settled` is their results as the answer has them. Answers whether a settled dog stayed.
   const settleEdits = useCallback(
     (settled: readonly StoredEventResult[]) => {
@@ -303,8 +323,9 @@ export default function EventResultsPage() {
         settled,
         (id) => conflicts.some((conflict) => conflict.id === id) && choices[id] !== 'mine'
       )
-      if (held) enqueueSnackbar(t('results.heldScores'), { variant: 'warning' })
-      return held
+      if (held.has('scores')) enqueueSnackbar(t('results.heldScores'), { variant: 'warning' })
+      if (held.has('certificate')) enqueueSnackbar(t('results.heldCertificate'), { variant: 'warning' })
+      return held.size > 0
     },
     [choices, conflicts, settleDrafts, t]
   )
@@ -572,6 +593,7 @@ export default function EventResultsPage() {
         tabIndex={locked || saving ? 0 : -1}
       >
         <ResultsTable
+          certificateWarnings={warnings}
           compact={compact}
           disabled={locked || saving}
           edits={edits}

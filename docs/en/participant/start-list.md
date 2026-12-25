@@ -5,7 +5,7 @@ order: 30
 covers:
   - src/pages/StartListPage.tsx
   - src/pages/startListPage/**
-sourceHash: f81cc1
+sourceHash: 362522
 ---
 
 The start list is the trial's public page, where the organizer publishes the participants, the
@@ -114,5 +114,7 @@ day, for example *Place 2*; dogs with equal points share a rank.
 Results are published class by class, and day by day in a trial of several days, so the page can
 show classes with results beside classes that have none yet.
 
-The results are shown only on the calendar's start list. They reach the Kennel Club's breeding
-database independently of the calendar.
+Publishing shows the results only on the calendar's start list. In an official trial the organizer can
+send the results from the calendar to the Kennel Club's Omakoira as a separate step, and they reach the
+breeding database from there. In Koiranet a result shows dimmed on the dog until the judge has confirmed
+it.

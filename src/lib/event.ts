@@ -501,15 +501,12 @@ const CERTIFICATE_CLASSES: ReadonlyMap<string, RegistrationClass | undefined> = 
   ['NOWT SM', 'VOI'],
 ])
 
-/** Whether some dog of the trial may be awarded a certificate; `classAwardsCertificates` answers for one dog. */
-export const awardsCertificates = (eventType?: string | null) => !!eventType && CERTIFICATE_CLASSES.has(eventType)
-
 /**
  * Whether a dog of the class may be awarded a certificate or a reserve certificate (KOE-1704). Asked of the
  * trial's own type, not of the format it follows (`formatTypeOf`): an unofficial trial awards none.
  */
 export const classAwardsCertificates = ({ eventType }: Pick<FormatOwner, 'eventType'>, eventClass?: string | null) => {
-  if (!awardsCertificates(eventType)) return false
+  if (!CERTIFICATE_CLASSES.has(eventType)) return false
   const awardingClass = CERTIFICATE_CLASSES.get(eventType)
   return !awardingClass || awardingClass === eventClass
 }

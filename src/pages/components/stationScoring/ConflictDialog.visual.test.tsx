@@ -28,6 +28,33 @@ it('names both versions of a NOME-A result as Kennelliitto lists them (KOE-1592)
   await expect(screen.getByRole('dialog')).toMatchScreenshot('results-conflict-nome-a')
 })
 
+it('names the certificate the versions differ in, on a phone (KOE-1704)', async () => {
+  await page.viewport(390, 700)
+  const [conflict] = nomeAConflicts
+  const screen = await render(
+    <ThemeProvider theme={theme}>
+      <ConflictDialog
+        choices={{}}
+        conflicts={[
+          {
+            ...conflict,
+            stored: { ...conflict.submitted, resCert: true, updatedBy: 'Toinen sihteeri' },
+            submitted: { ...conflict.submitted, cert: true },
+          },
+        ]}
+        event={{ eventType: 'NOME-A' }}
+        onChoose={noop}
+        onClose={noop}
+        onResolve={async () => {}}
+        registrations={nomeAConflictRegistrations}
+      />
+    </ThemeProvider>
+  )
+
+  await expect.element(screen.getByText('Sinun: A1 · SERT')).toBeVisible()
+  await expect(screen.getByRole('dialog')).toMatchScreenshot('results-conflict-certificate')
+})
+
 it("shows a post's own scores and how the round ended, on a phone (KOE-1697)", async () => {
   await page.viewport(390, 700)
   const at = new Date('2026-10-21T10:00:00Z')

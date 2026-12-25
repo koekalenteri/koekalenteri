@@ -68,6 +68,12 @@ const renderPage = (language: Language) => {
   )
 }
 
+// `clearMocks` leaves the answers a test queued with `mock…Once` and did not use, for the next test's save to get.
+// A reset empties the queue and brings back the default of `__mocks__`.
+beforeEach(() => {
+  vi.mocked(putEventResults).mockReset()
+})
+
 /** The store the last scoring page was rendered with: what the socket or a reconnect's read writes lands here. */
 let scoringStore: TestStore | undefined
 
@@ -1054,7 +1060,6 @@ describe('EventResultsPage', () => {
     const corrected: EventResult = { tasks: [task(1, 18, later)], updatedAt: later, updatedBy: 'Suorituspaikka 1' }
     const render = async (eventResult: EventResult = stored) => {
       const { i18n } = useTranslation()
-      vi.mocked(putEventResults).mockClear()
       const { user } = await renderScoringPage(i18n.language as Language, withResult(eventResult))
       await flushPromises()
       return user
@@ -1140,7 +1145,6 @@ describe('EventResultsPage', () => {
 
     it('sends no version when a post saved the first score of a dog with nothing stored, so the server asks', async () => {
       const { i18n } = useTranslation()
-      vi.mocked(putEventResults).mockClear()
       const { user } = await renderScoringPage(i18n.language as Language)
       await flushPromises()
 
@@ -1533,7 +1537,6 @@ describe('EventResultsPage', () => {
       const decided = (result: string, updatedAt: Date): EventResult => ({ result, updatedAt, updatedBy: 'Tuomari' })
       const renderWhole = async (results: Record<string, EventResult> = {}) => {
         const { i18n } = useTranslation()
-        vi.mocked(putEventResults).mockClear()
         const { user } = await renderQualitativePage(i18n.language as Language, results)
         await flushPromises()
         return user
@@ -1719,7 +1722,6 @@ describe('EventResultsPage', () => {
 
     it('keeps a score typed at another post, says so, and saves it in the whole-round view', async () => {
       const { i18n } = useTranslation()
-      vi.mocked(putEventResults).mockClear()
       const { user } = await renderScoringPage(i18n.language as Language)
       await flushPromises()
 
@@ -2395,7 +2397,6 @@ describe('EventResultsPage', () => {
     }
     const render = async (registrations = registrationsToEventWithStations) => {
       const { i18n } = useTranslation()
-      vi.mocked(putEventResults).mockClear()
       const { user } = await renderScoringPage(i18n.language as Language, registrations)
       await flushPromises()
       return user
@@ -3350,5 +3351,582 @@ describe('EventResultsPage and Kennelliitto (KOE-1140)', () => {
       expect(screen.getByText('Toinen')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'results.save' })).toBeEnabled()
     })
+  })
+})
+
+describe('the certificates (KOE-1704)', () => {
+  beforeAll(() => vi.useFakeTimers())
+  afterEach(() => {
+    cleanup()
+    vi.runOnlyPendingTimers()
+  })
+  afterAll(() => vi.useRealTimers())
+
+  const atStart = new Date('2021-02-10T10:00:00Z')
+  const later = new Date('2021-02-10T10:05:00Z')
+  const nomeA: ConfirmedEvent = { ...eventWithStaticDates, eventType: 'NOME-A' }
+  const decided = (more: Partial<EventResult> = {}, updatedAt = atStart): EventResult => ({
+    result: 'NOME-A1',
+    updatedAt,
+    updatedBy: 'Sihteeri',
+    ...more,
+  })
+  const voiEvent: ConfirmedEvent = {
+    ...eventWithStations,
+    classes: [{ class: 'VOI', date: RESULTS_EVENT_DAY }],
+  }
+  const voiDogs = (eventResult?: EventResult): Registration[] =>
+    registrationsToEventWithStations.map((reg) => ({
+      ...reg,
+      class: 'VOI',
+      ...(reg.id === 'run-1' ? { eventResult } : {}),
+    }))
+  const field = (dog = 'Ensimmainen') => within(rowFor(dog)).queryByRole('combobox', { name: 'results.certificate' })
+  const pick = async (user: UserEvent, name: string, dog = 'Ensimmainen') => {
+    await user.click(within(rowFor(dog)).getByRole('combobox', { name: 'results.certificate' }))
+    await user.click(screen.getByRole('option', { name }))
+    await flushPromises()
+  }
+  const save = async (user: UserEvent) => {
+    await user.click(screen.getByRole('button', { name: 'results.save' }))
+    await flushPromises()
+  }
+  const pickScope = async (user: UserEvent, name: string) => {
+    await user.click(screen.getByLabelText('results.scope'))
+    await user.click(screen.getByRole('option', { name }))
+    await flushPromises()
+  }
+  const lastSubmission = () => vi.mocked(putEventResults).mock.lastCall?.[1][0]
+  const renderNomeA = async (results: Record<string, EventResult> = {}) => {
+    const { user } = await renderQualitativePage('fi', results, nomeA)
+    await flushPromises()
+    return user
+  }
+  /** The first dog's result saved elsewhere, as the socket's patch puts it on the page. */
+  const decidedElsewhere = async (eventResult: EventResult, others: Record<string, EventResult> = {}) => {
+    await act(() =>
+      qualitativeStore?.set(
+        adminEventRegistrationsAtom(nomeA.id),
+        qualitativeRegistrations(nomeA, { ...others, 'run-1': eventResult }, {})
+      )
+    )
+    await flushPromises()
+  }
+
+  it.each([
+    ['sets SERT', {}, 'results.certificates.cert', { cert: true, resCert: false }],
+    ['switches SERT to vara-SERT', { cert: true }, 'results.certificates.resCert', { cert: false, resCert: true }],
+    ['switches vara-SERT to SERT', { resCert: true }, 'results.certificates.cert', { cert: true, resCert: false }],
+    ['clears one', { cert: true }, 'results.certificateNone', { cert: false, resCert: false }],
+  ])('%s with both fields named', async (_name, stored, option, sent) => {
+    const user = await renderNomeA({ 'run-1': decided(stored) })
+
+    await pick(user, option)
+    await save(user)
+
+    expect(lastSubmission()).toMatchObject({ basedOn: atStart, eventResult: { ...sent, resultCode: '1' }, id: 'run-1' })
+  })
+
+  it('leaves an unchanged certificate out of a save, and it stays on screen', async () => {
+    const user = await renderNomeA({ 'run-1': decided({ cert: true }) })
+    expect(field()).toHaveTextContent('results.certificates.cert')
+
+    await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+    await user.click(screen.getByRole('option', { name: 'A2' }))
+    await flushPromises()
+    await save(user)
+
+    expect(lastSubmission()?.eventResult).toMatchObject({ resultCode: '2' })
+    expect(lastSubmission()?.eventResult).not.toHaveProperty('cert')
+    expect(lastSubmission()?.eventResult).not.toHaveProperty('resCert')
+  })
+
+  it('has nothing to save once a picked certificate is taken back', async () => {
+    const user = await renderNomeA({ 'run-1': decided() })
+
+    await pick(user, 'results.certificates.cert')
+    expect(screen.getByRole('button', { name: 'results.save' })).toBeEnabled()
+    await pick(user, 'results.certificateNone')
+
+    expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+  })
+
+  it('asks for a dog of VOI in NOWT, and saves it with the round', async () => {
+    const { user } = await renderScoringPage('fi', voiDogs(), voiEvent)
+    await flushPromises()
+
+    await pick(user, 'results.certificates.resCert')
+    await save(user)
+
+    expect(lastSubmission()?.eventResult).toEqual(expect.objectContaining({ cert: false, resCert: true, tasks: [] }))
+  })
+
+  it('does not ask in a class that awards none, nor in a format that has none', async () => {
+    await renderScoringPage('fi')
+    await flushPromises()
+    expect(screen.queryByText('results.certificate')).not.toBeInTheDocument()
+    cleanup()
+
+    await renderQualitativePage('fi')
+    await flushPromises()
+    expect(screen.queryByText('results.certificate')).not.toBeInTheDocument()
+  })
+
+  it('lets a stored one be cleared, and nothing else be picked, where the class awards none', async () => {
+    const eventResult: EventResult = { cert: true, tasks: [], updatedAt: atStart, updatedBy: 'Sihteeri' }
+    const dogs = registrationsToEventWithStations.map((reg) => (reg.id === 'run-1' ? { ...reg, eventResult } : reg))
+    const { user } = await renderScoringPage('fi', dogs)
+    await flushPromises()
+
+    expect(field('Toinen')).not.toBeInTheDocument()
+    await user.click(within(rowFor('Ensimmainen')).getByRole('combobox', { name: 'results.certificate' }))
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'results.certificateNone',
+      'results.certificates.cert',
+    ])
+    await user.click(screen.getByRole('option', { name: 'results.certificateNone' }))
+    await flushPromises()
+
+    // Cleared by mistake, it can be chosen again until the clearing is saved.
+    await pick(user, 'results.certificates.cert')
+    expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+    await pick(user, 'results.certificateNone')
+    await save(user)
+
+    expect(lastSubmission()?.eventResult).toMatchObject({ cert: false, resCert: false })
+  })
+
+  it("keeps a certificate a post's own view cannot save, says so, and saves it with the whole round", async () => {
+    const { user } = await renderScoringPage('fi', voiDogs(), voiEvent)
+    await flushPromises()
+    await pick(user, 'results.certificates.cert')
+
+    await pickScope(user, 'event.station 1')
+    expect(field()).not.toBeInTheDocument()
+    await save(user)
+
+    expect(lastSubmission()).toMatchObject({ stationId: 'post-1' })
+    expect(lastSubmission()?.eventResult).not.toHaveProperty('cert')
+    expect(lastSubmission()?.eventResult).not.toHaveProperty('resCert')
+    expect(screen.getByText('results.heldCertificate')).toBeInTheDocument()
+    expect(screen.queryByText('results.heldScores')).not.toBeInTheDocument()
+
+    await pickScope(user, 'results.scopeAll')
+    expect(field()).toHaveTextContent('results.certificates.cert')
+    await save(user)
+
+    expect(lastSubmission()?.eventResult).toMatchObject({ cert: true, resCert: false })
+  })
+
+  it("holds nothing of a stored certificate a post's save leaves as it was", async () => {
+    const stored: EventResult = { cert: true, tasks: [], updatedAt: atStart, updatedBy: 'Sihteeri' }
+    const { user } = await renderScoringPage('fi', voiDogs(stored), voiEvent)
+    await flushPromises()
+
+    await pickScope(user, 'event.station 1')
+    await score(user, within(rowFor('Ensimmainen')).getAllByRole('textbox')[0], '17')
+    await save(user)
+
+    expect(lastSubmission()).toMatchObject({ stationId: 'post-1' })
+    expect(screen.queryByText('results.heldCertificate')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+  })
+
+  describe("chosen before a post's save that also changed how the round ended (KOE-1491)", () => {
+    const ended = (cause: 'illness' | 'injury'): EventResult => ({
+      retirement: { cause, exercise: 1 },
+      tasks: [{ exercise: 1, part: 0, points: 15, updatedAt: later, updatedBy: 'Sihteeri' }],
+      updatedAt: later,
+      updatedBy: 'Sihteeri',
+    })
+    const savePost = async () => {
+      const { user } = await renderScoringPage('fi', voiDogs({ ...ended('injury'), retirement: undefined }), voiEvent)
+      await flushPromises()
+      await pick(user, 'results.certificates.cert')
+      await pickScope(user, 'event.station 1')
+      await user.click(within(rowFor('Ensimmainen')).getByRole('combobox', { name: /^results\.outcome\b/ }))
+      await user.click(screen.getByRole('option', { name: 'results.retirement.injury' }))
+      await flushPromises()
+      await save(user)
+      return user
+    }
+    /** The post's next save says nothing of the outcome, and the whole round's says the stored one. */
+    const expectSettled = async (user: UserEvent, cause: string) => {
+      expect(screen.getByText('results.heldCertificate')).toBeInTheDocument()
+      const input = within(rowFor('Ensimmainen')).getAllByRole('textbox')[0]
+      await user.clear(input)
+      await score(user, input, '17')
+      await save(user)
+
+      expect(lastSubmission()?.eventResult).toEqual({ tasks: [expect.objectContaining({ exercise: 1, points: 17 })] })
+      expect(lastSubmission()).not.toHaveProperty('outcomeBasedOn')
+
+      await pickScope(user, 'results.scopeAll')
+      await save(user)
+
+      expect(lastSubmission()?.eventResult).toMatchObject({ cert: true, retirement: { cause } })
+    }
+
+    it('leaves the outcome the save stored settled', async () => {
+      vi.mocked(putEventResults).mockResolvedValueOnce({
+        conflicts: [],
+        saved: [{ eventResult: ended('injury'), id: 'run-1' }],
+        unchanged: [],
+      })
+      const user = await savePost()
+
+      vi.mocked(putEventResults).mockResolvedValueOnce({
+        conflicts: [],
+        saved: [{ eventResult: ended('injury'), id: 'run-1' }],
+        unchanged: [],
+      })
+      await expectSettled(user, 'injury')
+    })
+
+    it('leaves the outcome that beat it settled, the dog left as stored', async () => {
+      vi.mocked(putEventResults).mockRejectedValueOnce(
+        new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+          conflicts: [{ id: 'run-1', stationId: 'post-1', stored: ended('illness'), submitted: ended('injury') }],
+          error: 'resultConflict',
+          saved: [],
+          unchanged: [],
+        })
+      )
+      const user = await savePost()
+      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+      await flushPromises()
+
+      vi.mocked(putEventResults).mockResolvedValueOnce({
+        conflicts: [],
+        saved: [{ eventResult: ended('illness'), id: 'run-1' }],
+        unchanged: [],
+      })
+      await expectSettled(user, 'illness')
+    })
+  })
+
+  describe("chosen before a post's save that a dispute over the scores stopped, the dog left as stored", () => {
+    const scored = (points: number, at: Date, more: Partial<EventResult> = {}): EventResult => ({
+      tasks: [{ exercise: 1, part: 0, points, updatedAt: at, updatedBy: 'Suorituspaikka 1' }],
+      updatedAt: at,
+      updatedBy: 'Suorituspaikka 1',
+      ...more,
+    })
+    const firstScore = () => within(rowFor('Ensimmainen')).getAllByRole('textbox')[0]
+    /** The list may have got the version that beat the save over the socket, or not yet. */
+    const leaveAsStored = async (
+      stored: EventResult,
+      { before, caughtUp = true }: { before?: EventResult; caughtUp?: boolean }
+    ) => {
+      const { user } = await renderScoringPage('fi', voiDogs(before), voiEvent)
+      await flushPromises()
+      await pick(user, 'results.certificates.cert')
+      await pickScope(user, 'event.station 1')
+      await user.clear(firstScore())
+      await score(user, firstScore(), '17')
+      vi.mocked(putEventResults).mockRejectedValueOnce(
+        new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+          conflicts: [{ id: 'run-1', stationId: 'post-1', stored, submitted: scored(17, later) }],
+          error: 'resultConflict',
+          saved: [],
+          unchanged: [],
+        })
+      )
+      await save(user)
+      if (caughtUp) await act(() => scoringStore?.set(adminEventRegistrationsAtom(voiEvent.id), voiDogs(stored)))
+      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+      await flushPromises()
+      return user
+    }
+
+    describe.each([
+      ['a dog with a result before the edit', { before: scored(15, atStart) }],
+      ['a dog with no result before the edit', { before: undefined }],
+      ['a list that has not caught up', { before: scored(15, atStart), caughtUp: false }],
+    ])('%s', (_name, given) => {
+      it('shows the stored score in both views, and saves the certificate on the current version', async () => {
+        const user = await leaveAsStored(scored(18, later), given)
+
+        expect(putEventResults).toHaveBeenCalledTimes(1)
+        expect(screen.getByText('results.heldCertificate')).toBeInTheDocument()
+        expect(screen.queryByText('results.heldScores')).not.toBeInTheDocument()
+        expect(firstScore()).toHaveValue('18')
+
+        await pickScope(user, 'results.scopeAll')
+        expect(field()).toHaveTextContent('results.certificates.cert')
+        expect(firstScore()).toHaveValue('18')
+        await save(user)
+
+        expect(lastSubmission()).toMatchObject({
+          basedOn: later,
+          eventResult: { cert: true, resCert: false, tasks: [{ exercise: 1, points: 18 }] },
+        })
+        expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+      })
+
+      it('sends a score typed over the stored one on the current version', async () => {
+        const user = await leaveAsStored(scored(18, later), given)
+
+        await user.clear(firstScore())
+        await score(user, firstScore(), '19')
+        await save(user)
+
+        expect(lastSubmission()).toMatchObject({
+          basedOn: later,
+          eventResult: { tasks: [{ exercise: 1, points: 19 }] },
+          stationId: 'post-1',
+        })
+      })
+
+      it('is still asked about when the stored result has another', async () => {
+        const user = await leaveAsStored(scored(18, later, { resCert: true }), given)
+
+        await pickScope(user, 'results.scopeAll')
+        await save(user)
+
+        expect(lastSubmission()?.basedOn).toEqual(given.before?.updatedAt)
+        expect(lastSubmission()?.eventResult).toMatchObject({ cert: true, resCert: false })
+      })
+    })
+
+    it("is no part of the version a post's next score goes on after an undisputed save", async () => {
+      const { user } = await renderScoringPage('fi', voiDogs(scored(15, atStart)), voiEvent)
+      await flushPromises()
+      await pick(user, 'results.certificates.cert')
+      await pickScope(user, 'event.station 1')
+      await user.clear(firstScore())
+      await score(user, firstScore(), '17')
+      vi.mocked(putEventResults).mockResolvedValueOnce({
+        conflicts: [],
+        saved: [{ eventResult: scored(17, later), id: 'run-1' }],
+        unchanged: [],
+      })
+      await save(user)
+      expect(screen.getByText('results.heldCertificate')).toBeInTheDocument()
+
+      await user.clear(firstScore())
+      await score(user, firstScore(), '19')
+      await save(user)
+
+      expect(lastSubmission()).toMatchObject({ basedOn: later, eventResult: { tasks: [{ points: 19 }] } })
+    })
+
+    it('leaves a result later than the one that beat the save on the row', async () => {
+      const { user } = await renderScoringPage('fi', voiDogs(scored(15, atStart)), voiEvent)
+      await flushPromises()
+      await user.clear(firstScore())
+      await score(user, firstScore(), '17')
+      vi.mocked(putEventResults).mockImplementationOnce(async () => {
+        const latest = scored(20, new Date('2021-02-10T10:06:00Z'))
+        await scoringStore?.set(adminEventRegistrationsAtom(voiEvent.id), voiDogs(latest))
+        throw new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+          conflicts: [{ id: 'run-1', stored: scored(18, later), submitted: scored(17, later) }],
+          error: 'resultConflict',
+          saved: [],
+          unchanged: [],
+        })
+      })
+      await save(user)
+      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+      await flushPromises()
+
+      expect(firstScore()).toHaveValue('20')
+    })
+  })
+
+  it('keeps what another writer awarded during an edit of the result', async () => {
+    const user = await renderNomeA({ 'run-1': decided({ result: 'NOME-A2' }) })
+    await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+    await user.click(screen.getByRole('option', { name: 'A1' }))
+    await flushPromises()
+
+    await decidedElsewhere(decided({ cert: true, result: 'NOME-A2' }, later))
+    await save(user)
+
+    expect(lastSubmission()?.basedOn).toEqual(later)
+    expect(lastSubmission()?.eventResult).toMatchObject({ resultCode: '1' })
+    expect(lastSubmission()?.eventResult).not.toHaveProperty('cert')
+  })
+
+  describe('awarded otherwise by another writer during the edit', () => {
+    const disputed = async () => {
+      const user = await renderNomeA({ 'run-1': decided() })
+      await pick(user, 'results.certificates.cert')
+      const stored = decided({ resCert: true }, later)
+      await decidedElsewhere(stored)
+      vi.mocked(putEventResults).mockRejectedValueOnce(
+        new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+          conflicts: [{ id: 'run-1', stored, submitted: decided({ cert: true }, later) }],
+          error: 'resultConflict',
+          saved: [],
+          unchanged: [],
+        })
+      )
+      await save(user)
+      return user
+    }
+
+    it('sends the version the edit started from, so the server asks', async () => {
+      await disputed()
+
+      expect(lastSubmission()?.basedOn).toEqual(atStart)
+    })
+
+    it("sends the secretary's on 'mine', based on the version that beat it", async () => {
+      const user = await disputed()
+
+      await user.click(screen.getByRole('radio', { name: /results\.conflictMine/ }))
+      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+      await flushPromises()
+
+      expect(putEventResults).toHaveBeenCalledTimes(2)
+      expect(lastSubmission()).toMatchObject({ basedOn: later, eventResult: { cert: true, resCert: false } })
+    })
+
+    it("leaves the other on 'stored', and sends nothing", async () => {
+      const user = await disputed()
+
+      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+      await flushPromises()
+
+      expect(putEventResults).toHaveBeenCalledTimes(1)
+      expect(field()).toHaveTextContent('results.certificates.resCert')
+      expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+    })
+  })
+
+  it('says under the field what to check of what is on screen, and saves all the same', async () => {
+    const user = await renderNomeA({ 'run-1': decided(), 'run-2': decided({ result: 'NOME-A2' }) })
+
+    await pick(user, 'results.certificates.cert')
+    expect(field()).toHaveAccessibleDescription('results.certificateWarning.tooFewDogs')
+    await pick(user, 'results.certificates.cert', 'Toinen')
+
+    expect(field()).toHaveAccessibleDescription(
+      'results.certificateWarning.tooFewDogs results.certificateWarning.sameCertificate'
+    )
+    expect(field('Toinen')).toHaveAccessibleDescription(
+      'results.certificateWarning.noFirstPrize results.certificateWarning.tooFewDogs results.certificateWarning.sameCertificate'
+    )
+    await save(user)
+
+    expect(vi.mocked(putEventResults).mock.lastCall?.[1]).toHaveLength(2)
+  })
+
+  it('checks the stored certificates without a pick, and a picked one against them', async () => {
+    const user = await renderNomeA({ 'run-1': decided(), 'run-2': decided({ cert: true }) })
+    expect(field('Toinen')).toHaveAccessibleDescription('results.certificateWarning.tooFewDogs')
+
+    await pick(user, 'results.certificates.cert')
+
+    for (const dog of ['Ensimmainen', 'Toinen']) {
+      expect(field(dog)).toHaveAccessibleDescription(/sameCertificate/)
+    }
+  })
+
+  it('checks a certificate against one another writer gave a dog with an unsaved edit', async () => {
+    const second = decided({ cert: true })
+    const user = await renderNomeA({ 'run-1': decided({ result: 'NOME-A2' }), 'run-2': second })
+    await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+    await user.click(screen.getByRole('option', { name: 'A1' }))
+    await flushPromises()
+    expect(field('Toinen')).not.toHaveAccessibleDescription(/sameCertificate/)
+
+    await decidedElsewhere(decided({ cert: true, result: 'NOME-A2' }, later), { 'run-2': second })
+
+    expect(field('Toinen')).toHaveAccessibleDescription(/sameCertificate/)
+    // The edited row shows what the secretary has until it is saved, and says nothing of a certificate it does not show.
+    expect(field()).not.toHaveAccessibleDescription()
+  })
+
+  it('says nothing under a field that shows another certificate than the one stored since', async () => {
+    const user = await renderNomeA({
+      'run-1': decided({ cert: true, result: 'NOME-A2' }),
+      'run-2': decided({ resCert: true }),
+    })
+    await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+    await user.click(screen.getByRole('option', { name: 'A1' }))
+    await flushPromises()
+    expect(field()).toHaveAccessibleDescription('results.certificateWarning.tooFewDogs')
+
+    await decidedElsewhere(decided({ resCert: true, result: 'NOME-A2' }, later), {
+      'run-2': decided({ resCert: true }),
+    })
+
+    expect(field()).toHaveTextContent('results.certificates.cert')
+    expect(field()).not.toHaveAccessibleDescription()
+    expect(field('Toinen')).toHaveAccessibleDescription(/sameCertificate/)
+  })
+
+  it('names the default judge with a certificate given to a dog that has none', async () => {
+    const user = await renderNomeA({ 'run-1': decided() })
+
+    await pick(user, 'results.certificates.cert')
+    await save(user)
+
+    expect(lastSubmission()?.eventResult.judge).toEqual(nomeA.judges[0])
+  })
+
+  it('cannot be changed while a save is under way', async () => {
+    const user = await renderNomeA({ 'run-1': decided() })
+    const answer = Promise.withResolvers<EventResultsResponse>()
+    vi.mocked(putEventResults).mockReturnValueOnce(answer.promise)
+    await pick(user, 'results.certificates.cert')
+    await save(user)
+    expect(field()).toHaveAttribute('aria-disabled', 'true')
+
+    const saved = [{ eventResult: decided({ cert: true }, later), id: 'run-1' }]
+    await act(async () => answer.resolve({ conflicts: [], saved, unchanged: [] }))
+    await flushPromises()
+    expect(field()).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('cannot be changed once the trial is with the chief judge', async () => {
+    const handedOver = { ...nomeA, kcState: { code: 1253, name: 'x', readAt: atStart } }
+    await renderQualitativePage('fi', { 'run-1': decided({ cert: true }) }, handedOver)
+    await flushPromises()
+
+    expect(field()).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('reads the prize of a NOWT dog off the scores as they are typed', async () => {
+    const { user } = await renderScoringPage('fi', voiDogs(), voiEvent)
+    await flushPromises()
+    await pick(user, 'results.certificates.cert')
+    expect(field()).toHaveAccessibleDescription(/noFirstPrize/)
+
+    const inputs = within(rowFor('Ensimmainen')).getAllByRole('textbox')
+    await score(user, inputs[0], '20')
+    await score(user, inputs[1], '10')
+    await score(user, inputs[2], '10')
+
+    expect(field()).toHaveAccessibleDescription('results.certificateWarning.tooFewDogs')
+  })
+
+  it('reads a dog sent to Omakoira as changed once a certificate is saved', async () => {
+    const kcResult = { at: atStart, by: 'Sihteeri', payloadHash: 'h', status: 'sent' as const }
+    const answer = (status: KcDogStatus): KcPreviewResponse => ({
+      blockers: [],
+      dogs: [{ id: 'run-1', name: 'run-1', problems: [], regNo: 'run-1', status }],
+    })
+    vi.mocked(previewKennelliittoResults)
+      .mockResolvedValueOnce(answer('unchanged'))
+      .mockResolvedValueOnce(answer('changed'))
+    const { user } = await renderQualitativePage('fi', { 'run-1': decided() }, nomeA, { 'run-1': { kcResult } })
+    await flushPromises()
+    const row = () => within(rowFor('Ensimmainen'))
+    expect(row().getByText('results.kennelliitto.badge.sent')).toBeInTheDocument()
+
+    vi.mocked(putEventResults).mockResolvedValueOnce({
+      conflicts: [],
+      saved: [{ eventResult: decided({ cert: true }, later), id: 'run-1' }],
+      unchanged: [],
+    })
+    await pick(user, 'results.certificates.cert')
+    await save(user)
+    act(() => vi.advanceTimersByTime(KC_DOGS_REREAD_MS))
+    await flushPromises()
+
+    expect(row().getByText('results.kennelliitto.badge.changed')).toBeInTheDocument()
   })
 })

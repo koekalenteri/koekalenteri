@@ -210,6 +210,48 @@ describeWithTranslations('fi', () => {
     })
   })
 
+  describe('the certificate (KOE-1704)', () => {
+    const renderConflict = (stored: Partial<EventResultVersion>, mine: Partial<EventResultVersion>, atPost = false) => {
+      const [conflict] = nomeAConflicts
+      render(
+        <ConflictDialog
+          choices={{}}
+          conflicts={[
+            { ...conflict, stored: { ...conflict.stored, ...stored }, submitted: { ...conflict.submitted, ...mine } },
+          ]}
+          event={{ eventType: 'NOME-A' }}
+          exercisesOf={atPost ? () => [1] : undefined}
+          onChoose={() => {}}
+          onClose={() => {}}
+          onResolve={async () => {}}
+          registrations={nomeAConflictRegistrations}
+        />
+      )
+    }
+
+    it('names it in both versions where they differ in it', () => {
+      renderConflict({ resCert: true }, { cert: true })
+
+      expect(screen.getByLabelText('Tallennettu (Toinen sihteeri): A0 · vara-SERT')).toBeInTheDocument()
+      expect(screen.getByLabelText('Sinun: A1 · SERT')).toBeInTheDocument()
+    })
+
+    it('says of the version without one that it has none', () => {
+      renderConflict({ cert: true }, {})
+
+      expect(screen.getByLabelText('Sinun: A1 · Ei sertifikaattia')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['both versions have the same', { cert: true }, false],
+      ["the dispute is over a post's scores", {}, true],
+    ])('is left out where %s', (_name, mine, atPost) => {
+      renderConflict({ cert: true }, mine, atPost)
+
+      expect(screen.queryByLabelText(/SERT|sertifikaattia/)).not.toBeInTheDocument()
+    })
+  })
+
   describe("a post's own view", () => {
     const at = new Date('2026-10-21T10:00:00Z')
     const later = new Date('2026-10-21T11:00:00Z')

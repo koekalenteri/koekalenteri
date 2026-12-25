@@ -788,20 +788,10 @@ describe('KennelliittoSubmission (KOE-1579)', () => {
       await user.click(handOverButton())
       await flushPromises()
 
-      // The hand-over is where the secretary is told they can no longer edit, and, in a format that
-      // awards certificates, that those still go to Omakoira by hand.
+      // The hand-over is where the secretary is told they can no longer edit. The certificates go with the
+      // results, so there is no note about them (KOE-1704).
       expect(screen.getByText('results.kennelliitto.handOver.confirm')).toBeInTheDocument()
-      expect(screen.getByText('results.kennelliitto.handOver.certificates')).toBeInTheDocument()
-    })
-
-    it('says nothing of certificates where the format awards none (KOE-1644)', async () => {
-      const { user } = await renderSection(eventWithStaticDates, { 'run-1': { kcResult: sentOk } })
-
-      await user.click(handOverButton())
-      await flushPromises()
-
-      expect(screen.getByText('results.kennelliitto.handOver.confirm')).toBeInTheDocument()
-      expect(screen.queryByText('results.kennelliitto.handOver.certificates')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     it('lists what stops the trial', async () => {

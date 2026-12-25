@@ -208,6 +208,9 @@ export type EventResult = Replace<Omit<JsonEventResult, 'tasks'>, 'updatedAt', D
   tasks?: EventResultTask[]
 }
 
+/** What a dog may be awarded beside its prize, named by the stored field: SERT (`cert`) or vara-SERT (`resCert`). */
+export type Certificate = 'cert' | 'resCert'
+
 /**
  * The outcome a secretary records for this event. Distinct from `results` (prior results the registrant
  * claims) and `qualifyingResults` (server-computed prior history) — both of those describe the dog's

@@ -1,9 +1,17 @@
 import type { ResultCode, SubmittedTask } from '@/lib/results'
-import type { EventResultElimination, EventResultRetirement, EventResultVersion, PublicJudge } from '@/types'
+import type { ExerciseSlot } from '@/lib/resultTasks'
+import type {
+  Certificate,
+  EventResultElimination,
+  EventResultRetirement,
+  EventResultVersion,
+  PublicJudge,
+} from '@/types'
+import { certificateOf } from '@/lib/certificates'
 import { objectsDiffer } from '@/lib/diff'
 import { scoresAtPosts } from '@/lib/liveFormat'
-import { canBeStopped, parseEventResultCode, saysAssessmentWithheld } from '@/lib/results'
-import { byAddress } from '@/lib/resultTasks'
+import { canBeStopped, deriveNowtResult, parseEventResultCode, saysAssessmentWithheld } from '@/lib/results'
+import { byAddress, toScoredTasks } from '@/lib/resultTasks'
 
 /**
  * One task as the secretary has it on screen. Identical to what goes on the wire: the server assigns
@@ -25,6 +33,8 @@ export interface ResultEdit {
   judge?: PublicJudge
   elimination?: EventResultElimination
   retirement?: EventResultRetirement
+  /** The certificate the judges awarded, entered on the results page alone: a post's view neither asks nor sends it. */
+  certificate?: Certificate
 }
 
 export const emptyEdit: ResultEdit = { tasks: [] }
@@ -35,30 +45,55 @@ export const outcomeOf = ({ elimination, retirement }: Pick<ResultEdit, 'elimina
   ...(retirement ? { retirement } : {}),
 })
 
+/** The edit with its certificate replaced, or taken away. */
+export const withCertificate = (
+  { certificate: _replaced, ...rest }: ResultEdit,
+  certificate?: Certificate
+): ResultEdit => (certificate ? { ...rest, certificate } : rest)
+
+/** The result as it stands on screen: derived from the scores of the dog's round, or as the judge decided it. */
+export const resultCodeOfEdit = (
+  edit: ResultEdit,
+  eventType: string,
+  round: readonly ExerciseSlot[]
+): ResultCode | undefined =>
+  scoresAtPosts(eventType)
+    ? deriveNowtResult({ ...outcomeOf(edit), tasks: toScoredTasks(round, edit.tasks) })
+    : edit.resultCode
+
 /**
  * What is stored as an edit starts from it, so a correction edits rather than replaces. A round scored at
  * posts is its tasks and how it ended; a qualitative type's recording is the judge's decision, read back out
  * of the stored string, and who made it.
  */
 export const seededResultEdit = (
-  stored: Pick<EventResultVersion, 'elimination' | 'judge' | 'result' | 'retirement' | 'tasks'> | undefined,
+  stored:
+    | Pick<EventResultVersion, 'cert' | 'elimination' | 'judge' | 'resCert' | 'result' | 'retirement' | 'tasks'>
+    | undefined,
   eventType: string,
   eventClass?: string
 ): ResultEdit => {
   if (!stored) return emptyEdit
 
   const outcome = outcomeOf(stored)
+  const certificate = certificateOf(stored)
   if (scoresAtPosts(eventType)) {
-    return { ...outcome, tasks: (stored.tasks ?? []).map(({ updatedAt: _at, updatedBy: _by, ...task }) => task) }
+    return withCertificate(
+      { ...outcome, tasks: (stored.tasks ?? []).map(({ updatedAt: _at, updatedBy: _by, ...task }) => task) },
+      certificate
+    )
   }
 
   const resultCode = parseEventResultCode(stored.result, eventType, eventClass)
-  return {
-    ...outcome,
-    ...(stored.judge ? { judge: stored.judge } : {}),
-    ...(resultCode ? { resultCode } : {}),
-    tasks: [],
-  }
+  return withCertificate(
+    {
+      ...outcome,
+      ...(stored.judge ? { judge: stored.judge } : {}),
+      ...(resultCode ? { resultCode } : {}),
+      tasks: [],
+    },
+    certificate
+  )
 }
 
 /** A judge's stop as it stands beside a result: what it says of the laatuarvostelu follows the code, if any. */
@@ -93,6 +128,7 @@ export const withResultCode = (edit: ResultEdit, eventType?: string, resultCode?
  * were touched in is nothing, and a judge is their id.
  */
 const normalizeEdit = (edit: ResultEdit) => ({
+  certificate: edit.certificate ?? null,
   elimination: edit.elimination ?? null,
   judge: edit.judge?.id ?? null,
   resultCode: edit.resultCode ?? null,

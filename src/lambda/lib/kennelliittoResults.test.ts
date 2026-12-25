@@ -527,6 +527,25 @@ describe('kennelliittoResults', () => {
       ])
     })
 
+    it('reads a dog as changed when a certificate is given, switched or cleared after sending (KOE-1704)', async () => {
+      const [first] = registrations
+      const stored = first.eventResult
+      if (!stored) throw new Error('the first dog has no result')
+      const statusWith = async (certificate: Pick<typeof stored, 'cert' | 'resCert'>) => {
+        first.eventResult = { ...stored, ...certificate }
+        return statusOf(await previewKennelliittoResults(ctx()), first.id)
+      }
+      await sendKennelliittoResults(ctx(), [first.id], { force: false })
+
+      expect(await statusWith({})).toEqual('unchanged')
+      expect(await statusWith({ cert: true })).toEqual('changed')
+
+      await sendKennelliittoResults(ctx(), [first.id], { force: false })
+      expect(await statusWith({ cert: true })).toEqual('unchanged')
+      expect(await statusWith({ resCert: true })).toEqual('changed')
+      expect(await statusWith({})).toEqual('changed')
+    })
+
     it('blocks a dog whose day has not begun', async () => {
       now = Date.parse('2026-09-25T10:00:00.000Z')
 

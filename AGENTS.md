@@ -138,8 +138,8 @@ and say which part of the aim the change serves when it adds something new.
   emails show it; the admin pages and the link views show the code. In the email template data
   `reg.class` holds the label, since the stored templates print `{{reg.class}}`.
 - These stay on the trial's own `eventType`: who may enter (`qualification.ts`, `rules.ts`), everything
-  official (`isOfficialEventType`, Kennelliitto, Omakoira, the kcId), the certificates (`awardsCertificates`
-  for the trial, `classAwardsCertificates` for one dog, KOE-1704), the statistics, the event's
+  official (`isOfficialEventType`, Kennelliitto, Omakoira, the kcId), the certificates (`classAwardsCertificates`,
+  and what the results page asks to check of them in `src/lib/certificates.ts`, KOE-1704), the statistics, the event's
   name and labels, whether the entry form may ask for the dog's team (`mayAskTeam` in
   `src/lib/event.ts`, KOE-1761), and the game-or-dummies and the NOWT's Mock trial choices. A B-trial
   must say game or dummies (`requiresRetrieveType`, which Kennelliitto's results read too) and an
