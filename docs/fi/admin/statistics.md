@@ -9,17 +9,20 @@ covers:
   - src/pages/components/stats/**
 ---
 
-Koekalenteri laskee tilastot päättyneistä kokeista itse. Niitä on kolmella sivulla: yhdistyksen
-omat tilastot ylläpidon valikossa, koko maan tilastot yläpalkissa ja koekalenterin pääkäyttäjän
-tapahtumaerittely. Jokaisen kaavion otsikossa on i-kuvake, joka kertoo, mistä luvuista kaavio on
-laskettu ja mitä siitä on jätetty pois.
+Koekalenteri laskee tilastot itse päättyneistä kokeista. Tulevat kokeet ovat mukana vain yhdistyksen
+maksuissa, jäsenten osuudessa ja tuomarien työmäärässä sekä luokittain ladattavassa tiedostossa.
+Tilastoja on kolmella sivulla: yhdistyksen omat tilastot ylläpidon valikossa, koko maan tilastot
+yläpalkissa ja koekalenterin pääkäyttäjän tapahtumaerittely. Jokaisen kaavion otsikossa on i-kuvake,
+joka kertoo, mistä luvuista kaavio on laskettu ja mitä siitä on jätetty pois.
 
 ## Yhdistyksen tilastot
 
 Ylläpidon valikon **{t:stats.admin.overviewTitle}** näyttää sen yhdistyksen luvut, johon sinulla
 on oikeus; jos yhdistyksiä on useita, ne valitaan kohdasta *{t:organization}*. *{t:stats.year}*
-rajaa kaaviot yhteen vuoteen. Valittavissa ovat kuluva vuosi, joka on valmiina valittuna, ja ne
-vuodet, joina yhdistyksellä on ollut kokeita.
+rajaa yhteen vuoteen ne kaaviot ja taulukon, jotka ovat koemuodon ja luokan valintojen yläpuolella.
+Sivun alaosan kaaviot näyttävät aina kaikki vuodet. Kuluva vuosi on valmiina valittuna. Muut
+valittavat ovat vuosia, joiden kokeisiin jollakin yhdistyksistäsi on ilmoittautumisia, myös
+silloin, kun olet valinnut yhdistyksistä yhden.
 
 Luvut päivittyvät öisin, joten tänään tehty ilmoittautuminen, maksu tai palautus näkyy niissä
 huomenna. Vain valmis ilmoittautuminen lasketaan: maksuvaiheeseen jäänyt ei näy luvuissa, eikä

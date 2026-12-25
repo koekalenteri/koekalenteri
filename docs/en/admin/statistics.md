@@ -7,10 +7,12 @@ covers:
   - src/pages/admin/EventBreakdownPage.tsx
   - src/pages/StatsPage.tsx
   - src/pages/components/stats/**
-sourceHash: 9b98bf
+sourceHash: 18cb78
 ---
 
-The calendar works its statistics out from the trials that have ended. They are on three pages:
+The calendar works its statistics out from the trials that have ended. Upcoming trials are included
+only in the club's payments, member share and judge workload, and in the file downloaded by class.
+The statistics are on three pages:
 the club's own statistics in the admin menu, the nationwide statistics in the header, and the
 application administrator's event breakdown. Every chart's title has an i icon that says which
 figures the chart is drawn from and what has been left out.
@@ -19,8 +21,9 @@ figures the chart is drawn from and what has been left out.
 
 **{t:stats.admin.overviewTitle}** in the admin menu shows the figures of the club you have access
 to; with several clubs, the club is picked under *{t:organization}*. *{t:stats.year}* narrows the
-charts to one year: the current year, which is picked to begin with, or a year in which the club has
-had trials.
+charts and the table above the event type and class pickers to one year. The charts at the foot of
+the page always show every year. The current year is picked to begin with. The other years offered
+are those for whose trials any of your clubs has entries, also when you have picked one of the clubs.
 
 The figures are updated nightly, so an entry, a payment or a refund made today shows in them
 tomorrow. Only a finished entry counts: one left in the payment step is not in the figures, and

@@ -27,6 +27,9 @@ vi.mock('../../lib/client/xlsx', () => ({ downloadXlsx: vi.fn().mockResolvedValu
 // A year the real clock is not in, so a page that read the year when its module loads would fail.
 const FROZEN = frozenInstant('2025-05-12')
 
+// Half past midnight on 1.1.2026 in Finland, when it is still 2025 in UTC.
+const NEW_YEAR = new Date('2025-12-31T22:30:00Z').getTime()
+
 const YEAR = 2025
 
 // From src/api/__mocks__/organizer.ts: '1' -> 'Järjestäjä 1', '2' -> 'Järjestäjä 2'.
@@ -329,7 +332,7 @@ describe('EventBreakdownPage', () => {
       expect(screen.getByRole('button', { name: '2025' })).toHaveAttribute('aria-pressed', 'true')
       unmount()
 
-      vi.setSystemTime(frozenInstant('2026-01-01'))
+      vi.setSystemTime(NEW_YEAR)
       await renderAsAdmin()
       await flushPromises()
 
@@ -340,7 +343,7 @@ describe('EventBreakdownPage', () => {
       const { rerender } = await renderAsAdmin()
       await flushPromises()
 
-      vi.setSystemTime(frozenInstant('2026-01-01'))
+      vi.setSystemTime(NEW_YEAR)
       rerender(pageAsAdmin())
       await flushPromises()
 
@@ -352,7 +355,7 @@ describe('EventBreakdownPage', () => {
       await flushPromises()
       fireEvent.click(screen.getByRole('button', { name: '2024' }))
 
-      vi.setSystemTime(frozenInstant('2026-01-01'))
+      vi.setSystemTime(NEW_YEAR)
       rerender(pageAsAdmin())
       await flushPromises()
 

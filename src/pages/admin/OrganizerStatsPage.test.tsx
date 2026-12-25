@@ -176,6 +176,28 @@ describe('OrganizerStatsPage', () => {
     expect(screen.queryByRole('button', { name: '2023' })).not.toBeInTheDocument()
   })
 
+  it('draws the current year when the user has picked none', async () => {
+    vi.mocked(getOrganizerEventStats).mockResolvedValue([
+      { count: 1, date: '2025-03-11', organizerId: '1', PK: 'ORG#1', paidAmount: 50, SK: '2025-03-11#a' },
+    ])
+
+    await renderSuspended(
+      <ThemeProvider theme={theme}>
+        <Provider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
+          <MemoryRouter>
+            <Suspense fallback={<div>loading...</div>}>
+              <OrganizerStatsPage />
+            </Suspense>
+          </MemoryRouter>
+        </Provider>
+      </ThemeProvider>
+    )
+    await flushPromises()
+    await screen.findByText('stats.admin.overviewTitle')
+
+    expect(screen.queryByText('stats.noDataForYear')).not.toBeInTheDocument()
+  })
+
   it('renders with a stats row whose date has no calendar day, offering no year for it', async () => {
     vi.mocked(getOrganizerEventStats).mockResolvedValue([
       { date: '2024-03-11', organizerId: '1', PK: 'ORG#1', SK: '2024-03-11#b' },
@@ -283,7 +305,8 @@ describe('OrganizerStatsPage', () => {
 
   describe('over the turn of the year', () => {
     const lastDay = frozenInstant('2025-12-31')
-    const firstDay = frozenInstant('2026-01-01')
+    // Half past midnight on 1.1.2026 in Finland, when it is still 2025 in UTC.
+    const firstDay = new Date('2025-12-31T22:30:00Z').getTime()
 
     afterEach(() => vi.setSystemTime(FROZEN))
 
