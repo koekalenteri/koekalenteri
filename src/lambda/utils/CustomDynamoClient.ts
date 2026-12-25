@@ -318,6 +318,13 @@ export default class CustomDynamoClient {
         const data = await this.docClient.send(new BatchGetCommand(params))
         items.push(...((data.Responses?.[tableName] ?? []) as T[]).map(denormalizeSets))
         requestItems = Object.keys(data.UnprocessedKeys ?? {}).length ? data.UnprocessedKeys : undefined
+        if (requestItems) {
+          logger.warn('batch read left keys unprocessed', {
+            attempt: attempt + 1,
+            table: tableName,
+            unprocessed: requestItems[tableName]?.Keys?.length,
+          })
+        }
       }
     }
 

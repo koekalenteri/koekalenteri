@@ -192,6 +192,47 @@ describe('CustomDynamoClient log lines', () => {
     ])
   })
 
+  it('warns of each partly processed batch write, also the last one that is tried', async () => {
+    vi.useFakeTimers()
+    try {
+      const leftovers = [registration, registration].map((Item) => ({ PutRequest: { Item } }))
+      send.mockImplementation(async () => ({ UnprocessedItems: { [table]: leftovers } }))
+
+      const write = expect(registrations.batchWrite([registration, registration, registration])).rejects.toThrow()
+      await vi.runAllTimersAsync()
+      await write
+
+      expect(lines()).toEqual(
+        [1, 2, 3, 4, 5].map((attempt) => ({
+          attempt,
+          level: 'warn',
+          message: 'batch write left items unprocessed',
+          table,
+          unprocessed: 2,
+        }))
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('warns with counts only of each batch read that leaves keys unprocessed', async () => {
+    const Keys = [{ email }, { email: people.payer.email }]
+    send.mockImplementation(async () => ({ UnprocessedKeys: { 'email-suppression-table': { Keys } } }))
+
+    await suppressions.batchGet([...Keys, { email: people.handler.email }])
+
+    expect(lines()).toEqual(
+      [1, 2, 3].map((attempt) => ({
+        attempt,
+        level: 'warn',
+        message: 'batch read left keys unprocessed',
+        table: 'email-suppression-table',
+        unprocessed: 2,
+      }))
+    )
+  })
+
   it('warns with counts only when a batch write leaves items unprocessed', async () => {
     vi.useFakeTimers()
     try {

@@ -547,8 +547,9 @@ and say which part of the aim the change serves when it adds something new.
   out.
 - The database client (`utils/CustomDynamoClient.ts`) writes no line of an operation that succeeds. It
   logs a failed delete, which answers `false` instead of rejecting, with the error and the table, and
-  warns with counts when DynamoDB leaves items of a batch write unprocessed; neither line has a key or
-  another value of a row. Any other failure rejects, and the caller or the `lambda()` wrapper logs it.
+  warns with counts when DynamoDB leaves a part of a batch read or write unprocessed; no line has a key
+  or another value of a row. A batch read still short after three attempts answers with what it got.
+  Any other failure rejects, for the caller or the `lambda()` wrapper to log.
 - The answer of a third party is not logged as text when the request carried personal data, since it
   may quote it: log its status and size, as `lib/paytrail.ts` does.
 - As a safety net the logger replaces email addresses with `[email]` and drops the text a JSON syntax
