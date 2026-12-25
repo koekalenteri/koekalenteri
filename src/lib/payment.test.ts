@@ -12,6 +12,7 @@ import type { PaymentTerms } from './payment'
 import { eventWithStaticDates } from '../__mockData__/events'
 import { paymentPictureWith } from '../__mockData__/paymentPicture'
 import {
+  getDueAfterPriceEdit,
   getDuplicatePaymentRemainder,
   getFormPayment,
   getPaymentPicture,
@@ -1193,6 +1194,47 @@ describe('payment', () => {
       // The overpaid part is the entrant's in a cancelled trial too (KOE-1552).
       it.each(['cancelled', 'tentative'] as const)('returns the overpaid part in a %s trial', (state) => {
         expect(getPaymentPicture({ ...event, state }, { ...member, paidAmount: 40 }, []).canRefundExcess).toBe(true)
+      })
+    })
+
+    describe('getDueAfterPriceEdit (KOE-1493)', () => {
+      const trial: typeof event & { endDate: DayKey; paymentTime: PaymentTime } = {
+        ...event,
+        endDate: '2026-08-15',
+        paymentTime: 'registration',
+      }
+      const nonMember = { ...member, owner: { membership: false } }
+      const paid = { paidAt: new Date('2026-01-03'), paymentStatus: 'SUCCESS' as const }
+      type Row = Parameters<typeof getDueAfterPriceEdit>[2]
+
+      beforeEach(() => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2026-08-22T12:00:00.000Z'))
+      })
+      afterEach(() => vi.useRealTimers())
+
+      it.each<[string, Row, Row, number | undefined, Partial<typeof trial>?]>([
+        ['a raised price, part of it paid', { ...member, ...paid }, { ...nonMember, ...paid, paidAmount: 35 }, 5],
+        ['a raised price, nothing paid', member, nonMember, 40],
+        ['a lowered price, nothing paid', nonMember, member, 35],
+        ['a lowered price, now paid over', nonMember, { ...member, ...paid, paidAmount: 40 }, undefined],
+        ['an unchanged price', nonMember, nonMember, undefined],
+        // The payment came while the entry was being edited: what is owed moved, the price did not.
+        ['an unchanged price and a part payment', nonMember, { ...nonMember, ...paid, paidAmount: 10 }, undefined],
+        // What is owed is 35 on both sides, but the price is not.
+        ['a raised price and a payment of as much', member, { ...nonMember, ...paid, paidAmount: 5 }, 35],
+        ['a cancelled entry', member, { ...nonMember, cancelled: true }, undefined],
+        ['a place still awaited', member, nonMember, undefined, { paymentTime: 'confirmation' }],
+        [
+          'a place held, paid at confirmation',
+          member,
+          { ...nonMember, group: { key: '2026-08-15-ap' } },
+          40,
+          { paymentTime: 'confirmation' },
+        ],
+        ['a payment window that has closed', member, nonMember, undefined, { endDate: '2026-08-14' }],
+      ])('%s', (_name, before, saved, expected, overrides = {}) => {
+        expect(getDueAfterPriceEdit({ ...trial, ...overrides }, before, saved)).toBe(expected)
       })
     })
 

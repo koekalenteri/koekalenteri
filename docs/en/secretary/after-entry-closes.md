@@ -9,6 +9,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/**
   - src/pages/admin/eventViewPage/MoveToPositionDialog.tsx
   - src/pages/admin/eventViewPage/RegistrationCreateDialog.tsx
+  - src/pages/admin/eventViewPage/RegistrationDialogBase.tsx
   - src/pages/admin/eventViewPage/RegistrationEditDialog.tsx
   - src/pages/admin/eventViewPage/SendMessageDialog.tsx
   - src/pages/admin/eventViewPage/sendMessageDialog/**
@@ -21,7 +22,7 @@ covers:
   - src/pages/admin/StartListPreviewPage.tsx
   - src/pages/admin/startListPage/**
   - src/pages/ClassStartNumbersPage.tsx
-sourceHash: f8c04e
+sourceHash: 43c7ef
 ---
 
 Once entry has closed, the secretary's work goes step by step: picking the participants, the
@@ -378,6 +379,14 @@ the payer. The payment request can still be sent for a week after the trial's la
 though the row's other actions have closed and the class may have been judged, so a fee left
 unpaid can be collected after the trial. The entrant can pay during the same week; after that a
 payment can no longer be started.
+
+When you edit an entry so that its price changes, for example by removing a membership that gave the
+member price, no payment request goes out by itself. If something is owed after the save and the
+entrant can pay it, the calendar tells the unpaid amount and asks whether you want to send a payment
+request. **{t:registration.actions.requestPayment}** opens the same message dialog as the row's menu,
+and the message goes out only when you send it from there.
+**{t:eventManagement.paymentRequest.decline}** leaves the request unsent, and you can send it later
+from the row's menu.
 
 ## Fixing a dog's details after the trial
 

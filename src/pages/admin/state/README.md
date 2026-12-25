@@ -50,9 +50,10 @@ graph LR
 ## Event view dialogs
 
 `adminEventViewDialogAtom` (`eventViewDialog.ts`) holds which of the event page's dialogs is open,
-and what it was opened for. The page renders the dialogs; the buttons that open them are in the entry
-lists and the info panel, and call `useOpenEventViewDialog()` instead of receiving a setter through
-every component in between (KOE-1347).
+and what it was opened for. The page renders the dialogs. What opens them is in the entry
+lists, the info panel and the entry's own dialog (a payment request after a price change, KOE-1493),
+and calls `useOpenEventViewDialog()` instead of receiving a setter through every component in between
+(KOE-1347).
 
 ## Across domains
 

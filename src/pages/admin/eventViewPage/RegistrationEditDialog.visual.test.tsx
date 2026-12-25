@@ -2,6 +2,7 @@ import { ThemeProvider } from '@mui/material/styles'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { ConfirmProvider } from 'material-ui-confirm'
+import { useState } from 'react'
 import { render } from 'vitest-browser-react'
 import { eventWithStaticDates } from '@/__mockData__/events'
 import { registrationWithStaticDates } from '@/__mockData__/registrations'
@@ -119,4 +120,51 @@ it('leaves the typed details of a hand-entered dog open once the trial is over',
   // The field says it, and so does the dog section's summary.
   await expect.element(screen.getByText('Tunnistusmerkinnässä pitää olla 15 numeroa').first()).toBeVisible()
   await expect(screen.getByRole('dialog')).toMatchScreenshot('registration-edit-dialog-after-trial-typed-dog')
+})
+
+const EditedEntry = () => {
+  const [open, setOpen] = useState(true)
+  const { owner } = registrationWithStaticDates
+  if (!owner) return null
+  // Paid at the member price, and the secretary has just taken the membership away.
+  const stored = { ...registrationWithStaticDates, owner: { ...owner, membership: true }, paidAmount: 100 }
+  return (
+    <RegistrationDialogBase
+      changes
+      event={{ ...eventWithStaticDates, cost: 123, costMember: 100, endDate: '2026-10-30' }}
+      onClose={() => setOpen(false)}
+      open={open}
+      patchBase={stored}
+      registration={{ ...stored, owner: { ...owner, membership: false } }}
+      savedRegistration={stored}
+      resetRegistration={() => {}}
+      setRegistration={() => {}}
+    />
+  )
+}
+
+it('asks for a payment request after a save that raised the price (KOE-1493)', async () => {
+  const screen = await render(
+    <ThemeProvider theme={theme}>
+      <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
+        <AppSnackbarProvider>
+          {/* The buttons as App.tsx sets them. */}
+          <ConfirmProvider
+            defaultOptions={{
+              buttonOrder: ['confirm', 'cancel'],
+              cancellationButtonProps: { variant: 'outlined' },
+              confirmationButtonProps: { autoFocus: true, variant: 'contained' },
+            }}
+          >
+            <EditedEntry />
+          </ConfirmProvider>
+        </AppSnackbarProvider>
+      </LocalizationProvider>
+    </ThemeProvider>
+  )
+
+  await screen.getByRole('button', { name: 'Tallenna muutokset' }).click()
+  const prompt = screen.getByRole('dialog', { name: 'Ilmoittautumisen hintaa on muokattu' })
+  await expect.element(prompt.getByText(/Maksamatta on 23/)).toBeVisible()
+  await expect(prompt).toMatchScreenshot('registration-edit-dialog-payment-request')
 })

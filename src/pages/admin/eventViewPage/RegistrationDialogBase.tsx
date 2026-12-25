@@ -5,16 +5,21 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
+import { useConfirm } from 'material-ui-confirm'
 import { useSnackbar } from 'notistack'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { releaseFocus } from '@/lib/client/focus'
 import { errorSnackbarOptions } from '@/lib/client/snackbar'
+import { formatMoney } from '@/lib/money'
+import { getDueAfterPriceEdit } from '@/lib/payment'
 import { getHandlingPerson } from '@/lib/registration'
+import { isConfirmedEvent } from '@/lib/typeGuards'
 import { hasChanges } from '@/lib/utils'
 import { Path } from '@/routeConfig'
 import RegistrationForm from '../../components/RegistrationForm'
 import { AuditTrail } from '../components/AuditTrail'
+import { useOpenEventViewDialog } from '../state'
 import { useAdminRegistrationActions } from '../state/registrations/actions'
 
 interface Props {
@@ -51,6 +56,8 @@ export default function RegistrationDialogBase({
   typedDogOnly,
 }: Props) {
   const actions = useAdminRegistrationActions(event.id)
+  const confirm = useConfirm()
+  const openDialog = useOpenEventViewDialog()
   const { enqueueSnackbar } = useSnackbar()
   const { t } = useTranslation()
 
@@ -63,20 +70,41 @@ export default function RegistrationDialogBase({
     [registration, setRegistration]
   )
 
+  // A save sends no payment request, so an edit that changed the price and left something owed asks
+  // whether to write one. The secretary sends it from the message dialog (KOE-1493).
+  const offerPaymentRequest = useCallback(
+    async (before: Registration, saved: Registration) => {
+      const due = isConfirmedEvent(event) ? getDueAfterPriceEdit(event, before, saved) : undefined
+      if (due === undefined) return
+      const { confirmed } = await confirm({
+        cancellationText: t('eventManagement.paymentRequest.decline'),
+        confirmationText: t('registration.actions.requestPayment'),
+        description: t('eventManagement.paymentRequest.description', { due: formatMoney(due) }),
+        title: t('eventManagement.paymentRequest.title'),
+      })
+      if (confirmed) openDialog({ kind: 'message', recipients: [saved], templateId: 'payment-request' })
+    },
+    [confirm, event, openDialog, t]
+  )
+
   const handleSave = useCallback(async () => {
     if (!registration || !event) {
       return
     }
+    let saved: Registration | undefined
     try {
-      const saved = patchBase ? await actions.save(registration, patchBase) : await actions.save(registration)
+      saved = patchBase ? await actions.save(registration, patchBase) : await actions.save(registration)
       if (!saved) return
       resetRegistration()
       onClose?.()
     } catch (error) {
       enqueueSnackbar(t('registration.saveFailed'), errorSnackbarOptions)
       console.error(error)
+      return
     }
-  }, [actions, enqueueSnackbar, event, onClose, patchBase, registration, resetRegistration, t])
+    // The page holds one dialog at a time, so the message can open only once this one has closed.
+    if (patchBase) await offerPaymentRequest(patchBase, saved)
+  }, [actions, enqueueSnackbar, event, offerPaymentRequest, onClose, patchBase, registration, resetRegistration, t])
 
   // Internal notes bypass the form's save: an ordinary registration save mails the registrant about
   // the change, and a secretary's note must not reach them. The edited copy is kept in step so that

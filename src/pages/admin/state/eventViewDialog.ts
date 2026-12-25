@@ -13,8 +13,9 @@ export type EventViewDialog =
 
 /**
  * Which of the event page's dialogs is open. The page renders the dialogs; the actions that open
- * them sit three components down in the entry lists and the info panel, and used to reach the page
- * through a setter passed at every level. Now they set this (KOE-1347).
+ * them sit components down, in the entry lists, the info panel and the entry's own dialog (a payment
+ * request after a price change, KOE-1493), and set this instead of a setter passed at every level
+ * (KOE-1347).
  */
 export const adminEventViewDialogAtom = atom<EventViewDialog | undefined>(undefined)
 

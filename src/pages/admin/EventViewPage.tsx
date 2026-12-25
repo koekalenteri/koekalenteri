@@ -56,7 +56,7 @@ const ALL_CLASSES_TAB = '*'
 export default function EventViewPage() {
   const { t } = useTranslation()
   // The open dialog is one value the whole page shares: the actions that open one sit in the entry
-  // lists and the info panel, and set it from there (KOE-1347).
+  // lists, the info panel and the entry's own dialog, and set it from there (KOE-1347, KOE-1493).
   const [dialog, setDialog] = useAtom(adminEventViewDialogAtom)
   const closeDialog = useCallback(() => setDialog(undefined), [setDialog])
   // The message dialog keeps its recipients through its closing fade.

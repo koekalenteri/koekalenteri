@@ -9,6 +9,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/**
   - src/pages/admin/eventViewPage/MoveToPositionDialog.tsx
   - src/pages/admin/eventViewPage/RegistrationCreateDialog.tsx
+  - src/pages/admin/eventViewPage/RegistrationDialogBase.tsx
   - src/pages/admin/eventViewPage/RegistrationEditDialog.tsx
   - src/pages/admin/eventViewPage/SendMessageDialog.tsx
   - src/pages/admin/eventViewPage/sendMessageDialog/**
@@ -383,6 +384,14 @@ Kun koemaksu tai sen osa on maksamatta ja ilmoittautuja voi sen maksaa, rivin va
 lähettää vielä viikon ajan kokeen viimeisen päivän jälkeen, vaikka rivin muut toiminnot ovat jo
 sulkeutuneet ja luokka olisi arvosteltu, joten maksamatta jäänyt koemaksu voidaan periä kokeen
 jälkeenkin. Ilmoittautuja voi maksaa saman viikon ajan; sen jälkeen maksua ei voi enää aloittaa.
+
+Kun muokkaat ilmoittautumista niin, että sen hinta muuttuu, esimerkiksi poistat jäsenyyden, joka
+oikeutti jäsenhintaan, maksupyyntö ei lähde itsestään. Jos maksettavaa on tallennuksen jälkeen ja
+ilmoittautuja voi sen maksaa, kalenteri kertoo maksamattoman summan ja kysyy, haluatko lähettää
+maksupyynnön. **{t:registration.actions.requestPayment}** avaa saman viesti-ikkunan kuin rivin
+valikko, ja viesti lähtee vasta, kun lähetät sen ikkunasta.
+**{t:eventManagement.paymentRequest.decline}** jättää maksupyynnön lähettämättä, ja voit lähettää sen
+myöhemmin rivin valikosta.
 
 ## Koiran tietojen korjaus kokeen jälkeen
 

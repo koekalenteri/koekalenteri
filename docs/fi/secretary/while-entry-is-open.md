@@ -8,6 +8,7 @@ covers:
   - src/pages/admin/eventViewPage/classEntrySelection/**
   - src/pages/admin/eventViewPage/InfoPanel.tsx
   - src/pages/admin/eventViewPage/RefundDialog.tsx
+  - src/pages/admin/eventViewPage/RegistrationDialogBase.tsx
   - src/pages/admin/eventViewPage/RegistrationEditDialog.tsx
 ---
 
@@ -79,3 +80,9 @@ Palautuksen voi tehdä myös suoraan Paytrailin kauppiasportaalissa, yleensä yh
 rahastonhoitaja. Silloin rahastonhoitaja tarvitsee maksupäivän ja maksajan nimen: molemmat löytyvät
 avaamalla ilmoittautuminen (*{t:registration.actions.edit}*) ja vierittämällä sen loppuun, jossa
 ilmoittautumisen muutoshistoria luettelee myös maksun ajankohtineen.
+
+## Hinnan muuttuminen
+
+Jos muokkaat ilmoittautumista ja sen hinta muuttuu, kalenteri kysyy tallennuksen jälkeen, haluatko
+lähettää maksupyynnön, kun maksettavaa on jäljellä ja ilmoittautuja voi sen maksaa.
+[Maksupyyntö](/docs/secretary/after-entry-closes) kertoo enemmän.

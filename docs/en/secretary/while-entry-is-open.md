@@ -8,8 +8,9 @@ covers:
   - src/pages/admin/eventViewPage/classEntrySelection/**
   - src/pages/admin/eventViewPage/InfoPanel.tsx
   - src/pages/admin/eventViewPage/RefundDialog.tsx
+  - src/pages/admin/eventViewPage/RegistrationDialogBase.tsx
   - src/pages/admin/eventViewPage/RegistrationEditDialog.tsx
-sourceHash: 764839
+sourceHash: c7a95a
 ---
 
 While entry is open the calendar does most of the work by itself: entries accumulate, payments
@@ -82,3 +83,9 @@ A refund can also be made directly in Paytrail's merchant portal, usually by the
 The treasurer then needs the payment date and the payer's name: both are found by opening the entry
 (*{t:registration.actions.edit}*) and scrolling to the end, where the entry's audit trail lists the payment
 with its time.
+
+## When the price changes
+
+If you edit an entry and its price changes, the calendar asks after the save whether you want to send
+a payment request, when something is still owed and the entrant can pay it.
+[Payment request](/docs/secretary/after-entry-closes) tells more.
