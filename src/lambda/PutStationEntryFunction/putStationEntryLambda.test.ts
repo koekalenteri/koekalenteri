@@ -405,6 +405,15 @@ describe('putStationEntryLambda', () => {
       written({ retirement: { cause: 'illness', exercise: 2 } })
     })
 
+    it('replaces a retirement with the elimination a post sends without its base, as an older page does', async () => {
+      stored({ tasks: [], ...version, retirement: { cause: 'injury', exercise: 2 } })
+
+      await saveAtPost2({ elimination: { exercise: 2, fault: 'hardMouth' }, tasks: [] })
+
+      written({ elimination: { exercise: 2, fault: 'hardMouth' } })
+      expect(registrations.resultOf('reg-1')).not.toHaveProperty('retirement')
+    })
+
     const noOutcome = (call: object) =>
       expect(mockWrittenResult).not.toHaveBeenCalledWith('event-1', 'reg-1', expect.objectContaining(call))
 

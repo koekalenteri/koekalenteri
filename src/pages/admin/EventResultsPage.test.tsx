@@ -1154,6 +1154,16 @@ describe('EventResultsPage', () => {
       }
       const clearOutcome = (user: UserEvent) => chooseOutcome(user, 'results.outcomeNone')
 
+      /** Saves, and has the server answer with what is then stored for the dog. */
+      const saveAndStore = async (user: UserEvent, eventResult: EventResult) => {
+        vi.mocked(putEventResults).mockResolvedValueOnce({
+          conflicts: [],
+          saved: [{ eventResult, id: 'run-1' }],
+          unchanged: [],
+        })
+        await save(user)
+      }
+
       const expectCleared = (outcomeBasedOn: object) => {
         expect(lastSubmission()?.outcomeBasedOn).toEqual(outcomeBasedOn)
         expect(lastSubmission()?.eventResult).toEqual({ tasks: expect.any(Array) })
@@ -1179,16 +1189,63 @@ describe('EventResultsPage', () => {
         expectCleared(injured)
       })
 
-      it('is left out where another post has recorded one since and the secretary changed only a score', async () => {
+      const expectLeftOut = (points: number) => {
+        expect(lastSubmission()?.eventResult).toEqual({ tasks: [expect.objectContaining({ exercise: 1, points })] })
+        expect(lastSubmission()).not.toHaveProperty('outcomeBasedOn')
+      }
+
+      it.each([
+        ['changed only a score', undefined, 19],
+        ['changed only a score, before and after it', '18', 18],
+      ])('is left out where another post has recorded one since and the secretary %s', async (_name, after, saved) => {
         const user = await render()
 
         await pickScope(user, 'event.station 1')
         await retype(user, inputsOfDog()[0], '19')
         await savedElsewhere({ ...stored, ...injured, updatedAt: later })
+        if (after) await retype(user, inputsOfDog()[0], after)
         await save(user)
 
-        expect(lastSubmission()?.eventResult).toEqual({ tasks: [expect.objectContaining({ exercise: 1, points: 19 })] })
-        expect(lastSubmission()).not.toHaveProperty('outcomeBasedOn')
+        expectLeftOut(saved)
+      })
+
+      it('is left out of the next save once a save has stored it', async () => {
+        const user = await render()
+
+        await pickScope(user, 'event.station 1')
+        await chooseOutcome(user, 'results.retirement.injury')
+        await saveAndStore(user, { ...stored, ...injured, updatedAt: later })
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expectLeftOut(19)
+      })
+
+      it('is left out once the change to it has been cancelled', async () => {
+        const user = await render()
+
+        await pickScope(user, 'event.station 1')
+        await chooseOutcome(user, 'results.retirement.injury')
+        await user.click(screen.getByRole('button', { name: 'cancel' }))
+        await flushPromises()
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expectLeftOut(19)
+      })
+
+      it("is stated again while the dog's edit stays open for a score of another post", async () => {
+        const user = await render()
+
+        await score(user, inputsOfDog()[1], '8')
+        await pickScope(user, 'event.station 1')
+        await chooseOutcome(user, 'results.retirement.injury')
+        await saveAndStore(user, { ...stored, ...injured, updatedAt: later })
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toMatchObject({ cause: 'injury' })
+        expect(lastSubmission()?.outcomeBasedOn).toEqual({})
       })
 
       it('names the one the edit started from, where another post has changed it since', async () => {
@@ -1288,6 +1345,20 @@ describe('EventResultsPage', () => {
 
           expectCleared({})
           expect(lastPoints(1)).toBe(15)
+        })
+
+        it('goes as cleared after another dog has been saved in between', async () => {
+          const user = await loseTheAnswer()
+
+          await clearOutcome(user)
+          await score(user, within(rowFor('Toinen')).getAllByRole('textbox')[0], '12')
+          await save(user)
+          expect(lastSubmission()?.id).toBe('run-2')
+          await score(user, inputsOfDog()[0], '15')
+          await save(user)
+
+          expect(lastSubmission()?.id).toBe('run-1')
+          expectCleared({})
         })
 
         it('goes as cleared once the lost save has reached the page, too', async () => {
