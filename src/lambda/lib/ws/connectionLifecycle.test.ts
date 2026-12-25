@@ -169,6 +169,17 @@ describe('ws/connectionLifecycle', () => {
     )
   })
 
+  it('disconnectWebSocket rejects when the connection cannot be removed', async () => {
+    const error = new Error('delete failed')
+    mockGetConnection.mockResolvedValueOnce({ connectionId: 'c1', eventId: 'e1' })
+    mockRemoveConnection.mockRejectedValueOnce(error)
+    const notifyEventViewers = vi.fn().mockResolvedValue(undefined)
+
+    await expect(disconnectWebSocket('c1', { notifyEventViewers })).rejects.toBe(error)
+
+    expect(notifyEventViewers).not.toHaveBeenCalled()
+  })
+
   it('disconnectWebSocket removes the connection when the event behind its viewer push cannot be read', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockGetConnection.mockResolvedValueOnce({ connectionId: 'c1', eventId: 'e1' })

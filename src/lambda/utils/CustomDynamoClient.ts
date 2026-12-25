@@ -61,15 +61,17 @@ interface ReadAllOptions {
   values?: Record<string, any>
 }
 
+type BatchGetKeys = NonNullable<NonNullable<BatchGetCommandInput['RequestItems']>[string]['Keys']>
 type BatchWriteRequest = NonNullable<BatchWriteCommandInput['RequestItems']>[string][number]
 
+const BATCH_GET_CHUNK_SIZE = 100
 const BATCH_WRITE_CHUNK_SIZE = 25
-const BATCH_WRITE_MAX_ATTEMPTS = 5
-const BATCH_WRITE_RETRY_BASE_MS = 50
+const BATCH_MAX_ATTEMPTS = 5
+const BATCH_RETRY_BASE_MS = 50
 
-/** Exponential backoff between attempts of one batch: 50, 100, 200, 400 ms. */
-const waitForBatchWriteRetry = (attempt: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, BATCH_WRITE_RETRY_BASE_MS * 2 ** (attempt - 2)))
+/** Exponential backoff between attempts of one batch, read or write: 50, 100, 200, 400 ms. */
+const waitForBatchRetry = (attempt: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, BATCH_RETRY_BASE_MS * 2 ** (attempt - 2)))
 
 /** The actions of one `update`: fields to set, add to, remove, or take elements out of. */
 export interface UpdateActions {
@@ -301,31 +303,40 @@ export default class CustomDynamoClient {
   }
 
   /**
-   * Point lookups for a known set of keys in one round trip. DynamoDB caps a request at 100 keys
-   * and may return some of them as unprocessed, so both are handled here.
+   * Point lookups for a known set of keys, in requests of 100. Keys that DynamoDB leaves unprocessed
+   * (throttling, mostly) are retried until they are all read or the attempts run out, and then the
+   * read fails: a short answer would pass for rows that do not exist (KOE-1679).
    */
   async batchGet<T extends object>(keys: Record<string, number | string>[]): Promise<T[]> {
-    if (!keys.length) return []
+    const items: T[] = []
+    for (let i = 0; i < keys.length; i += BATCH_GET_CHUNK_SIZE) {
+      items.push(...(await this.readBatch<T>(keys.slice(i, i + BATCH_GET_CHUNK_SIZE))))
+    }
+    return items
+  }
 
+  /** One request's worth of keys, with the retry of the unprocessed ones. */
+  private async readBatch<T extends object>(keys: Record<string, number | string>[]): Promise<T[]> {
     const tableName = this.table
     const items: T[] = []
+    let pending: BatchGetKeys | undefined = keys
 
-    for (let i = 0; i < keys.length; i += 100) {
-      let requestItems: BatchGetCommandInput['RequestItems'] = { [tableName]: { Keys: keys.slice(i, i + 100) } }
-
-      for (let attempt = 0; attempt < 3 && requestItems; attempt++) {
-        const params: BatchGetCommandInput = { RequestItems: requestItems }
-        const data = await this.docClient.send(new BatchGetCommand(params))
-        items.push(...((data.Responses?.[tableName] ?? []) as T[]).map(denormalizeSets))
-        requestItems = Object.keys(data.UnprocessedKeys ?? {}).length ? data.UnprocessedKeys : undefined
-        if (requestItems) {
-          logger.warn('batch read left keys unprocessed', {
-            attempt: attempt + 1,
-            table: tableName,
-            unprocessed: requestItems[tableName]?.Keys?.length,
-          })
-        }
+    for (let attempt = 1; pending && attempt <= BATCH_MAX_ATTEMPTS; attempt++) {
+      if (attempt > 1) await waitForBatchRetry(attempt)
+      const params: BatchGetCommandInput = { RequestItems: { [tableName]: { Keys: pending } } }
+      const data = await this.docClient.send(new BatchGetCommand(params))
+      items.push(...((data.Responses?.[tableName] ?? []) as T[]).map(denormalizeSets))
+      const unprocessed = data.UnprocessedKeys?.[tableName]?.Keys
+      pending = unprocessed?.length ? unprocessed : undefined
+      if (pending) {
+        logger.warn('batch read left keys unprocessed', { attempt, table: tableName, unprocessed: pending.length })
       }
+    }
+
+    if (pending) {
+      throw new Error(
+        `DynamoDB: ${pending.length} keys of a batch read from ${tableName} were left unprocessed after ${BATCH_MAX_ATTEMPTS} attempts`
+      )
     }
 
     return items
@@ -452,8 +463,8 @@ export default class CustomDynamoClient {
     for (let i = 0; i < requests.length; i += BATCH_WRITE_CHUNK_SIZE) {
       let pending: BatchWriteRequest[] | undefined = requests.slice(i, i + BATCH_WRITE_CHUNK_SIZE)
 
-      for (let attempt = 1; pending && attempt <= BATCH_WRITE_MAX_ATTEMPTS; attempt++) {
-        if (attempt > 1) await waitForBatchWriteRetry(attempt)
+      for (let attempt = 1; pending && attempt <= BATCH_MAX_ATTEMPTS; attempt++) {
+        if (attempt > 1) await waitForBatchRetry(attempt)
         const params: BatchWriteCommandInput = { RequestItems: { [tableName]: pending } }
         const result = await this.docClient.send(new BatchWriteCommand(params))
         const unprocessed = result.UnprocessedItems?.[tableName]
@@ -465,7 +476,7 @@ export default class CustomDynamoClient {
 
       if (pending) {
         throw new Error(
-          `DynamoDB: ${pending.length} items of a batch write to ${tableName} were left unprocessed after ${BATCH_WRITE_MAX_ATTEMPTS} attempts`
+          `DynamoDB: ${pending.length} items of a batch write to ${tableName} were left unprocessed after ${BATCH_MAX_ATTEMPTS} attempts`
         )
       }
     }
@@ -561,23 +572,14 @@ export default class CustomDynamoClient {
     return result
   }
 
-  async delete(key: Record<string, number | string | undefined> | null): Promise<boolean> {
-    if (!key) {
-      logger.warn('CustomDynamoClient.delete: no key provided, returning false')
-      return false
-    }
+  /** Removes the row of the key; one that is not there is no error. A failed delete rejects. */
+  async delete(key: Record<string, number | string>): Promise<void> {
     const params: DeleteCommandInput = {
       Key: key,
       TableName: this.table,
     }
 
-    try {
-      await this.docClient.send(new DeleteCommand(params))
-      return true
-    } catch (error) {
-      logger.error('error deleting item', { error, table: this.table })
-      return false
-    }
+    await this.docClient.send(new DeleteCommand(params))
   }
 
   async documentTransaction(items: NonNullable<TransactWriteCommandInput['TransactItems']>) {

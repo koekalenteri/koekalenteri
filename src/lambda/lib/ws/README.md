@@ -8,7 +8,7 @@ This folder contains the Lambda-side WebSocket service layer. It keeps track of 
 2. `$default` messages are handled by `WsMessageFunction`. Clients can authenticate, subscribe to an admin channel, a single event, an event's published start list, or an edit-token-authorized participant registration, or unsubscribe.
 3. Domain mutations call the publish helpers in `actions.ts`. These helpers resolve the right audience and broadcast JSON payloads to each connection. See "Live pushes are best effort" below.
 4. `$disconnect` removes the connection and publishes updated connection or event-viewer state when needed.
-5. Broadcasts that receive `GoneException` clean up stale connections through `disconnectWebSocket`.
+5. Broadcasts that receive `GoneException` remove the stale connection through `removeConnection`. A failed removal is logged and does not stop the sends to the others.
 
 ## Live pushes are best effort
 

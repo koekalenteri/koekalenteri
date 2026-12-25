@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import { loggedLines } from '../../test-utils/logs'
 import { broadcast } from './broadcast'
 
 describe('ws/broadcast', () => {
@@ -72,6 +73,30 @@ describe('ws/broadcast', () => {
     expect(send).toHaveBeenCalledTimes(5)
     expect(maxActive).toBe(2)
     expect(result).toEqual({ attempted: 5, failed: 0, gone: 0, sent: 5 })
+  })
+
+  it('logs a failed cleanup of a gone connection and still sends to the others', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const send = vi.fn().mockResolvedValueOnce('gone').mockResolvedValue('sent')
+
+    const result = await broadcast({
+      audience: async () => [{ connectionId: 'a' }, { connectionId: 'b' }, { connectionId: 'c' }],
+      buildPayload: () => ({ type: 'test' }),
+      concurrency: 1,
+      onGoneConnection: vi.fn().mockRejectedValue(new Error('delete failed')),
+      send,
+    })
+
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(result).toEqual({ attempted: 3, failed: 0, gone: 1, sent: 2 })
+    expect(loggedLines(errorSpy)).toEqual([
+      expect.objectContaining({
+        connectionId: 'a',
+        error: expect.objectContaining({ message: 'delete failed' }),
+        message: 'ws.broadcast.unexpected-error',
+      }),
+    ])
+    errorSpy.mockRestore()
   })
 
   it('counts unexpected send rejections as failures', async () => {
