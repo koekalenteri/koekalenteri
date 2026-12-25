@@ -34,6 +34,7 @@ export const startDaysOf = (registrations: PlacedRegistration[]): StartDay[] =>
 interface Props {
   readonly days: StartDay[]
   readonly value?: string
+  readonly disabled?: boolean
   readonly onChange: (key: string) => void
 }
 
@@ -42,7 +43,7 @@ interface Props {
  * day by day (KOE-1303, KOE-1353). The day is picked before the class and holds while the classes are
  * worked through (KOE-1350). Rendered only where there is a day to choose.
  */
-export function StartDaySelector({ days, value, onChange }: Props) {
+export function StartDaySelector({ days, value, disabled, onChange }: Props) {
   const { t } = useTranslation()
 
   if (days.length < 2) return null
@@ -69,6 +70,7 @@ export function StartDaySelector({ days, value, onChange }: Props) {
       </Typography>
       <ToggleButtonGroup
         color="primary"
+        disabled={disabled}
         exclusive
         onChange={(_event, next: string | null) => next && onChange(next)}
         size="small"

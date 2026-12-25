@@ -23,7 +23,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useAtomValue } from 'jotai'
 import { enqueueSnackbar } from 'notistack'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { APIError } from '../../api/http'
@@ -389,16 +389,23 @@ export default function EventResultsPage() {
     [settleConflict, settleGoneDogs, settleLockedBatch, t]
   )
 
+  // The answer settles the dogs of the save, whatever is on their rows by then, so nothing can be entered or
+  // moved on from until it has come.
+  const [saving, setSaving] = useState(false)
+
   const handleSave = useCallback(async () => {
     const submissions = Object.keys(edits).map((id) => submissionFor(id))
     if (submissions.length === 0) return
 
+    setSaving(true)
     try {
       // Stored is stored: the action folds what came back into the rows, so the result stays on screen.
       const response = await saveResults(submissions)
       finishSave(response.saved.length)
     } catch (error) {
       await settleFailedSave(error)
+    } finally {
+      setSaving(false)
     }
   }, [edits, finishSave, saveResults, settleFailedSave, submissionFor])
 
@@ -406,32 +413,48 @@ export default function EventResultsPage() {
     const mine = conflicts.filter((conflict) => choices[conflict.id] === 'mine')
     const leftAsStored = conflicts.filter((conflict) => choices[conflict.id] !== 'mine')
 
-    // A version left to stand is settled whatever becomes of the save below: it goes on the row at once, so the
-    // next save is based on it, and the dialog keeps only the dogs still to be saved (KOE-1707).
-    if (leftAsStored.length) {
-      await storeResults(leftAsStored.map(({ id, stored }) => ({ eventResult: stored, id })))
-      settleEdits((id) => leftAsStored.some((conflict) => conflict.id === id))
-      setConflicts(mine)
-    }
+    setSaving(true)
+    try {
+      // A version left to stand is settled whatever becomes of the save below: it goes on the row at once, so the
+      // next save is based on it, and the dialog keeps only the dogs still to be saved (KOE-1707).
+      if (leftAsStored.length) {
+        await storeResults(leftAsStored.map(({ id, stored }) => ({ eventResult: stored, id })))
+        settleEdits((id) => leftAsStored.some((conflict) => conflict.id === id))
+        setConflicts(mine)
+      }
 
-    // Only the dogs the secretary decided to overrule are sent again, each based on the version that
-    // beat it, so this save is no longer a conflict.
-    const submissions = mine.map((conflict) => submissionFor(conflict.id, conflict.stored))
-
-    if (submissions.length) {
-      try {
+      // Only the dogs the secretary decided to overrule are sent again, each based on the version that
+      // beat it, so this save is no longer a conflict.
+      const submissions = mine.map((conflict) => submissionFor(conflict.id, conflict.stored))
+      if (submissions.length) {
         const response = await saveResults(submissions)
         finishSave(response.saved.length)
-      } catch (error) {
-        // The dialog stays up with the edits behind it, or shows the conflicts that beat this save too.
-        await settleFailedSave(error)
-        return
       }
-    }
 
-    setConflicts([])
-    setChoices({})
+      setConflicts([])
+      setChoices({})
+    } catch (error) {
+      // The dialog stays up with the edits behind it, or shows the conflicts that beat this save too.
+      await settleFailedSave(error)
+    } finally {
+      setSaving(false)
+    }
   }, [choices, conflicts, finishSave, saveResults, settleEdits, settleFailedSave, storeResults, submissionFor])
+
+  // The button that saved is disabled for the save, and with nothing left to save after it: a keyboard user would
+  // be left nowhere. An open dialog holds the focus itself, and one moved elsewhere on the page stays there.
+  const tableRef = useRef<HTMLDivElement>(null)
+  const saveRef = useRef<HTMLButtonElement>(null)
+  const wasSaving = useRef(false)
+  useEffect(() => {
+    const ended = wasSaving.current && !saving
+    wasSaving.current = saving
+    if (!ended || conflicts.length > 0) return
+    const active = document.activeElement
+    if (active && active !== document.body && !active.matches(':disabled, [role="dialog"] *')) return
+    const target = saveRef.current?.disabled ? tableRef.current : saveRef.current
+    target?.focus()
+  }, [conflicts, saving])
 
   if (!event?.id) return <EventNotFound />
 
@@ -491,7 +514,7 @@ export default function EventResultsPage() {
         </Alert>
       )}
 
-      <StartDaySelector days={days} onChange={setSelectedDay} value={day} />
+      <StartDaySelector days={days} disabled={saving} onChange={setSelectedDay} value={day} />
 
       <Stack
         direction="row"
@@ -507,7 +530,7 @@ export default function EventResultsPage() {
       >
         <Tabs onChange={(_event, value) => setSelectedClass(value)} value={eventClass ?? false}>
           {classes.map((item) => (
-            <Tab key={item} label={item} value={item} />
+            <Tab disabled={saving} key={item} label={item} value={item} />
           ))}
         </Tabs>
         {liveViewEnabled && (scoped || singlePost) && (
@@ -522,6 +545,7 @@ export default function EventResultsPage() {
         )}
         {dayPosts.length > 0 && (
           <TextField
+            disabled={saving}
             label={t('results.scope')}
             onChange={(e) => setPickedScope(e.target.value)}
             select
@@ -540,10 +564,14 @@ export default function EventResultsPage() {
       </Stack>
 
       {/* With every control greyed out nothing inside can take focus, and a scrolling region must be reachable by keyboard. */}
-      <Box sx={{ flexGrow: 1, overflow: 'auto', p: { md: 2, xs: 1 } }} tabIndex={locked ? 0 : undefined}>
+      <Box
+        sx={{ flexGrow: 1, overflow: 'auto', p: { md: 2, xs: 1 } }}
+        ref={tableRef}
+        tabIndex={locked || saving ? 0 : -1}
+      >
         <ResultsTable
           compact={compact}
-          disabled={locked}
+          disabled={locked || saving}
           edits={edits}
           event={event}
           eventClass={eventClass}
@@ -574,13 +602,14 @@ export default function EventResultsPage() {
           p: 1,
         }}
       >
-        <Button disabled={Object.keys(edits).length === 0} onClick={cancelEdits}>
+        <Button disabled={saving || Object.keys(edits).length === 0} onClick={cancelEdits}>
           {t('cancel')}
         </Button>
         <AsyncButton
           color="primary"
           disabled={locked || Object.keys(edits).length === 0}
           onClick={handleSave}
+          ref={saveRef}
           startIcon={<Save />}
           variant="contained"
         >

@@ -69,6 +69,65 @@ const chooseOutcome = async (user: ReturnType<typeof userEvent.setup>, name: str
 }
 
 describe('StationScoring', () => {
+  describe('while a save is under way', () => {
+    const controls = () => [
+      ...screen.getAllByRole('combobox', { hidden: true }),
+      ...screen.getAllByRole('tab', { hidden: true }),
+      ...screen.getAllByRole('button', { hidden: true, name: /Ensimmainen|Toinen/ }),
+    ]
+    const expectControls = (disabled: boolean) => {
+      expect(controls().length).toBeGreaterThan(5)
+      const states = controls().map(
+        (control) => control.matches(':disabled') || control.getAttribute('aria-disabled') === 'true'
+      )
+      expect(states).toEqual(controls().map(() => disabled))
+    }
+    const twoJudges = { ...station, judges: [judge, otherJudge] }
+
+    it.each([
+      ['an answer', false],
+      ['a lost connection', true],
+    ])('takes no entry and no other dog, and then does after %s', async (_name, fails) => {
+      const user = userEvent.setup()
+      const answer = Promise.withResolvers<Awaited<ReturnType<Parameters<typeof StationScoring>[0]['onSave']>>>()
+      renderScoring({ onSave: () => answer.promise, station: twoJudges })
+      await user.click(screen.getByRole('button', { name: '1 Ensimmainen' }))
+      expectControls(false)
+
+      await user.click(screen.getByRole('button', { name: 'results.save' }))
+      expectControls(true)
+
+      if (fails) {
+        expectConsoleOutput(/reportError .*Failed to fetch/)
+        answer.reject(new TypeError('Failed to fetch'))
+      } else {
+        answer.resolve({ saved: [], unchanged: [] })
+      }
+      await waitFor(() => expectControls(false))
+    })
+
+    it('takes no score and no outcome at a post', async () => {
+      const user = userEvent.setup()
+      const visit = { exercise: 1, exercisePosts: ['1'], parts: 1 as const }
+      const answer = Promise.withResolvers<Awaited<ReturnType<Parameters<typeof StationScoring>[0]['onSave']>>>()
+      renderScoring({
+        eventType: 'NOWT',
+        onSave: () => answer.promise,
+        registrations: [{ ...dogs[0], visit }],
+      })
+      await user.click(screen.getByRole('button', { name: '1 Ensimmainen' }))
+      await user.type(screen.getByRole('textbox'), '17')
+      await user.click(screen.getByRole('button', { name: 'results.save' }))
+
+      expect(screen.getByRole('textbox')).toBeDisabled()
+      expect(screen.getByLabelText('results.interruption')).toHaveAttribute('aria-disabled', 'true')
+
+      answer.reject(new APIError(new Response(null, { status: 423 }), {}))
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+      expect(screen.getByRole('textbox')).toHaveValue('17')
+    })
+  })
+
   // The server keeps what the post does not hold, so the link must not offer to change it (KOE-1615).
   describe('an outcome on the post link', () => {
     const post = { id: 'post-1', judges: [judge], number: 1 }

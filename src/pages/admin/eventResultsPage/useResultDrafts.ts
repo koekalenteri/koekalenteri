@@ -65,8 +65,8 @@ export const useResultDrafts = (
   )
 
   /**
-   * What saving a dog's edit would send on the given stored result. A dog with no edit, whose row was taken back
-   * while a save that then lost was on its way, has changed nothing, so it sends what is stored.
+   * What saving a dog's edit would send on the given stored result. A dog with no edit has changed
+   * nothing, so it sends what is stored.
    */
   const rebasedEdit = useCallback(
     (id: string, current: EventResult | undefined): RebasedDraft => {

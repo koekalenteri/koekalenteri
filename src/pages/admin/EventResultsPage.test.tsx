@@ -1193,47 +1193,6 @@ describe('EventResultsPage', () => {
       expect(new Date(lastSubmission()?.basedOn ?? 0)).toEqual(later)
     })
 
-    it("sends what is stored, not a wipe, on 'mine' when the row was taken back while the save was on its way", async () => {
-      const user = await render()
-      const beat = {
-        tasks: [{ ...task(1, 18, later), updatedAt: later.toISOString() }],
-        updatedAt: later.toISOString(),
-        updatedBy: 'Suorituspaikka 1',
-      }
-      let refuse: (reason: APIError) => void = () => {}
-      await score(user, inputsOfDog()[1], '8')
-      vi.mocked(putEventResults).mockImplementationOnce(
-        () =>
-          new Promise((_resolve, reject) => {
-            refuse = reject
-          })
-      )
-
-      await user.click(saveButton())
-      await user.click(inputsOfDog()[1])
-      await user.clear(inputsOfDog()[1])
-      await flushPromises()
-      // Off the field before the dialog takes the focus, whose moves no act wraps.
-      act(() => inputsOfDog()[1].blur())
-      await act(async () => {
-        refuse(
-          new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
-            conflicts: [{ id: 'run-1', stored: beat, submitted: beat }],
-            error: 'resultConflict',
-            saved: [],
-            unchanged: [],
-          })
-        )
-        await flushPromises()
-      })
-      await user.click(await screen.findByRole('radio', { name: /results\.conflictMine/ }))
-      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
-      await flushPromises()
-
-      expect(lastSubmission()?.eventResult.tasks).toEqual([expect.objectContaining({ exercise: 1, points: 18 })])
-      expect(new Date(lastSubmission()?.basedOn ?? 0)).toEqual(later)
-    })
-
     it("sends the post's version at the start in a post's own view, when the post changed the score the secretary did", async () => {
       const user = await render()
 
@@ -1570,6 +1529,140 @@ describe('EventResultsPage', () => {
 
         expect(lastSubmission()?.basedOn).toEqual(later)
       })
+    })
+  })
+
+  describe('while a save is under way', () => {
+    const conflict = () =>
+      new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+        conflicts: [{ id: 'run-1', stored: { result: 'ALO2' }, submitted: { result: 'ALO1' } }],
+        error: 'resultConflict',
+        saved: [],
+        unchanged: [],
+      })
+    const locked = () =>
+      new APIError(new Response(null, { status: 423 }), {
+        conflicts: [],
+        error: 'resultsLocked',
+        saved: [],
+        unchanged: [],
+      })
+    const stored: EventResultsResponse = {
+      conflicts: [],
+      saved: [{ eventResult: { updatedAt: new Date('2021-02-10T12:00:00Z'), updatedBy: 'Sihteeri' }, id: 'run-1' }],
+      unchanged: [],
+    }
+    const pendingSave = () => {
+      const answer = Promise.withResolvers<EventResultsResponse>()
+      vi.mocked(putEventResults).mockReturnValueOnce(answer.promise)
+      return answer
+    }
+    const click = async (user: UserEvent, name: string) => {
+      await user.click(screen.getByRole('button', { name }))
+      await flushPromises()
+    }
+    /** Every control of the rows, and what chooses which rows show. Under a dialog they are hidden, not gone. */
+    const controls = () => [
+      ...screen
+        .getAllByRole('row', { hidden: true })
+        .slice(1)
+        .flatMap((row) => [
+          ...within(row).getAllByRole('textbox', { hidden: true }),
+          ...within(row).getAllByRole('combobox', { hidden: true }),
+        ]),
+      screen.getByLabelText('results.scope'),
+      ...screen.getAllByRole('tab', { hidden: true }),
+      ...screen.getAllByRole('button', { hidden: true, name: /dateFormat\.wdshort/ }),
+    ]
+    const isDisabled = (control: HTMLElement) =>
+      control.matches(':disabled') || control.getAttribute('aria-disabled') === 'true'
+    const expectControls = (disabled: boolean) => {
+      expect(controls().length).toBeGreaterThan(6)
+      expect(controls().map(isDisabled)).toEqual(controls().map(() => disabled))
+    }
+    const startSave = async () => {
+      const twoDays: ConfirmedEvent = {
+        ...eventWithStations,
+        classes: [...eventWithStations.classes, { class: 'ALO', date: SECOND_DAY }],
+        endDate: SECOND_DAY,
+      }
+      const [first, second, ...others] = registrationsToEventWithStations
+      const { user } = await renderScoringPage('fi', [first, onSecondDay(second), ...others], twoDays)
+      await flushPromises()
+      expectControls(false)
+      await score(user, within(rowFor('Ensimmainen')).getAllByRole('textbox')[0], '17')
+      const answer = pendingSave()
+      await click(user, 'results.save')
+      expectControls(true)
+      expect(screen.getByRole('button', { name: 'cancel' })).toBeDisabled()
+      return { answer, user }
+    }
+    const settle = async (end: () => void) => {
+      await act(async () => end())
+      await flushPromises()
+    }
+
+    it('takes no entry until the answer has come, and then does', async () => {
+      const { answer } = await startSave()
+
+      await settle(() => answer.resolve(stored))
+
+      expectControls(false)
+      expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+      // Nothing is left to save, so the button cannot hold the focus of a keyboard user.
+      expect(document.activeElement).toContainElement(rowFor('Ensimmainen'))
+    })
+
+    it('takes entries again after a lost connection, and the save can be tried again', async () => {
+      const { answer, user } = await startSave()
+
+      expectConsoleOutput(/reportError .*Failed to fetch/)
+      await settle(() => answer.reject(new TypeError('Failed to fetch')))
+
+      expectControls(false)
+      expect(screen.getByRole('button', { name: 'results.save' })).toHaveFocus()
+      expect(within(rowFor('Ensimmainen')).getAllByRole('textbox')[0]).toHaveValue('17')
+
+      await click(user, 'results.save')
+      expect(putEventResults).toHaveBeenCalledTimes(2)
+      expectControls(false)
+    })
+
+    it('takes entries again after a save refused as locked, where the trial turns out open', async () => {
+      const { answer } = await startSave()
+
+      await settle(() => answer.reject(locked()))
+
+      expectControls(false)
+    })
+
+    it('takes entries again once a conflict is asked about, and after the dialog is closed', async () => {
+      const { answer, user } = await startSave()
+
+      await settle(() => answer.reject(conflict()))
+      expectControls(false)
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'cancel' }))
+      await flushPromises()
+      expectControls(false)
+    })
+
+    it.each([
+      ['a success', (answer: PromiseWithResolvers<EventResultsResponse>) => answer.resolve(stored), false],
+      ['another conflict', (answer: PromiseWithResolvers<EventResultsResponse>) => answer.reject(conflict()), true],
+    ])('takes no entry while a conflict is being resolved, and then does after %s', async (_name, end, asked) => {
+      const { answer, user } = await startSave()
+      await settle(() => answer.reject(conflict()))
+      await user.click(screen.getByRole('radio', { name: /results\.conflictMine/ }))
+      const resolved = pendingSave()
+
+      await click(user, 'results.conflictResolve')
+      expectControls(true)
+
+      await settle(() => end(resolved))
+      expectControls(false)
+      expect(screen.queryAllByRole('radio')).toHaveLength(asked ? 2 : 0)
     })
   })
 

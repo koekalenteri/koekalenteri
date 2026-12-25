@@ -237,6 +237,9 @@ export function StationScoring({
   const [pending, setPending] = useState<PendingConflict>()
   const [choices, setChoices] = useState<Record<string, ConflictChoice>>({})
 
+  // The answer moves the form on to the next dog, so nothing can be entered or picked until it has come.
+  const [saving, setSaving] = useState(false)
+
   // The class on show may have left this post when the list was read again.
   const eventClass = selectedClass && eventClasses.includes(selectedClass) ? selectedClass : eventClasses[0]
 
@@ -383,11 +386,14 @@ export function StationScoring({
   const submit = useCallback(
     async (submission: EventResultSubmission, dog: StationScoringDog) => {
       let answer: Awaited<ReturnType<Props['onSave']>>
+      setSaving(true)
       try {
         answer = await onSave(submission)
       } catch (error) {
         settleRefusal(error, submission, dog)
         return
+      } finally {
+        setSaving(false)
       }
 
       setPending(undefined)
@@ -479,7 +485,7 @@ export function StationScoring({
 
       <Tabs onChange={(_event, value) => setSelectedClass(value)} sx={{ px: 2 }} value={eventClass ?? false}>
         {eventClasses.map((item) => (
-          <Tab key={item} label={item} value={item} />
+          <Tab disabled={saving} key={item} label={item} value={item} />
         ))}
       </Tabs>
 
@@ -498,6 +504,7 @@ export function StationScoring({
         {dogs.map((dog) => (
           <Chip
             color={entryKey(dog) === selectedKey ? 'primary' : 'default'}
+            disabled={saving}
             key={entryKey(dog)}
             label={chipLabel(dog)}
             onClick={() => select(dog)}
@@ -531,8 +538,9 @@ export function StationScoring({
           >
             {qualitative && (
               <>
-                <ResultSummary edit={edit} event={event} eventClass={eventClass} onChange={setEdit} />
+                <ResultSummary disabled={saving} edit={edit} event={event} eventClass={eventClass} onChange={setEdit} />
                 <JudgeSelect
+                  disabled={saving}
                   judges={judges}
                   onChange={(judge) => {
                     setLastJudge(judge)
@@ -545,6 +553,7 @@ export function StationScoring({
             {round.map((task) => (
               <TaskScore
                 defaultJudge={lastJudge}
+                disabled={saving}
                 judges={judges}
                 name={formatTaskName(task, t)}
                 key={`${task.exercise}#${task.part}`}
@@ -585,7 +594,10 @@ export function StationScoring({
           </Stack>
 
           <RoundOutcome
-            disabled={ownOutcomeOnly && !qualitative && outcomeHeldElsewhere(edit, exercisesHere(selected, station.id))}
+            disabled={
+              saving ||
+              (ownOutcomeOnly && !qualitative && outcomeHeldElsewhere(edit, exercisesHere(selected, station.id)))
+            }
             event={event}
             onChange={changeOutcome}
             places={visit ? [{ exercise: visit.exercise, stationId: station.id }] : undefined}
