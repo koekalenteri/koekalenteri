@@ -7,6 +7,7 @@ import { eventWithStaticDates } from '../__mockData__/events'
 import {
   formatTeamStanding,
   publicationNote,
+  rowPublication,
   rowPublicationNote,
   startListTeamDays,
   teamDayNoteLines,
@@ -60,10 +61,43 @@ const event: PublicConfirmedEvent = {
   state: 'invited',
 }
 
+const numbered = { date: DAY_1, key: 'AVO', number: 1 }
+
+describe('rowPublication (KOE-1520)', () => {
+  const hidden: PublicConfirmedEvent = { ...event, startListPublished: false }
+
+  it('reads a row of the public list from the row, whatever the event says', () => {
+    expect(rowPublication(hidden, registration('Aapo', DAY_1, { group: numbered }), false)).toEqual({
+      numbersPublished: true,
+      published: true,
+    })
+    expect(rowPublication(event, registration('Aapo', DAY_1), false)).toEqual({
+      numbersPublished: false,
+      published: true,
+    })
+  })
+
+  it('reads a row of the preview from the event, since the row is there before it is published', () => {
+    expect(rowPublication(hidden, registration('Aapo', DAY_1, { group: numbered }), true)).toEqual({
+      numbersPublished: false,
+      published: false,
+    })
+  })
+})
+
 describe('rowPublicationNote', () => {
-  it('reads the note of the class and day a row is listed under', () => {
-    expect(rowPublicationNote(event, registration('Aapo', DAY_1))).toBeUndefined()
-    expect(rowPublicationNote(event, registration('Bella', DAY_1, { class: 'VOI' }))).toBe('startNumbersNotPublished')
+  it('notes the class whose row carries no number yet', () => {
+    expect(rowPublicationNote(event, registration('Aapo', DAY_1, { group: numbered }), false)).toBeUndefined()
+    expect(rowPublicationNote(event, registration('Bella', DAY_1, { class: 'VOI' }), false)).toBe(
+      'startNumbersNotPublished'
+    )
+  })
+
+  it('reads the class and day of the event in the preview', () => {
+    expect(rowPublicationNote(event, registration('Aapo', DAY_1), true)).toBeUndefined()
+    expect(rowPublicationNote(event, registration('Bella', DAY_1, { class: 'VOI', group: numbered }), true)).toBe(
+      'startNumbersNotPublished'
+    )
   })
 })
 
@@ -182,24 +216,24 @@ describe('startListTeamDays', () => {
 describe('teamDayNoteLines', () => {
   it('notes each class of the day whose numbers are not out yet', () => {
     const [day] = startListTeamDays([
-      row('Aapo', DAY_1, { team: { code: '1A', number: 1 } }),
+      row('Aapo', DAY_1, { group: numbered, team: { code: '1A', number: 1 } }),
       row('Bella', DAY_1, { class: 'VOI', team: { code: '1B', number: 1 } }),
     ])
 
-    expect(teamDayNoteLines(event, day, t)).toEqual(['VOI (starttijärjestystä ei ole vielä vahvistettu)'])
+    expect(teamDayNoteLines(event, day, false, t)).toEqual(['VOI (starttijärjestystä ei ole vielä vahvistettu)'])
   })
 
   it('notes a classless day without a class', () => {
     const classless = { ...event, classes: [], startNumbersPublished: false }
     const [day] = startListTeamDays([row('Aapo', DAY_1, { class: undefined, team: { code: '1A', number: 1 } })])
 
-    expect(teamDayNoteLines(classless, day, t)).toEqual(['(starttijärjestystä ei ole vielä vahvistettu)'])
+    expect(teamDayNoteLines(classless, day, false, t)).toEqual(['(starttijärjestystä ei ole vielä vahvistettu)'])
   })
 
   it('has no lines once the numbers are out', () => {
-    const [day] = startListTeamDays([row('Aapo', DAY_1, { team: { code: '1A', number: 1 } })])
+    const [day] = startListTeamDays([row('Aapo', DAY_1, { group: numbered, team: { code: '1A', number: 1 } })])
 
-    expect(teamDayNoteLines(event, day, t)).toEqual([])
+    expect(teamDayNoteLines(event, day, false, t)).toEqual([])
   })
 })
 

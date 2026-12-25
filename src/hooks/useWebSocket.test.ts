@@ -548,6 +548,7 @@ describe('useWebSocket', () => {
     act(() => {
       mockWebSocketInstance.onmessage?.({
         data: JSON.stringify({
+          available: true,
           eventId: 'event-1',
           participants: [
             {
@@ -572,11 +573,12 @@ describe('useWebSocket', () => {
         },
       ],
       200,
-      'event-1'
+      'event-1',
+      true
     )
   })
 
-  it('passes on a message from a backend that sends no version as unversioned', () => {
+  it('passes on a message from a backend that sends no version and no availability without them', () => {
     mockWebSocketInstance.readyState = WebSocket.OPEN
     const listener = vi.fn()
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken(undefined) })
@@ -588,7 +590,7 @@ describe('useWebSocket', () => {
       })
     })
 
-    expect(listener).toHaveBeenCalledWith([], undefined, 'event-1')
+    expect(listener).toHaveBeenCalledWith([], undefined, 'event-1', undefined)
   })
 
   it('passes on a start list that did not fit in one message as nothing to apply', () => {

@@ -12,9 +12,9 @@ import { useWebSocketContext } from './useWebSocketContext'
  *
  * `listener` receives the published rows, or `undefined` when they have to be fetched instead (they
  * did not fit in one message, or the subscription was just acknowledged, also after a reconnect), and
- * the server time they were read. Messages can arrive out of order,
- * so the listener keeps the highest version (KOE-1516). It may change on every render; the latest
- * one is always called.
+ * the server time they were read, and with rows whether the list is available (KOE-1520). Messages can
+ * arrive out of order, so the listener keeps the highest version (KOE-1516). It may change on every
+ * render; the latest one is always called.
  *
  * Must be rendered inside `WebSocketProvider`.
  */
@@ -26,9 +26,7 @@ export function usePublicStartListSubscription(eventId: string | undefined, list
   useEffect(() => {
     if (!eventId) return
 
-    subscribePublicStartList(eventId, (participants, version, messageEventId) =>
-      listenerRef.current(participants, version, messageEventId)
-    )
+    subscribePublicStartList(eventId, (...message) => listenerRef.current(...message))
     return () => unsubscribePublicStartList()
   }, [eventId, subscribePublicStartList, unsubscribePublicStartList])
 }

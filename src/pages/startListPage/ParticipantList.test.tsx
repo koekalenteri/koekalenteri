@@ -114,6 +114,12 @@ vi.mock('./RegistrationDetails', () => ({
   ),
 }))
 
+/** The row as the server sends it before the class's numbers are out (KOE-1006). */
+const withoutNumber = (reg: PublicRegistration): PublicRegistration => ({
+  ...reg,
+  group: { ...reg.group, number: undefined },
+})
+
 describe('ParticipantList', () => {
   // The trial's first day: a class still at 'picked' is not ready yet. Past the trial, an explicit
   // publish would open it (KOE-1509), so the fixture's 2023 dates must not go by under the tests.
@@ -318,7 +324,7 @@ describe('ParticipantList', () => {
 
     render(
       <ParticipantList
-        participants={[participant]}
+        participants={[withoutNumber(participant)]}
         event={{ ...mockEvent, classes: [], startListPublished: true, startNumbersPublished: false, state: 'invited' }}
       />
     )
@@ -335,7 +341,7 @@ describe('ParticipantList', () => {
 
     render(
       <ParticipantList
-        participants={[participant]}
+        participants={[withoutNumber(participant)]}
         event={{ ...mockEvent, classes: [], startListPublished: true, startNumbersPublished: false, state: 'invited' }}
         showExportActions
       />
@@ -370,7 +376,7 @@ describe('ParticipantList', () => {
         startNumbersPublished: { AVO: false, VOI: false },
         stations,
       }
-      const { rerender } = render(<ParticipantList participants={participants} event={event} />)
+      const { rerender } = render(<ParticipantList participants={participants.map(withoutNumber)} event={event} />)
 
       // The mocked translator gives the key; the line's text is rotation.test.ts's to check.
       expect(screen.getAllByText(/^event\.rotation\.startLine/)).toHaveLength(1)
@@ -406,74 +412,72 @@ describe('ParticipantList', () => {
     expect(screen.getByText('VOI unpublished')).toBeInTheDocument()
   })
 
-  it('does not render groups or participants for an unpublished class on the public start list', () => {
-    const mockParticipants: PublicRegistration[] = [
+  // The rows arrive in version order, the event patches in arrival order: a heading above rows is
+  // read from the rows, which the server leaves out until they are published (KOE-1520).
+  describe('when the event contradicts the rows', () => {
+    const hidden: PublicConfirmedEvent = {
+      ...mockEvent,
+      classes: [
+        { class: 'AVO', date: '2023-01-01', state: 'invited' },
+        { class: 'VOI', date: '2023-01-02', state: 'picked' },
+      ],
+      startListPublished: { AVO: false, VOI: true },
+      startNumbersPublished: false,
+    }
+    const numbered = [
       createMockRegistration('AVO', 'AVO Dog', 1, '2023-01-01', 'ap'),
-      createMockRegistration('VOI', 'VOI Dog', 2, '2023-01-01', 'ip'),
+      createMockRegistration('VOI', 'VOI Dog', 2, '2023-01-02', 'ip'),
     ]
+    const headings = () => screen.getAllByTestId('class-header').map((header) => header.textContent)
 
-    render(
-      <ParticipantList
-        participants={mockParticipants}
-        event={{ ...mockEvent, startListPublished: { AVO: true, VOI: false } }}
-      />
-    )
+    it('shows the rows of a class the event still calls hidden, without a note', () => {
+      render(<ParticipantList participants={numbered} event={hidden} />)
 
-    expect(screen.getByText('VOI unpublished')).toBeInTheDocument()
-    expect(screen.queryByText('VOI Dog (index: 0)')).not.toBeInTheDocument()
-    expect(screen.getAllByTestId('time-header')).toHaveLength(1)
-  })
+      expect(screen.getByText('AVO Dog (index: 0)')).toBeInTheDocument()
+      expect(screen.getByText('VOI Dog (index: 0)')).toBeInTheDocument()
+      expect(headings()).toEqual(['AVO', 'VOI'])
+    })
 
-  it('does not show a later unpublished class date when the same class is published on another date', () => {
-    const firstDate = '2023-01-01'
-    const secondDate = '2023-01-02'
-    const mockParticipants: PublicRegistration[] = [
-      createMockRegistration('AVO', 'Day 1 Dog', 1, firstDate, 'ap'),
-      createMockRegistration('AVO', 'Day 2 Dog', 2, secondDate, 'ip'),
-    ]
+    it('notes withheld numbers from the rows when the event already calls them published', () => {
+      render(
+        <ParticipantList
+          participants={numbered.map(withoutNumber)}
+          event={{ ...hidden, startListPublished: true, startNumbersPublished: true }}
+        />
+      )
 
-    render(
-      <ParticipantList
-        participants={mockParticipants}
-        event={{
-          ...mockEvent,
-          classes: [
-            { class: 'AVO', date: firstDate, state: 'started' },
-            { class: 'AVO', date: secondDate, state: 'picked' },
-          ],
-          startListPublished: { AVO: true },
-        }}
-      />
-    )
+      expect(headings()).toEqual(['AVO numbers-unpublished', 'VOI numbers-unpublished'])
+    })
 
-    expect(screen.getByText('Day 1 Dog (index: 0)')).toBeInTheDocument()
-    expect(screen.queryByText(/Day 2 Dog/)).not.toBeInTheDocument()
-    expect(screen.getAllByTestId('class-header').map((header) => header.textContent)).toEqual([
-      'AVO',
-      'AVO unpublished',
-    ])
-    expect(screen.getAllByTestId('time-header')).toHaveLength(1)
-  })
+    it('takes the number of a withdrawn dog as published, the only row the class has left', () => {
+      const withdrawn = createMockRegistration('AVO', '', 1, '2023-01-01', 'ap', true)
+      render(<ParticipantList participants={[withdrawn]} event={{ ...hidden, classes: [hidden.classes[0]] }} />)
 
-  it('uses the matching class state when a registration date is missing from the event classes', () => {
-    // The picked class runs tomorrow: from its own day an explicit publish would open it (KOE-1638).
-    const eventDate = '2023-01-02'
-    const registrationDate = '2023-01-03'
-    const participant = createMockRegistration('AVO', 'Dog 1', 1, registrationDate, 'ap')
+      expect(screen.getByTestId('cancelled-registration')).toBeInTheDocument()
+      expect(headings()).toEqual(['AVO'])
+    })
 
-    render(
-      <ParticipantList
-        participants={[participant]}
-        event={{
-          ...mockEvent,
-          classes: [{ class: 'AVO', date: eventDate, state: 'picked' }],
-          startListPublished: { AVO: true },
-        }}
-      />
-    )
+    it('has no note under the date of a classless event whose rows carry numbers', () => {
+      const classless = { ...numbered[0], class: undefined }
+      render(<ParticipantList participants={[classless]} event={{ ...hidden, classes: [] }} />)
 
-    expect(screen.queryByText('Dog 1 (index: 0)')).not.toBeInTheDocument()
-    expect(screen.getByText('AVO unpublished')).toBeInTheDocument()
+      expect(screen.queryByTestId('class-header')).not.toBeInTheDocument()
+    })
+
+    it('copies and downloads the rows without a note', async () => {
+      const user = userEvent.setup()
+      mockClipboard()
+      render(<ParticipantList participants={numbered} event={hidden} showExportActions />)
+
+      await user.click(screen.getByRole('button', { name: 'copyStartList' }))
+      await user.click(screen.getByRole('button', { name: 'downloadStartList' }))
+
+      expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\nAVO\n[\s\S]*AVO Dog[\s\S]*\nVOI\n[\s\S]*VOI Dog/))
+      expect(writeText).toHaveBeenCalledWith(expect.not.stringContaining('NotPublished'))
+      expect(mockDownloadXlsx).toHaveBeenCalledWith(
+        expect.objectContaining({ rows: expect.arrayContaining([expect.arrayContaining(['CH VOI Dog'])]) })
+      )
+    })
   })
 
   it('renders unpublished empty classes in preview mode', () => {
@@ -483,11 +487,23 @@ describe('ParticipantList', () => {
       <ParticipantList
         participants={mockParticipants}
         event={{ ...mockEvent, startListPublished: { AVO: false, VOI: false } }}
-        includeUnpublished
+        preview
       />
     )
 
     expect(screen.getByText('VOI unpublished')).toBeInTheDocument()
+  })
+
+  it('notes unpublished numbers from the event in preview mode, where the rows carry a provisional one', () => {
+    render(
+      <ParticipantList
+        participants={[createMockRegistration('AVO', 'Dog 1', 1, '2023-01-01', 'ap')]}
+        event={{ ...mockEvent, startListPublished: true, startNumbersPublished: false }}
+        preview
+      />
+    )
+
+    expect(screen.getByText('AVO numbers-unpublished')).toBeInTheDocument()
   })
 
   it('marks unpublished classes with participants in preview mode', () => {
@@ -497,7 +513,7 @@ describe('ParticipantList', () => {
       <ParticipantList
         participants={mockParticipants}
         event={{ ...mockEvent, startListPublished: { AVO: false, VOI: false } }}
-        includeUnpublished
+        preview
       />
     )
 
@@ -689,7 +705,7 @@ describe('ParticipantList', () => {
           ),
           startListPublished: { AVO: true, VOI: true },
         }}
-        includeUnpublished
+        preview
         showExportActions
       />
     )
@@ -701,31 +717,6 @@ describe('ParticipantList', () => {
       expect.stringContaining('VOI Judge Two, Judge Three (startListNotPublished)')
     )
     expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\n2\..*Dog 2 REG2 startList\.born/))
-  })
-
-  it('does not export unpublished participants from the public start list', async () => {
-    const user = userEvent.setup()
-    const mockParticipants: PublicRegistration[] = [
-      createMockRegistration('AVO', 'AVO Dog', 1, '2023-01-01', 'ap'),
-      createMockRegistration('VOI', 'VOI Dog', 2, '2023-01-01', 'ip'),
-    ]
-
-    render(
-      <ParticipantList
-        participants={mockParticipants}
-        event={{ ...mockEvent, startListPublished: { AVO: true, VOI: false } }}
-        showExportActions
-      />
-    )
-
-    await user.click(screen.getByRole('button', { name: 'downloadStartList' }))
-
-    expect(mockDownloadXlsx).toHaveBeenCalledWith(
-      expect.objectContaining({ rows: expect.arrayContaining([expect.arrayContaining(['CH AVO Dog'])]) })
-    )
-    expect(mockDownloadXlsx).toHaveBeenCalledWith(
-      expect.objectContaining({ rows: expect.not.arrayContaining([expect.arrayContaining(['CH VOI Dog'])]) })
-    )
   })
 
   it('formats the public start list for an Excel spreadsheet', () => {
@@ -957,23 +948,31 @@ describe('ParticipantList', () => {
       }
 
       it('notes it under the day', () => {
-        render(<ParticipantList participants={teamParticipants()} event={undrawn} />)
+        render(<ParticipantList participants={teamParticipants().map(withoutNumber)} event={undrawn} />)
 
         expect(screen.getAllByText('AVO (startNumbersNotPublished)')).toHaveLength(2)
       })
 
       it('notes it under the date of a classless event', () => {
-        const classless = teamParticipants().map((reg) => ({ ...reg, class: undefined }))
+        const classless = teamParticipants().map((reg) => ({ ...withoutNumber(reg), class: undefined }))
 
         render(<ParticipantList participants={classless} event={{ ...undrawn, classes: [] }} />)
 
         expect(screen.getAllByText('(startNumbersNotPublished)')).toHaveLength(2)
       })
 
+      it('has no note once the rows carry numbers, whatever the event still says (KOE-1520)', () => {
+        render(<ParticipantList participants={teamParticipants()} event={undrawn} />)
+
+        expect(screen.queryByText(/startNumbersNotPublished/)).not.toBeInTheDocument()
+      })
+
       it('copies the note', async () => {
         const user = userEvent.setup()
         mockClipboard()
-        render(<ParticipantList participants={teamParticipants()} event={undrawn} showExportActions />)
+        render(
+          <ParticipantList participants={teamParticipants().map(withoutNumber)} event={undrawn} showExportActions />
+        )
 
         await user.click(screen.getByRole('button', { name: /copyStartList/ }))
 

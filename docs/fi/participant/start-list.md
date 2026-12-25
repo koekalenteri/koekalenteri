@@ -32,8 +32,8 @@ kun luokan starttinumerot on julkaistu.
 
 !shot[ParticipantList/start-list-rotation] Luokkien suoritusjärjestykset: ALO tekee kaksi viimeistä rastiaan suorituspaikalla 3, AVO on jaettu kahteen numeroväliin
 
-Sivu päivittyy itsestään, kun järjestäjä julkaisee lisää tai kirjaa peruutuksen; sitä ei tarvitse
-ladata uudelleen.
+Sivu päivittyy itsestään, kun järjestäjä julkaisee listan tai lisää siitä, piilottaa sen tai kirjaa
+peruutuksen; sivua ei tarvitse ladata uudelleen.
 
 ## Joukkuekilpailu
 

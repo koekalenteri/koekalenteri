@@ -5,7 +5,7 @@ order: 30
 covers:
   - src/pages/StartListPage.tsx
   - src/pages/startListPage/**
-sourceHash: d93997
+sourceHash: f81cc1
 ---
 
 The start list is the trial's public page, where the organizer publishes the participants, the
@@ -33,8 +33,8 @@ start numbers are published.
 
 !shot[ParticipantList/start-list-rotation] The classes' running orders: ALO does its last two exercises at post 3, AVO is split into two number ranges
 
-The page updates by itself when the organizer publishes more or records a cancellation; there is
-no need to reload it.
+The page updates by itself when the organizer publishes the list or more of it, hides it or records
+a cancellation; there is no need to reload it.
 
 ## Team competition
 

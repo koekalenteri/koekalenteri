@@ -728,8 +728,12 @@ export interface PublicRegistration extends Omit<JsonPublicRegistration, 'dog' |
  * The published start list as the public page holds it: the rows, and the server time they were
  * read, which orders a fetch against the live messages (KOE-1516). No version means a backend that
  * does not send one yet.
+ *
+ * `available` is whether the event has a published list at all, as the server read it with the rows
+ * (KOE-1520). Missing in a message from a Lambda of the previous deploy: the event is asked then.
  */
 export interface PublicStartList {
+  available?: boolean
   participants: PublicRegistration[]
   version?: number
 }

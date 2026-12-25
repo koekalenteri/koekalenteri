@@ -294,15 +294,18 @@ export const applyViewers = (current: EventViewer[], next: EventViewer[]) => {
 /**
  * Receives the published start list of the subscribed event, or `undefined` when it has to be fetched
  * instead: the rows did not fit in one message, or the subscription was just acknowledged, so a read
- * started now misses nothing sent before it and anything later arrives here. `version` is the server time the rows were read
- * (KOE-1516), `undefined` from a backend that sends none. `eventId` is the event the message was
- * addressed to, which a listener replaced on render may no longer be watching. Ordering is the
- * listener's job, since it also orders its own fetches against the messages.
+ * started now misses nothing sent before it and anything later arrives here. `version` is the server
+ * time the rows were read (KOE-1516), `undefined` from a backend that sends none. `eventId` is the
+ * event the message was addressed to, which a listener replaced on render may no longer be watching.
+ * `available` comes with rows and says whether the event has a published list at all (KOE-1520),
+ * `undefined` from a backend that does not say. Ordering is the listener's job, since it also orders
+ * its own fetches against the messages.
  */
 export type PublicStartListListener = (
   participants: PublicRegistration[] | undefined,
   version: number | undefined,
-  eventId: string
+  eventId: string,
+  available?: boolean
 ) => void
 
 export interface WebSocketContextValue {
@@ -719,7 +722,8 @@ export const useWebSocket = () => {
     const version = typeof data.version === 'number' ? data.version : undefined
     if (Array.isArray(data.participants)) {
       const participants: JsonPublicRegistration[] = data.participants
-      subscription.listener(participants.map(toPublicRegistration), version, subscription.eventId)
+      const available = typeof data.available === 'boolean' ? data.available : undefined
+      subscription.listener(participants.map(toPublicRegistration), version, subscription.eventId, available)
     } else if (data.stale === true) {
       subscription.listener(undefined, version, subscription.eventId)
     }

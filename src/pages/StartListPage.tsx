@@ -28,7 +28,7 @@ export const StartListPage = () => {
   const loaded: PublicStartList = useLoaderData()
   // The rows arrive over the socket as the server composes them, so publishing the numbers, hiding
   // them again or cancelling a dog reaches an open page without fetching anything (KOE-1358).
-  const participants = usePublicStartList(id, loaded)
+  const startList = usePublicStartList(id, loaded)
 
   const now = new Date()
 
@@ -40,7 +40,10 @@ export const StartListPage = () => {
     return <>{t('error.eventNotFound')}</>
   }
 
-  if (!isStartListAvailable(event)) {
+  // The list itself says whether it is available: it is ordered by version, while the event's patches
+  // are taken as they arrive (KOE-1520). Only a Lambda of the previous deploy leaves it out.
+  const { available = isStartListAvailable(event), participants } = startList
+  if (!available) {
     return <>{t('error.startListNotAvailable')}</>
   }
 

@@ -1,8 +1,7 @@
 import type { PublicRegistration, PublicStartList } from '../types'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { APIError } from '../api/http'
 import { getStartList } from '../api/registration'
-import { isStartListUpToDate, newestStartListVersion, startListVersionOf } from '../lib/startList'
+import { isStartListUpToDate, newestStartListVersion } from '../lib/startList'
 import { usePublicStartListSubscription } from './usePublicStartListSubscription'
 
 interface ShownStartList extends PublicStartList {
@@ -29,17 +28,13 @@ const nextShownStartList = (
  * Fetches the list on its own request, never joining one already in flight: the signal keeps the
  * http layer from coalescing it, so the answer is read after the message that asked for it.
  *
- * Not available (404) means nothing is published, which a live message sends as no rows, so it is
- * taken as just that. Any other failure was already retried and reported by the http layer; the
- * next message or reconnect brings the list.
+ * A failure was already retried and reported by the http layer; the next message or reconnect brings
+ * the list.
  */
 const fetchStartList = async (eventId: string, signal: AbortSignal): Promise<PublicStartList | undefined> => {
   try {
     return await getStartList(eventId, undefined, signal)
-  } catch (error) {
-    if (error instanceof APIError && error.status === 404) {
-      return { participants: [], version: startListVersionOf(error.headers) }
-    }
+  } catch {
     return undefined
   }
 }
@@ -57,8 +52,10 @@ const fetchStartList = async (eventId: string, signal: AbortSignal): Promise<Pub
  * says. Only a list that arrived while it was in flight can outrank it. An unversioned answer comes
  * from a GetStartList from before versions, which read eventually consistent, so it stays
  * unversioned.
+ *
+ * Whether the list is available at all comes with the rows and under the same version (KOE-1520).
  */
-export function usePublicStartList(eventId: string | undefined, loaded: PublicStartList): PublicRegistration[] {
+export function usePublicStartList(eventId: string | undefined, loaded: PublicStartList): PublicStartList {
   const [shown, setShown] = useState<ShownStartList>(() => ({ eventId, ...loaded }))
   const shownRef = useRef(shown)
   const eventIdRef = useRef(eventId)
@@ -104,13 +101,18 @@ export function usePublicStartList(eventId: string | undefined, loaded: PublicSt
   )
 
   const handleLiveParticipants = useCallback(
-    (fresh: PublicRegistration[] | undefined, version: number | undefined, messageEventId: string) => {
+    (
+      fresh: PublicRegistration[] | undefined,
+      version: number | undefined,
+      messageEventId: string,
+      available?: boolean
+    ) => {
       // The handler is replaced on render but the subscription only on the next effect, so in between
       // a message for the event the page has left can reach the next event's handler (KOE-1516).
       if (messageEventId !== eventIdRef.current) return
       const shownVersion = shownRef.current.version
       if (fresh && (version !== undefined || shownVersion === undefined)) {
-        offer(messageEventId, { participants: fresh, version })
+        offer(messageEventId, { available, participants: fresh, version })
         return
       }
       refetch(messageEventId, newestStartListVersion(version, shownVersion))
@@ -120,5 +122,5 @@ export function usePublicStartList(eventId: string | undefined, loaded: PublicSt
   usePublicStartListSubscription(eventId, handleLiveParticipants)
 
   // Until the loader's rows for a new event are taken in, the previous event's must not show.
-  return shown.eventId === eventId ? shown.participants : loaded.participants
+  return shown.eventId === eventId ? shown : loaded
 }

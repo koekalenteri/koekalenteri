@@ -14,15 +14,15 @@ vi.mock('../api/registration')
 type LiveListener = (
   participants: PublicRegistration[] | undefined,
   version: number | undefined,
-  eventId: string
+  eventId: string,
+  available?: boolean
 ) => void
 let liveListener:
-  | ((participants: PublicRegistration[] | undefined, version?: number, messageEventId?: string) => void)
+  | ((participants: PublicRegistration[] | undefined, version?: number, available?: boolean) => void)
   | undefined
 vi.mock('../hooks/usePublicStartListSubscription', () => ({
   usePublicStartListSubscription: (eventId: string | undefined, listener: LiveListener) => {
-    liveListener = (participants, version, messageEventId = eventId ?? '') =>
-      listener(participants, version, messageEventId)
+    liveListener = (participants, version, available) => listener(participants, version, eventId ?? '', available)
   },
 }))
 
@@ -166,6 +166,58 @@ describe('StartListPage', () => {
 
     await waitFor(() => shows(1))
     expect(getStartList).not.toHaveBeenCalled()
+  })
+
+  // The event patches reach the page in arrival order, the list in version order: the list decides.
+  describe('when an event patch arrives out of order (KOE-1520)', () => {
+    const receivesEvent = (startListPublished: boolean) =>
+      (pageState.useConfirmedEvent as import('vitest').Mock).mockReturnValue({ ...mockEvent, startListPublished })
+
+    it('does not bring the page back when a late "published" patch follows a hide', async () => {
+      mockUseLoaderData.mockReturnValue({ available: true, participants: mockParticipants, version: 100 })
+      const { rerender } = render(<StartListPage />)
+      shows(1)
+
+      act(() => liveListener?.([], 200, false))
+      receivesEvent(true)
+      rerender(<StartListPage />)
+
+      expect(await screen.findByText('error.startListNotAvailable')).toBeInTheDocument()
+      expect(screen.queryByTestId('participant-list')).not.toBeInTheDocument()
+    })
+
+    it('does not take away the rows a newer message brought when a late "hidden" patch follows', () => {
+      mockUseLoaderData.mockReturnValue({ available: false, participants: [], version: 100 })
+      const { rerender } = render(<StartListPage />)
+      expect(screen.getByText('error.startListNotAvailable')).toBeInTheDocument()
+
+      act(() => liveListener?.(mockParticipants, 200, true))
+      receivesEvent(false)
+      rerender(<StartListPage />)
+
+      shows(1)
+    })
+
+    it('reads the event where the list does not say, as from a Lambda of the previous deploy', () => {
+      mockUseLoaderData.mockReturnValue({ available: true, participants: mockParticipants, version: 100 })
+      const { rerender } = render(<StartListPage />)
+
+      act(() => liveListener?.(mockParticipants, 200))
+      shows(1)
+
+      receivesEvent(false)
+      rerender(<StartListPage />)
+      expect(screen.getByText('error.startListNotAvailable')).toBeInTheDocument()
+    })
+
+    it('shows a list that is available without any rows yet', () => {
+      mockUseLoaderData.mockReturnValue({ available: true, participants: [], version: 100 })
+      receivesEvent(false)
+
+      render(<StartListPage />)
+
+      shows(0)
+    })
   })
 
   it('loads the list of the event in the address, and nothing without one', async () => {

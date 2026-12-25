@@ -477,7 +477,7 @@ describe('useWebSocket after the connection comes back', () => {
       const wrapper = ({ children }: { readonly children: ReactNode }) =>
         createElement(Provider, null, createElement(WebSocketProvider, null, children))
       const { result } = renderHook(() => usePublicStartList(EVENT_ID, loaded), { wrapper })
-      const shown = () => result.current.map(({ dog }) => dog.name)
+      const shown = () => result.current.participants.map(({ dog }) => dog.name)
       act(() => FakeSocket.latest().open())
       return shown
     }
