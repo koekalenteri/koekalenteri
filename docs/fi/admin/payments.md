@@ -47,7 +47,8 @@ yhdistys on oma alakauppiaansa. Raha ei kulje SNJ:n kautta:
 
 Tilitysraportti lähtee PDF:nä osoitteeseen, joka on määritelty Paytrailin kauppiaspaneelin
 *Asetukset*-välilehdellä raporttien vastaanottajaksi, ja kaikki raportit löytyvät paneelin
-kohdasta *Tilitysraportit*.
+kohdasta *Tilitysraportit*. Koekalenterin oma [Maksuraportti](/docs/admin/payment-report) näyttää
+kuukauden maksut ja palautukset kokeineen ja koirineen, ja siihen Paytrailin raporttia voi verrata.
 
 ## Maksun palautus
 

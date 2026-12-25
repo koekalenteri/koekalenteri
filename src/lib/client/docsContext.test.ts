@@ -22,6 +22,7 @@ describe('docsPathForRoute', () => {
     ['/admin/judge', 'secretary/directories'],
     ['/admin/officials', 'secretary/directories'],
     ['/admin/organizations', 'admin/payments'],
+    ['/admin/payment-report', 'admin/payment-report'],
     ['/admin/users', 'admin/users'],
     ['/admin/stats', 'admin/statistics'],
     ['/admin/event-breakdown', 'admin/statistics'],

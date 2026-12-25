@@ -1,0 +1,13 @@
+import type * as payment from '../payment'
+
+export const createPayment = vi.fn<typeof payment.createPayment>()
+
+export const createRefund = vi.fn<typeof payment.createRefund>()
+
+export const getPaymentReport = vi.fn<typeof payment.getPaymentReport>(async (organizerId, month) => ({
+  month,
+  organizerId,
+  rows: [],
+}))
+
+export const verifyPayment = vi.fn<typeof payment.verifyPayment>()

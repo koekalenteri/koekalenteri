@@ -24,6 +24,19 @@ vi.mock('notistack', async () => ({
   useSnackbar: () => ({ enqueueSnackbar: mockEnqueueSnackbar }),
 }))
 
+const renderMenu = () =>
+  renderSuspended(
+    <ThemeProvider theme={theme}>
+      <Provider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
+        <MemoryRouter>
+          <Suspense fallback={<>loading...</>}>
+            <SideMenu open onClose={vi.fn()} />
+          </Suspense>
+        </MemoryRouter>
+      </Provider>
+    </ThemeProvider>
+  )
+
 describe('SideMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -43,17 +56,7 @@ describe('SideMenu', () => {
       status: 200,
     })
 
-    await renderSuspended(
-      <ThemeProvider theme={theme}>
-        <Provider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
-          <MemoryRouter>
-            <Suspense fallback={<>loading...</>}>
-              <SideMenu open onClose={vi.fn()} />
-            </Suspense>
-          </MemoryRouter>
-        </Provider>
-      </ThemeProvider>
-    )
+    await renderMenu()
 
     const migrationButton = (await screen.findByText('Run migrations')).closest('button')
     const eventsLink = screen.getByText('events').closest('a')
@@ -76,5 +79,15 @@ describe('SideMenu', () => {
         }
       )
     )
+  })
+
+  it('offers the payment report to a club secretary too (KOE-1527)', async () => {
+    ;(getUser as import('vitest').Mock).mockResolvedValue({ id: 'user-id', roles: { club: 'secretary' } })
+
+    await renderMenu()
+
+    const link = (await screen.findByText('paymentReport.title')).closest('a')
+    expect(link).toHaveAttribute('href', '/admin/payment-report')
+    expect(screen.queryByText('Run migrations')).not.toBeInTheDocument()
   })
 })

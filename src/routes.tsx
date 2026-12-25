@@ -302,6 +302,13 @@ const pageRoutes: RouteObject[] = [
       {
         lazy: () =>
           reloadOnChunkLoadError(async () => ({
+            Component: (await import(/* webpackChunkName: "admin" */ './pages/admin/PaymentReportPage')).default,
+          })),
+        path: Path.admin.paymentReport,
+      },
+      {
+        lazy: () =>
+          reloadOnChunkLoadError(async () => ({
             Component: (await import(/* webpackChunkName: "admin" */ './pages/admin/EventBreakdownPage')).default,
           })),
         path: Path.admin.eventBreakdown,

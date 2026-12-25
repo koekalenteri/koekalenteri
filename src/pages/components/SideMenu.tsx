@@ -8,6 +8,7 @@ import Logout from '@mui/icons-material/Logout'
 import MailOutline from '@mui/icons-material/MailOutlined'
 import PersonOutline from '@mui/icons-material/PersonOutlined'
 import QueryStatsOutlined from '@mui/icons-material/QueryStatsOutlined'
+import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined'
 import SupervisorAccount from '@mui/icons-material/SupervisorAccount'
 import Support from '@mui/icons-material/Support'
 import { useMediaQuery } from '@mui/material'
@@ -72,6 +73,12 @@ export function SideMenu({ open, onClose }: Props) {
           onClick={onClose}
           text={t('stats.admin.overviewTitle')}
           icon={<QueryStatsOutlined />}
+        />
+        <DrawerItem
+          to={Path.admin.paymentReport}
+          onClick={onClose}
+          text={t('paymentReport.title')}
+          icon={<ReceiptLongOutlined />}
         />
       </DrawerList>
       <Divider />

@@ -1,12 +1,16 @@
+import type { TFunction } from 'i18next'
 import type {
   JsonDogEvent,
   JsonPaymentTransaction,
   JsonRefundTransaction,
   JsonRegistration,
+  Language,
   PaymentReportRow,
   SettledTransaction,
 } from '../types'
-import { EMAIL_REFUND_PROVIDER, hasMoneyMoved, paymentPayerName } from './payment'
+import { formatDate, formatDateSpan } from '../i18n/dates'
+import { localizedEventName } from './event'
+import { EMAIL_REFUND_PROVIDER, getProviderName, hasMoneyMoved, paymentPayerName } from './payment'
 import { trimmedName } from './registration'
 
 /**
@@ -125,3 +129,77 @@ export const paymentReportTotals = (
   }
   return totals
 }
+
+/** What a row is to the reader. A payment charged twice is named apart, since it is to be refunded. */
+const reportedKind = ({ duplicate, type }: PaymentReportRow): PaymentReportRow['type'] | 'duplicate' =>
+  duplicate ? 'duplicate' : type
+
+/**
+ * The payer a row names and where the name comes from: the one the transaction records, or the entry's
+ * payer of today. Both were typed on the entry, and neither is the account holder's name.
+ */
+const reportedPayer = ({ currentPayerName, payerName }: PaymentReportRow) => {
+  if (payerName) return { name: payerName, source: 'recorded' } as const
+  return currentPayerName ? ({ name: currentPayerName, source: 'current' } as const) : undefined
+}
+
+/** A row's values as the page's table and the spreadsheet both show them. */
+export const paymentReportRowTexts = (row: PaymentReportRow, language: Language) => ({
+  eventDate: formatDateSpan(row.event.startDate, language, { end: row.event.endDate }),
+  eventName: localizedEventName(row.event, language),
+  kind: reportedKind(row),
+  payer: reportedPayer(row),
+  provider: getProviderName(row.provider),
+  // In Finnish time, whatever the reader's: the month is a Finnish one.
+  settledAt: formatDate(row.settledAt, 'dd.MM.yyyy HH:mm'),
+})
+
+/** Cents as euros; a row without the amount keeps an empty cell, not a zero. */
+const euros = (cents: number | undefined): number | undefined => (cents === undefined ? undefined : cents / 100)
+
+/** The report's sheet: a header row, then the rows in the order they settled. */
+export const paymentReportSpreadsheetRows = (
+  rows: readonly PaymentReportRow[],
+  t: TFunction<'translation'>,
+  language: Language
+): (number | string | undefined)[][] => [
+  [
+    t('paymentReport.columns.eventDate'),
+    t('paymentReport.columns.eventType'),
+    t('paymentReport.columns.eventName'),
+    t('paymentReport.columns.dog'),
+    t('paymentReport.columns.handler'),
+    t('paymentReport.columns.payer'),
+    t('paymentReport.columns.payerSource'),
+    t('paymentReport.columns.provider'),
+    t('paymentReport.columns.settledAt'),
+    t('paymentReport.columns.kind'),
+    t('paymentReport.columns.amount'),
+    t('paymentReport.columns.handlingCost'),
+    t('paymentReport.columns.transactionId'),
+    t('paymentReport.columns.paymentTransactionId'),
+    t('paymentReport.columns.bankReference'),
+    t('paymentReport.columns.reference'),
+  ],
+  ...rows.map((row) => {
+    const { eventDate, eventName, kind, payer, provider, settledAt } = paymentReportRowTexts(row, language)
+    return [
+      eventDate,
+      row.event.eventType,
+      eventName,
+      row.dogName,
+      row.handlerName,
+      payer?.name,
+      payer && t(`paymentReport.payerSource.${payer.source}`),
+      provider,
+      settledAt,
+      t(`paymentReport.kind.${kind}`),
+      euros(row.amount),
+      euros(row.handlingCost),
+      row.transactionId,
+      row.paymentTransactionId,
+      row.bankReference,
+      row.reference,
+    ]
+  }),
+]

@@ -12,12 +12,12 @@ covers:
   - src/pages/admin/components/OfficialCell.tsx
   - src/pages/components/SideMenu.tsx
   - src/pages/components/sideMenu/**
-sourceHash: a79559
+sourceHash: 5710be
 ---
 
 The menu on the left of the admin views holds **{t:events}**, **{t:judges}**, **{t:officials}**,
-**{t:users}** and **{t:stats.admin.overviewTitle}**. On a narrow screen the menu opens from the
-button in the header. Judges and officials are directories, from which an event's details pick
+**{t:users}**, **{t:stats.admin.overviewTitle}** and **{t:paymentReport.title}**. On a narrow screen
+the menu opens from the button in the header. Judges and officials are directories, from which an event's details pick
 its judges and its chief steward; the secretary reads them, the application's administrator
 maintains them.
 
