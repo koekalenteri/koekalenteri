@@ -242,7 +242,8 @@ const tarkenneOf = (event: KcResultEvent, koemuoto: KcKoemuoto): { tarkenne?: st
 
 /**
  * Whether the format lists any result as a stop, which says it records a judge's stop at all. The row
- * the stop is sent on is `STOPPED_RESULT_CODE` (or NOWT's injury dash), not necessarily one flagged keskeytys.
+ * the stop is sent on is the stored result's (`stoppedResultCode`, or NOWT's injury dash), not necessarily one
+ * flagged keskeytys.
  */
 const formatAllowsStop = (koemuoto: KcKoemuoto): boolean => koemuoto.tulokset.some((row) => row.keskeytys)
 

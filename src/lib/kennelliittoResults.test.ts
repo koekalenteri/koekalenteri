@@ -144,6 +144,19 @@ describe('kennelliittoResults', () => {
       }
     )
 
+    // Omakoira takes both rows with keskeytetty: true (Testi2, 4.11.2026, KOE-1647).
+    it.each([
+      ['the withheld laatuarvostelu as the dash', { assessmentWithheld: true }, 'A-'],
+      ['any other stop as the nought', {}, 'A0'],
+    ])("sends a NOME-A judge's stop, %s, with keskeytetty (KOE-1692)", (_name, withholding, tulos) => {
+      const stopped = resolveEventResult(
+        { retirement: { cause: 'judgeStopped', ...withholding } },
+        { eventType: 'NOME-A' }
+      )
+      const body = sent(buildKcResult(event('NOME-A'), dog(result(stopped)), koemuotoNOME_A))
+      expect([body.tulos, body.keskeytetty]).toEqual([tulos, true])
+    })
+
     it("refuses a judge's stop in a format that has none, instead of saying a thing the format cannot hold", () => {
       const registration = dog(result({ result: 'NOU0', retirement: { cause: 'judgeStopped' } }))
       expect(problemsOf(buildKcResult(event('NOU'), registration, koemuotoNOU))).toEqual([
