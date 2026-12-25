@@ -3,7 +3,7 @@ import { isEventClass } from '../../lib/eventClass'
 import { getFrontendOrigin } from '../lib/api-gw'
 import { audit } from '../lib/audit'
 import { authorizeWithMemberOf } from '../lib/auth'
-import { getStateFromTemplate, markParticipants } from '../lib/event'
+import { getEvent, getStateFromTemplate, hideUnsetStartList, markParticipants } from '../lib/event'
 import { assertEventOrganizerAccess } from '../lib/eventAuth'
 import { parseJSONWithFallback } from '../lib/json'
 import { httpError, lambda, response } from '../lib/lambda'
@@ -18,56 +18,43 @@ import {
   sendTemplatedEmailToEventRegistrations,
   setReserveNotified,
 } from '../lib/registration'
-import { readEvent, writeEventFields } from '../lib/repositories/eventRepository'
-import { publishEventPatch, publishRegistrationPatches } from '../lib/ws/actions'
+import { readEvent } from '../lib/repositories/eventRepository'
+import { publishEventPatch, publishPublicStartList, publishRegistrationPatches } from '../lib/ws/actions'
 
 const updatesParticipantState = (template: RegistrationMessage['template']) =>
   template === 'picked' || template === 'invitation'
 
 /**
- * Mark classes as having received the specified template
+ * Marks what the send completed, and answers with the event as it is stored after, whatever others
+ * stored while the emails went out (KOE-1521).
  */
-const markClassesAsReceived = async (
-  confirmedEvent: JsonConfirmedEvent,
-  classesToMark: string[],
-  template: string
-): Promise<JsonConfirmedEvent> => {
-  let updatedEvent = confirmedEvent
-
-  for (const classKey of classesToMark) {
-    const state = getStateFromTemplate(template)
-    // A class of the event, an own class among them (KOE-674); a classless trial's key is its format.
-    const classToUse = isEventClass(confirmedEvent, classKey) ? classKey : undefined
-
-    updatedEvent = await markParticipants(updatedEvent, state, classToUse)
-  }
-
-  return updatedEvent
-}
-
 const updateMessageState = async (
   eventId: string,
   template: RegistrationMessage['template'],
   confirmedEvent: JsonConfirmedEvent,
   registrations: JsonRegistration[],
   eventRegistrations: JsonRegistration[]
-) => {
-  if (template === 'invitation' && confirmedEvent.startListPublished === undefined) {
-    confirmedEvent.startListPublished = false
-    await writeEventFields(eventId, { set: { startListPublished: false } })
-  }
+): Promise<JsonConfirmedEvent> => {
+  // Before the marking, which would otherwise make the list of an event without the flag public.
+  if (template === 'invitation') await hideUnsetStartList(eventId)
 
   if (template === 'reserve') {
     await setReserveNotified(registrations)
     for (const registration of registrations) registration.reserveNotified = registration.group?.number ?? 999
   }
 
-  if (!updatesParticipantState(template)) return confirmedEvent
+  const classesToMark = updatesParticipantState(template)
+    ? findClassesToMark(
+        groupRegistrationsByClassAndGroup(groupRegistrationsByClass(eventRegistrations, confirmedEvent)),
+        template
+      )
+    : []
+  if (!classesToMark.length) return getEvent<JsonConfirmedEvent>(eventId, true)
 
-  const registrationsByClass = groupRegistrationsByClass(eventRegistrations, confirmedEvent)
-  const registrationsByClassAndGroup = groupRegistrationsByClassAndGroup(registrationsByClass)
-  const classesToMark = findClassesToMark(registrationsByClassAndGroup, template)
-  return markClassesAsReceived(confirmedEvent, classesToMark, template)
+  // The classes of the event, own classes among them (KOE-674). A classless trial is marked as a whole;
+  // in an event with classes an entry without one completes no class, and marks nothing.
+  const classes = classesToMark.filter((key) => isEventClass(confirmedEvent, key))
+  return markParticipants(eventId, getStateFromTemplate(template), confirmedEvent.classes?.length ? classes : 'all')
 }
 
 const publishMessageUpdates = async (
@@ -88,6 +75,8 @@ const publishMessageUpdates = async (
     },
     confirmedEvent.organizer.id
   )
+  // The states and the flag decide what the public list shows; the rows follow the event they go with.
+  await publishPublicStartList(eventId)
 }
 
 /** The registrations that have not had this message yet; a send that goes through marks them. */

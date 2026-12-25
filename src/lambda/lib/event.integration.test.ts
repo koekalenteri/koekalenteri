@@ -1,6 +1,17 @@
-import { uniqueId } from '../test-utils/integration'
+import type { JsonDogEvent, JsonRegistration } from '../../types'
+import { vi } from 'vitest'
+import { storedEvent, uniqueId } from '../test-utils/integration'
 import CustomDynamoClient from '../utils/CustomDynamoClient'
-import { findQualificationStartDate } from './event'
+
+// The read of the registrations is the moment another request gets in between the recount's read of the
+// event and its write.
+const mockReadEventRegistrations = vi.fn<() => Promise<JsonRegistration[]>>()
+vi.doMock('./repositories/registrationRepository', () => ({
+  readEventRegistrations: mockReadEventRegistrations,
+  writeRegistrationFields: vi.fn(),
+}))
+
+const { findQualificationStartDate, updateRegistrations } = await import('./event')
 
 interface EntryEndDates {
   entryEndDate: string
@@ -81,5 +92,50 @@ describe('findQualificationStartDate against DynamoDB-local', () => {
 
     // 11.5., the day after the original entry end.
     await expect(findQualificationStartDate(eventType, '2026-06-01')).resolves.toBe('2026-05-11')
+  })
+})
+
+/** The recount against a real table, with what others store between its read and its write (KOE-1521). */
+describe('updateRegistrations against DynamoDB-local', () => {
+  const client = new CustomDynamoClient('EventTable')
+
+  it('leaves a class state stored between its read and its write', async () => {
+    const event = storedEvent()
+    const { id } = event
+    await client.write(event)
+    mockReadEventRegistrations.mockImplementationOnce(async () => {
+      await client.update({ id }, { set: { 'classes.0.state': 'invited' } })
+      return []
+    })
+
+    const recounted = await updateRegistrations(id)
+
+    const stored = await client.read<JsonDogEvent>({ id }, true)
+    expect(stored).toMatchObject({
+      classes: [
+        { class: 'ALO', entries: 0, members: 0, state: 'invited' },
+        { class: 'AVO', entries: 0, members: 0 },
+      ],
+      entries: 0,
+      members: 0,
+    })
+    // What the caller broadcasts is the row as stored, the other writer's state included.
+    expect(recounted).toEqual(stored)
+  })
+
+  it('counts a class into its own entry when the classes changed places after the read', async () => {
+    const event = storedEvent()
+    const { id } = event
+    await client.write(event)
+    mockReadEventRegistrations.mockImplementationOnce(async () => {
+      await client.update({ id }, { set: { classes: [event.classes[1]] } })
+      return []
+    })
+
+    await updateRegistrations(id)
+
+    await expect(client.read<JsonDogEvent>({ id }, true)).resolves.toMatchObject({
+      classes: [{ class: 'AVO', entries: 0, members: 0 }],
+    })
   })
 })

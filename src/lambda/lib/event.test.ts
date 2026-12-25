@@ -1,4 +1,5 @@
 import type { DeepPartial, JsonConfirmedEvent, JsonDogEvent, JsonRegistration } from '../../types'
+import type { EventClassWrite } from './repositories/eventRepository'
 import { vi } from 'vitest'
 import { PRIORITY_MEMBER } from '../../lib/priority'
 import { legacyDayValue } from '../../test-utils/finnishDays'
@@ -19,7 +20,9 @@ const mockFindEventIdsByKcGuid = vi.fn()
 const mockFindEventIdsByKcId = vi.fn()
 const mockReadLastEntryEndBefore = vi.fn()
 const mockWriteEvent = vi.fn()
+const mockWriteEventClassFields = vi.fn()
 const mockWriteEventFields = vi.fn()
+const mockWriteStartListHiddenIfUnset = vi.fn()
 const mockWriteWorkflowLock = vi.fn()
 const mockClearWorkflowLock = vi.fn()
 const mockWriteResultsPublished = vi.fn()
@@ -37,11 +40,13 @@ vi.doMock('./repositories/eventRepository', () => ({
   readLiveEvent: mockReadLiveEvent,
   restoreKcState: mockRestoreKcState,
   writeEvent: mockWriteEvent,
+  writeEventClassFields: mockWriteEventClassFields,
   writeEventFields: mockWriteEventFields,
   writeKcGuidLink: mockWriteKcGuidLink,
   writeKcStateLock: mockWriteKcStateLock,
   writeKcStateReading: mockWriteKcStateReading,
   writeResultsPublished: mockWriteResultsPublished,
+  writeStartListHiddenIfUnset: mockWriteStartListHiddenIfUnset,
   writeWorkflowLock: mockWriteWorkflowLock,
 }))
 
@@ -61,6 +66,7 @@ const {
   getEvent,
   getLiveEvent,
   getStateFromTemplate,
+  hideUnsetStartList,
   lockKcState,
   lockRegistrationGroups,
   lockRegistrationPayments,
@@ -433,381 +439,296 @@ describe('lib/event', () => {
     })
   })
 
+  /**
+   * The row the event repository reads and writes. A write lands as the repository's does, field by
+   * field; its condition is the repository's own test's business, refused here with `refuseOnce`. A read
+   * that does not ask for the last write gets the row as it was seeded, whatever has changed since.
+   */
+  const storeRow = (event: object) => {
+    const row = structuredClone(event) as JsonConfirmedEvent
+    mockReadEvent.mockReset()
+    mockWriteEventClassFields.mockReset()
+    mockReadEvent.mockImplementation(async (_id: string, consistent?: boolean) =>
+      structuredClone(consistent ? row : event)
+    )
+    mockWriteEventClassFields.mockImplementation(async (_stored: JsonConfirmedEvent, write: EventClassWrite) => {
+      for (const { index, set } of write.classes) Object.assign(row.classes[index], set)
+      Object.assign(row, write.event)
+      return structuredClone(row)
+    })
+    return row
+  }
+
+  /** The next write is refused, the row having become `next` meanwhile. */
+  const refuseOnce = (row: JsonConfirmedEvent, next: DeepPartial<JsonConfirmedEvent>) =>
+    mockWriteEventClassFields.mockImplementationOnce(async () => {
+      Object.assign(row, next)
+      throw conditionFailure()
+    })
+
+  const conditionFailure = () => Object.assign(new Error('moved'), { name: 'ConditionalCheckFailedException' })
+
   // markParticipants
   describe('markParticipants', () => {
-    beforeEach(() => {
-      mockWriteEventFields.mockReset()
-    })
-
-    it('updates all classes and event state if all invited', async () => {
-      const event = asJsonConfirmedEvent({
-        classes: [
-          { class: 'ALO', state: 'invited' },
-          { class: 'AVO', state: 'picked' },
-        ],
-        id: 'e1',
-        state: 'confirmed',
-      })
-
-      await markParticipants(event, 'invited', 'AVO')
-      expect(event.state).toBe('invited')
-      expect(event.classes.every((c) => c.state === 'invited')).toBe(true)
-      expect(mockWriteEventFields).toHaveBeenCalledWith('e1', {
-        set: {
-          classes: event.classes,
-          startListPublished: false,
-          state: event.state,
-          updatedAt: expect.any(String),
+    it.each([
+      [
+        'the class and the event once every class has reached the state',
+        {
+          classes: [
+            { class: 'ALO', state: 'invited' },
+            { class: 'AVO', state: 'picked' },
+          ],
+          state: 'picked',
         },
-      })
-    })
-
-    it('updates only one class if eventClass is given', async () => {
-      const event = asJsonConfirmedEvent({
-        classes: [
-          { class: 'ALO', state: 'picked' },
-          { class: 'VOI', state: 'picked' },
-        ],
-        id: 'e2',
-        state: 'confirmed',
-      })
-      await markParticipants(event, 'invited', 'ALO')
-      expect(event.classes.find((c) => c.class === 'ALO')?.state).toBe('invited')
-      expect(event.classes.find((c) => c.class === 'VOI')?.state).toBe('picked')
-    })
-
-    it('keeps new class start lists unpublished when invitations advance their state', async () => {
-      const event = {
-        classes: [
-          { class: 'ALO', state: 'picked' },
-          { class: 'AVO', state: 'picked' },
-        ],
-        id: 'new-event',
-        state: 'confirmed',
-      } as JsonConfirmedEvent
-
-      await markParticipants(event, 'invited', 'ALO')
-
-      expect(event.startListPublished).toBe(false)
-      expect(mockWriteEventFields).toHaveBeenCalledWith('new-event', {
-        set: {
-          classes: event.classes,
-          startListPublished: false,
-          state: event.state,
-          updatedAt: expect.any(String),
+        ['AVO'],
+        { classes: [{ index: 1, set: { state: 'invited' } }], event: { state: 'invited' } },
+      ],
+      [
+        'the class alone while another waits',
+        {
+          classes: [
+            { class: 'ALO', state: 'picked' },
+            { class: 'AVO', state: 'picked' },
+          ],
+          state: 'confirmed',
         },
-      })
+        ['ALO'],
+        { classes: [{ index: 0, set: { state: 'invited' } }], event: {} },
+      ],
+      [
+        'several classes in one write',
+        { classes: [{ class: 'ALO' }, { class: 'AVO', state: 'picked' }], state: 'confirmed' },
+        ['ALO', 'AVO'],
+        {
+          classes: [
+            { index: 0, set: { state: 'invited' } },
+            { index: 1, set: { state: 'invited' } },
+          ],
+          event: { state: 'invited' },
+        },
+      ],
+      [
+        'each day of a class',
+        { classes: [{ class: 'ALO' }, { class: 'AVO' }, { class: 'ALO', state: 'started' }], state: 'confirmed' },
+        ['ALO'],
+        { classes: [{ index: 0, set: { state: 'invited' } }], event: {} },
+      ],
+      [
+        "a classless event's own state",
+        { classes: [], state: 'confirmed' },
+        'all',
+        { classes: [], event: { state: 'invited' } },
+      ],
+      ['an event without a class list', { state: 'confirmed' }, 'all', { classes: [], event: { state: 'invited' } }],
+      [
+        "the event's state alone for the whole event, whatever its classes",
+        { classes: [{ class: 'ALO', state: 'picked' }], state: 'picked' },
+        'all',
+        { classes: [], event: { state: 'invited' } },
+      ],
+    ] as const)('raises %s', async (_what, event, scope, write) => {
+      const row = storeRow({ id: 'e1', ...event })
+      const read = structuredClone(row)
+
+      const marked = await markParticipants('e1', 'invited', scope)
+
+      expect(mockWriteEventClassFields).toHaveBeenCalledTimes(1)
+      expect(mockWriteEventClassFields).toHaveBeenCalledWith(read, write)
+      expect(marked).toEqual(row)
+      // The write answers with the row, so nothing after it can fail the send.
+      expect(mockReadEvent).toHaveBeenCalledTimes(1)
+      expect(mockWriteEventFields).not.toHaveBeenCalled()
     })
 
-    it('sets a missing publication value to false even when another class is already invited', async () => {
-      const event = {
-        classes: [
-          { class: 'ALO', state: 'invited' },
-          { class: 'AVO', state: 'picked' },
-        ],
-        id: 'legacy-event',
-        state: 'confirmed',
-      } as JsonConfirmedEvent
+    it.each([
+      ['an empty list', { classes: [{ class: 'ALO', state: 'invited' }], state: 'picked' }, []],
+      ['an empty list of a classless event', { classes: [], state: 'picked' }, []],
+      ['a class of an event that has none any more', { classes: [], state: 'picked' }, ['ALO']],
+      ['a class further along', { classes: [{ class: 'ALO', state: 'started' }], state: 'started' }, ['ALO']],
+      ['a completed class', { classes: [{ class: 'ALO', state: 'completed' }], state: 'completed' }, ['ALO']],
+      ['an event cancelled meanwhile', { classes: [], state: 'cancelled' }, 'all'],
+    ] as const)('writes nothing for %s', async (_what, event, scope) => {
+      const row = storeRow({ id: 'e1', ...event })
+      const read = structuredClone(row)
 
-      await markParticipants(event, 'invited', 'AVO')
+      await expect(markParticipants('e1', 'invited', scope)).resolves.toEqual(read)
 
-      expect(event.startListPublished).toBe(false)
+      expect(mockWriteEventClassFields).not.toHaveBeenCalled()
     })
 
-    it('keeps a new classless event start list unpublished when invitations are sent', async () => {
-      const event = asJsonConfirmedEvent({
-        classes: [],
-        id: 'classless-event',
-        state: 'confirmed',
-      })
-
-      await markParticipants(event, 'invited')
-
-      expect(event.state).toBe('invited')
-      expect(event.startListPublished).toBe(false)
-    })
-
-    it('does not overwrite an explicit start list publication state', async () => {
-      const event = {
-        classes: [{ class: 'ALO', state: 'picked' }],
-        id: 'published-event',
-        startListPublished: { ALO: true },
-        state: 'confirmed',
-      } as JsonConfirmedEvent
-
-      await markParticipants(event, 'invited', 'ALO')
-
-      expect(event.startListPublished).toEqual({ ALO: true })
-    })
-
-    it('does not update event state if not all classes have the same state', async () => {
-      const event = asJsonConfirmedEvent({
-        classes: [
-          { class: 'ALO', state: 'picked' },
-          { class: 'AVO', state: 'picked' },
-          { class: 'VOI', state: 'picked' },
-        ],
-        id: 'e3',
-        state: 'confirmed',
-      })
-
-      await markParticipants(event, 'invited', 'ALO')
-
-      // Only ALO class should be updated
-      expect(event.classes.find((c) => c.class === 'ALO')?.state).toBe('invited')
-      expect(event.classes.find((c) => c.class === 'AVO')?.state).toBe('picked')
-      expect(event.classes.find((c) => c.class === 'VOI')?.state).toBe('picked')
-
-      // Event state should remain unchanged
-      expect(event.state).toBe('confirmed')
-    })
-
-    it('handles state progression correctly', async () => {
-      const event = asJsonConfirmedEvent({
-        classes: [
-          { class: 'ALO', state: 'picked' },
-          { class: 'AVO', state: 'picked' },
-        ],
-        id: 'e4',
-        state: 'confirmed',
+    it('answers with what is stored after the write, a hide made beside it included (KOE-1521)', async () => {
+      const row = storeRow({ classes: [{ class: 'ALO' }], id: 'e1', startListPublished: true, state: 'confirmed' })
+      mockWriteEventClassFields.mockImplementationOnce(async () => {
+        row.startListPublished = false
+        return structuredClone(row)
       })
 
-      // Update ALO class to 'invited'
-      await markParticipants(event, 'invited', 'ALO')
-
-      // ALO should be updated, AVO should remain the same
-      expect(event.classes.find((c) => c.class === 'ALO')?.state).toBe('invited')
-      expect(event.classes.find((c) => c.class === 'AVO')?.state).toBe('picked')
-
-      // Update AVO class to 'invited'
-      await markParticipants(event, 'invited', 'AVO')
-
-      // Both classes should now be 'invited'
-      expect(event.classes.find((c) => c.class === 'ALO')?.state).toBe('invited')
-      expect(event.classes.find((c) => c.class === 'AVO')?.state).toBe('invited')
-
-      // Event state should be updated to 'invited'
-      expect(event.state).toBe('invited')
-
-      // Verify update was called twice
-      expect(mockWriteEventFields).toHaveBeenCalledTimes(2)
+      await expect(markParticipants('e1', 'invited', ['ALO'])).resolves.toMatchObject({ startListPublished: false })
     })
 
-    it('does not downgrade state when lower state is provided', async () => {
-      const event = asJsonConfirmedEvent({
-        classes: [
-          { class: 'ALO', state: 'started' },
-          { class: 'AVO', state: 'invited' },
-        ],
-        id: 'e5',
-        state: 'started',
-      })
+    it('works from the row as last written', async () => {
+      const row = storeRow({ classes: [{ class: 'ALO', state: 'picked' }], id: 'e1', state: 'picked' })
+      Object.assign(row, { classes: [{ class: 'ALO', state: 'started' }], state: 'started' })
 
-      // Try to downgrade ALO from 'started' to 'invited'
-      await markParticipants(event, 'invited', 'ALO')
+      await expect(markParticipants('e1', 'invited', ['ALO'])).resolves.toMatchObject({ state: 'started' })
 
-      // ALO should remain 'started'
-      expect(event.classes.find((c) => c.class === 'ALO')?.state).toBe('started')
-
-      // Event state should remain 'started'
-      expect(event.state).toBe('started')
+      expect(mockWriteEventClassFields).not.toHaveBeenCalled()
     })
 
-    it('handles case with no eventClass parameter', async () => {
-      const event = asJsonConfirmedEvent({
-        id: 'e6',
-        state: 'confirmed',
+    it('works the write out again from the row as stored when the classes moved', async () => {
+      const row = storeRow({ classes: [{ class: 'ALO' }, { class: 'AVO' }], id: 'e1', state: 'confirmed' })
+      refuseOnce(row, { classes: [{ class: 'AVO' }, { class: 'ALO' }] })
+
+      const marked = await markParticipants('e1', 'invited', ['ALO'])
+
+      expect(marked.classes).toEqual([{ class: 'AVO' }, { class: 'ALO', state: 'invited' }])
+      expect(mockWriteEventClassFields).toHaveBeenCalledTimes(2)
+    })
+
+    it('lets the condition failure rise when the row moves again', async () => {
+      storeRow({ classes: [{ class: 'ALO' }], id: 'e1', state: 'confirmed' })
+      mockWriteEventClassFields.mockRejectedValue(conditionFailure())
+
+      await expect(markParticipants('e1', 'invited', ['ALO'])).rejects.toMatchObject({
+        name: 'ConditionalCheckFailedException',
       })
+      expect(mockWriteEventClassFields).toHaveBeenCalledTimes(2)
+    })
+  })
 
-      await markParticipants(event, 'invited')
+  describe('hideUnsetStartList', () => {
+    beforeEach(() => mockWriteStartListHiddenIfUnset.mockReset())
 
-      // Event state should be updated to 'invited'
-      expect(event.state).toBe('invited')
+    it('hides the list of an event without a publication flag', async () => {
+      await hideUnsetStartList('e1')
+
+      expect(mockWriteStartListHiddenIfUnset).toHaveBeenCalledWith('e1')
+    })
+
+    it('leaves the choice the secretary already made', async () => {
+      mockWriteStartListHiddenIfUnset.mockRejectedValueOnce(conditionFailure())
+
+      await expect(hideUnsetStartList('e1')).resolves.toBeUndefined()
+    })
+
+    it('lets any other failure through', async () => {
+      mockWriteStartListHiddenIfUnset.mockRejectedValueOnce(new Error('throttled'))
+
+      await expect(hideUnsetStartList('e1')).rejects.toThrow('throttled')
     })
   })
 
   // updateRegistrations
   describe('updateRegistrations', () => {
+    const entry = (id: string, fields: DeepPartial<JsonRegistration>): DeepPartial<JsonRegistration> => ({
+      eventId: 'e3',
+      id,
+      state: 'ready',
+      ...fields,
+    })
+    const member = { handler: { membership: true }, ownerHandles: false }
+
     beforeEach(() => {
-      mockWriteEventFields.mockReset()
       mockReadEventRegistrations.mockReset()
-      mockReadEvent.mockReset()
     })
 
-    it('updates event entries and members', async () => {
-      const event = {
-        classes: [{ class: 'ALO' }, { class: 'AVO' }],
+    it('writes the counts that changed, and none that did not', async () => {
+      const row = storeRow({
+        classes: [
+          { class: 'ALO', entries: 1, members: 0, state: 'picked' },
+          { class: 'AVO', entries: 1, members: 0 },
+          { class: 'VOI' },
+        ],
+        entries: 2,
         id: 'e3',
-        organizer: { id: 'org-1' },
-        state: 'ready',
-      }
-      mockReadEvent.mockResolvedValueOnce(event)
-      const regs = [
-        { cancelled: false, class: 'ALO', eventId: 'e3', id: 'r1', paidAmount: 1, state: 'ready' },
-        { cancelled: false, class: 'AVO', eventId: 'e3', id: 'r2', paidAmount: 0, state: 'ready' },
-      ] as JsonRegistration[]
-      mockReadEventRegistrations.mockResolvedValueOnce(regs)
+        members: 0,
+        priority: [PRIORITY_MEMBER],
+        state: 'confirmed',
+      })
+      const read = structuredClone(row)
+      mockReadEventRegistrations.mockResolvedValueOnce([
+        entry('r1', { class: 'ALO' }),
+        entry('r2', { class: 'AVO', ...member }),
+        entry('r3', { cancelled: true, class: 'ALO' }),
+        entry('r4', { class: 'ALO', state: 'creating' }),
+      ])
 
       const result = await updateRegistrations('e3')
-      expect(result.entries).toBe(2)
-      expect(result.modifiedAt).toBeUndefined()
-      expect(result.updatedAt).toEqual(expect.any(String))
-      expect(mockWriteEventFields).toHaveBeenCalledWith('e3', {
-        set: {
-          classes: result.classes,
-          entries: 2,
-          members: 0,
-          updatedAt: result.updatedAt,
-        },
+
+      expect(mockWriteEventClassFields).toHaveBeenCalledWith(read, {
+        classes: [
+          { index: 1, set: { members: 1 } },
+          { index: 2, set: { entries: 0, members: 0 } },
+        ],
+        event: { members: 1 },
       })
       // The counts the caller broadcasts come off what this returns (KOE-1277, KOE-1340).
-      expect(result).toMatchObject({ entries: 2, id: 'e3', members: 0 })
+      expect(result).toEqual(row)
+      expect(mockReadEventRegistrations).toHaveBeenCalledWith('e3', true)
     })
 
-    it('avoids noop updates when no changes are detected', async () => {
-      // Set up an event with existing entries and members
-      const event = {
+    it('writes nothing when no count changed', async () => {
+      const row = storeRow({
         classes: [
           { class: 'ALO', entries: 1, members: 0 },
           { class: 'AVO', entries: 1, members: 1 },
         ],
         entries: 2,
-        id: 'e4',
+        id: 'e3',
         members: 1,
         priority: [PRIORITY_MEMBER],
         state: 'confirmed',
-      }
-      mockReadEvent.mockResolvedValueOnce(event)
-
-      // Set up registrations that would result in the same counts
-      const regs = [
-        { cancelled: false, class: 'ALO', paidAmount: 1, state: 'ready' },
-        {
-          cancelled: false,
-          class: 'AVO',
-          handler: { membership: true },
-          ownerHandles: false,
-          paidAmount: 0,
-          state: 'ready',
-        },
-      ]
-      mockReadEventRegistrations.mockResolvedValueOnce(regs)
-
-      await updateRegistrations('e4')
-
-      // Verify that no update was performed
-      expect(mockWriteEventFields).not.toHaveBeenCalled()
-    })
-
-    it('uses provided updatedRegistrations parameter when available', async () => {
-      const event = {
-        classes: [
-          { class: 'ALO', entries: 0, members: 0 },
-          { class: 'AVO', entries: 0, members: 0 },
-        ],
-        id: 'e5',
-        organizer: { id: 'org-1' },
-        priority: [PRIORITY_MEMBER],
-        state: 'ready',
-      }
-      mockReadEvent.mockResolvedValueOnce(event)
-
-      // These registrations should be used directly without querying the database
-      const updatedRegs = asJsonRegistrations([
-        { cancelled: false, class: 'ALO', eventId: 'e5', id: 'r1', paidAmount: 1, state: 'ready' },
-        { cancelled: false, class: 'ALO', eventId: 'e5', id: 'r2', paidAmount: 1, state: 'ready' },
-        {
-          cancelled: false,
-          class: 'AVO',
-          eventId: 'e5',
-          handler: { membership: true },
-          id: 'r3',
-          ownerHandles: false,
-          paidAmount: 1,
-          state: 'ready',
-        },
+      })
+      mockReadEventRegistrations.mockResolvedValueOnce([
+        entry('r1', { class: 'ALO' }),
+        entry('r2', { class: 'AVO', ...member }),
       ])
 
-      const result = await updateRegistrations('e5', updatedRegs)
+      await expect(updateRegistrations('e3')).resolves.toEqual(row)
 
-      // Verify database was not queried for registrations
-      expect(mockReadEventRegistrations).not.toHaveBeenCalled()
-
-      // Verify correct counts
-      expect(result.entries).toBe(3)
-      expect(result.members).toBe(1)
-
-      // Verify class counts
-      const aloClass = result.classes.find((c) => c.class === 'ALO')
-      const avoClass = result.classes.find((c) => c.class === 'AVO')
-      expect(aloClass?.entries).toBe(2)
-      expect(aloClass?.members).toBe(0)
-      expect(avoClass?.entries).toBe(1)
-      expect(avoClass?.members).toBe(1)
-
-      // Verify update was called with correct parameters
-      expect(mockWriteEventFields).toHaveBeenCalledWith('e5', {
-        set: {
-          classes: result.classes,
-          entries: 3,
-          members: 1,
-          updatedAt: result.updatedAt,
-        },
-      })
-
-      expect(result.modifiedAt).toBeUndefined()
-      expect(result.updatedAt).toEqual(expect.any(String))
-      expect(result).toMatchObject({ entries: 3, id: 'e5', members: 1 })
+      expect(mockWriteEventClassFields).not.toHaveBeenCalled()
     })
 
-    it('handles empty updatedRegistrations array', async () => {
-      const event = {
-        classes: [
-          { class: 'ALO', entries: 3, members: 1 },
-          { class: 'AVO', entries: 2, members: 1 },
-        ],
-        entries: 5,
-        id: 'e6',
-        members: 2,
-        organizer: { id: 'org-1' },
-        state: 'ready',
-      }
-      mockReadEvent.mockResolvedValueOnce(event)
+    it('compares with the counts as last written', async () => {
+      const row = storeRow({ classes: [{ class: 'ALO', entries: 3, members: 1 }], entries: 3, id: 'e3', members: 1 })
+      Object.assign(row, { classes: [{ class: 'ALO', entries: 0, members: 0 }], entries: 0, members: 0 })
 
-      // Empty registrations array
-      const updatedRegs: JsonRegistration[] = []
+      await expect(updateRegistrations('e3', [])).resolves.toEqual(row)
 
-      const result = await updateRegistrations('e6', updatedRegs)
+      expect(mockWriteEventClassFields).not.toHaveBeenCalled()
+    })
 
-      // Verify database was not queried for registrations
-      expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+    it('counts the registrations it is given, an empty list too, without reading them', async () => {
+      storeRow({ classes: [{ class: 'ALO', entries: 3, members: 1 }], entries: 3, id: 'e3', members: 1 })
 
-      // Verify counts were updated to zero
-      expect(result.entries).toBe(0)
-      expect(result.members).toBe(0)
-
-      // Verify class counts were updated to zero
-      const aloClass = result.classes.find((c) => c.class === 'ALO')
-      const avoClass = result.classes.find((c) => c.class === 'AVO')
-      expect(aloClass?.entries).toBe(0)
-      expect(aloClass?.members).toBe(0)
-      expect(avoClass?.entries).toBe(0)
-      expect(avoClass?.members).toBe(0)
-
-      // Verify update was called with correct parameters
-      expect(mockWriteEventFields).toHaveBeenCalledWith('e6', {
-        set: {
-          classes: result.classes,
-          entries: 0,
-          members: 0,
-          updatedAt: result.updatedAt,
-        },
+      await expect(updateRegistrations('e3', [])).resolves.toMatchObject({
+        classes: [{ class: 'ALO', entries: 0, members: 0 }],
+        entries: 0,
+        members: 0,
       })
-      expect(result.updatedAt).toEqual(expect.any(String))
+
+      expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+    })
+
+    it('counts a classless event', async () => {
+      storeRow({ id: 'e3', state: 'confirmed' })
+
+      await expect(
+        updateRegistrations('e3', asJsonRegistrations([entry('r1', { eventType: 'NOU' })]))
+      ).resolves.toMatchObject({ entries: 1, members: 0 })
+    })
+
+    it('counts each class into its own entry when the classes moved before the write', async () => {
+      const row = storeRow({ classes: [{ class: 'ALO' }, { class: 'AVO' }], id: 'e3', state: 'confirmed' })
+      refuseOnce(row, { classes: [{ class: 'AVO', state: 'picked' }] })
+
+      const result = await updateRegistrations('e3', asJsonRegistrations([entry('r1', { class: 'AVO' })]))
+
+      expect(result.classes).toEqual([{ class: 'AVO', entries: 1, members: 0, state: 'picked' }])
     })
 
     it('throws LambdaError when event is not found', async () => {
-      mockReadEvent.mockResolvedValueOnce(undefined)
+      mockReadEvent.mockReset()
 
       await expect(updateRegistrations('nonexistent-id')).rejects.toThrow(LambdaError)
       await expect(updateRegistrations('nonexistent-id')).rejects.toThrow(/not found/i)
@@ -1594,6 +1515,10 @@ describe('lib/event', () => {
       expect(upgradeClassState('started', 'started')).toBe('started')
       expect(upgradeClassState('ended', 'ended')).toBe('ended')
     })
+
+    it('keeps a completed class completed', () => {
+      expect(upgradeClassState('completed', 'invited')).toBe('completed')
+    })
   })
 
   // upgradeEventState
@@ -1622,6 +1547,10 @@ describe('lib/event', () => {
       expect(upgradeEventState('invited', 'invited')).toBe('invited')
       expect(upgradeEventState('started', 'started')).toBe('started')
       expect(upgradeEventState('ended', 'ended')).toBe('ended')
+    })
+
+    it('keeps a completed event completed', () => {
+      expect(upgradeEventState('completed', 'invited')).toBe('completed')
     })
   })
 

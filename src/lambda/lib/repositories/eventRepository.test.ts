@@ -42,12 +42,14 @@ const {
   readSeasonEventsUpdatedSince,
   restoreKcState,
   writeEvent,
+  writeEventClassFields,
   writeEventFields,
   writeKcGuidLink,
   writeKcStateLock,
   writeKcStateReading,
   writeMigratedEvent,
   writeResultsPublished,
+  writeStartListHiddenIfUnset,
   writeStationTurns,
   writeWorkflowLock,
 } = await import('./eventRepository')
@@ -336,6 +338,100 @@ describe('eventRepository', () => {
 
       await expect(writeWorkflowLock('event-1', 'registrationGroupsLock', 'token-1', 1, 2)).rejects.toBe(failure)
       await expect(clearWorkflowLock('event-1', 'registrationGroupsLock', 'token-1')).rejects.toBe(failure)
+    })
+  })
+
+  describe('the paths of the classes (KOE-1521)', () => {
+    const stored = {
+      ...event,
+      classes: [
+        { class: 'ALO' as const, date: '2026-06-01' as const, state: 'picked' as const },
+        { class: 'AVO' as const, date: '2026-06-01' as const },
+      ],
+      state: 'picked' as const,
+    }
+
+    // The row as another request left it: the write answers with it, not with the reading.
+    const after = { ...stored, startListPublished: false }
+
+    beforeEach(() => {
+      mockUpdate.mockResolvedValue({ Attributes: after })
+    })
+
+    it('writes the states on condition of the classes and the states they were raised from', async () => {
+      const written = await writeEventClassFields(stored, {
+        classes: [
+          { index: 0, set: { state: 'invited' } },
+          { index: 1, set: { state: 'invited' } },
+        ],
+        event: { state: 'invited' },
+      })
+
+      expect(written).toEqual(after)
+
+      expect(mockUpdate).toHaveBeenCalledWith(
+        { id: 'event-1' },
+        {
+          set: {
+            'classes.0.state': 'invited',
+            'classes.1.state': 'invited',
+            state: 'invited',
+            updatedAt: expect.any(String),
+          },
+        },
+        'ALL_NEW',
+        {
+          expression:
+            'attribute_exists(#id) AND #state = :foldedFrom' +
+            ' AND #classes[0].#class = :readClass0 AND #classes[0].#state = :readState0' +
+            ' AND #classes[1].#class = :readClass1 AND attribute_not_exists(#classes[1].#state)',
+          names: { '#class': 'class', '#classes': 'classes', '#id': 'id', '#state': 'state' },
+          values: { ':foldedFrom': 'picked', ':readClass0': 'ALO', ':readClass1': 'AVO', ':readState0': 'picked' },
+        }
+      )
+    })
+
+    it('writes the counts on condition of the class alone', async () => {
+      await writeEventClassFields(stored, {
+        classes: [{ index: 1, set: { entries: 3, members: 1 } }],
+        event: { entries: 5 },
+      })
+
+      expect(mockUpdate).toHaveBeenCalledWith(
+        { id: 'event-1' },
+        { set: { 'classes.1.entries': 3, 'classes.1.members': 1, entries: 5, updatedAt: expect.any(String) } },
+        'ALL_NEW',
+        {
+          expression: 'attribute_exists(#id) AND #classes[1].#class = :readClass1',
+          names: { '#class': 'class', '#classes': 'classes', '#id': 'id' },
+          values: { ':readClass1': 'AVO' },
+        }
+      )
+    })
+
+    it('writes the fields of a classless event on condition the row exists', async () => {
+      await writeEventClassFields({ ...stored, classes: [] }, { classes: [], event: { entries: 5 } })
+
+      expect(mockUpdate).toHaveBeenCalledWith(
+        { id: 'event-1' },
+        { set: { entries: 5, updatedAt: expect.any(String) } },
+        'ALL_NEW',
+        { expression: 'attribute_exists(#id)', names: { '#id': 'id' }, values: {} }
+      )
+    })
+
+    it('hides the start list only where no flag is stored', async () => {
+      await writeStartListHiddenIfUnset('event-1')
+
+      expect(mockUpdate).toHaveBeenCalledWith(
+        { id: 'event-1' },
+        { set: { startListPublished: false, updatedAt: expect.any(String) } },
+        undefined,
+        {
+          expression: 'attribute_exists(#id) AND attribute_not_exists(#startListPublished)',
+          names: { '#id': 'id', '#startListPublished': 'startListPublished' },
+        }
+      )
     })
   })
 

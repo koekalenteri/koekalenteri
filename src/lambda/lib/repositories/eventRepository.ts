@@ -1,6 +1,8 @@
 import type {
   ClassOrNone,
   DayKey,
+  EventClass,
+  JsonConfirmedEvent,
   JsonDogEvent,
   JsonKcState,
   JsonStationTurn,
@@ -211,6 +213,72 @@ export const writeEvent = async (event: JsonDogEvent) => {
  */
 export const writeEventFields = async (eventId: string, changes: UpdateActions) => {
   await dynamoDB.update({ id: eventId }, { ...changes, set: { updatedAt: new Date().toISOString(), ...changes.set } })
+}
+
+type EventClassFields = Partial<Pick<EventClass, 'entries' | 'members' | 'state'>>
+
+/** The fields a write changes of the event's classes, each by its place in the list, and of the event itself. */
+export interface EventClassWrite {
+  classes: { index: number; set: EventClassFields }[]
+  event: Partial<Pick<JsonDogEvent, 'entries' | 'members' | 'state'>>
+}
+
+/** What `writeEventClassFields` holds one class to: the class at its place, and the state a new one was raised from. */
+const classCondition = (stored: EventClass, { index, set }: EventClassWrite['classes'][number]) => {
+  const path = `#classes[${index}]`
+  const raisesState = set.state !== undefined
+  const holdsState = raisesState && stored.state !== undefined
+  const stateCheck = holdsState ? `${path}.#state = :readState${index}` : `attribute_not_exists(${path}.#state)`
+  return {
+    checks: [`${path}.#class = :readClass${index}`, ...(raisesState ? [stateCheck] : [])],
+    names: { '#class': 'class', '#classes': 'classes', ...(raisesState ? { '#state': 'state' } : {}) },
+    values: { [`:readClass${index}`]: stored.class, ...(holdsState ? { [`:readState${index}`]: stored.state } : {}) },
+  }
+}
+
+/** The database answers `ALL_NEW` with the whole row, which its types leave open. */
+const isWholeEvent = (row: object | undefined): row is JsonConfirmedEvent => !!row && 'id' in row
+
+/**
+ * Writes the named fields of the event's classes, and of the event beside them, and nothing else of the
+ * row: whatever another request stores meanwhile stays (KOE-1521). The write was worked out from the
+ * reading `stored`, so it lands only while the row exists, every class written is still at its place,
+ * and a state it changes is still the one read. Throws the condition failure otherwise. Answers with the
+ * event as the row holds it after the write.
+ */
+export const writeEventClassFields = async (
+  stored: Pick<JsonDogEvent, 'classes' | 'id' | 'state'>,
+  { classes, event }: EventClassWrite
+): Promise<JsonConfirmedEvent> => {
+  const conditions = classes.map((change) => classCondition(stored.classes[change.index], change))
+  const set: Record<string, unknown> = { ...event, updatedAt: new Date().toISOString() }
+  for (const { index, set: fields } of classes) {
+    for (const [field, value] of Object.entries(fields)) set[`classes.${index}.${field}`] = value
+  }
+  const eventState = event.state === undefined ? undefined : foldedFrom('#state', { '#state': 'state' }, stored.state)
+
+  const { Attributes } = await dynamoDB.update({ id: stored.id }, { set }, 'ALL_NEW', {
+    expression: [eventState?.expression ?? 'attribute_exists(#id)', ...conditions.flatMap(({ checks }) => checks)].join(
+      ' AND '
+    ),
+    names: Object.assign({ '#id': 'id' }, eventState?.names, ...conditions.map(({ names }) => names)),
+    values: Object.assign({}, eventState?.values, ...conditions.map(({ values }) => values)),
+  })
+  if (!isWholeEvent(Attributes)) throw new Error(`event ${stored.id}: the write answered without the row`)
+  return Attributes
+}
+
+/**
+ * Hides the start list of an event that has no publication flag yet. Throws the condition failure where
+ * it has one, which is the secretary's own choice.
+ */
+export const writeStartListHiddenIfUnset = async (eventId: string) => {
+  await dynamoDB.update(
+    { id: eventId },
+    { set: { startListPublished: false, updatedAt: new Date().toISOString() } },
+    undefined,
+    foldedFrom('#startListPublished', { '#startListPublished': 'startListPublished' }, undefined)
+  )
 }
 
 /**

@@ -14,9 +14,8 @@ import type {
   JsonRegistration,
   JsonRegistrationGroupInfo,
   Patch,
-  Registration,
 } from '../../types'
-import type { EventWorkflowLock } from './repositories/eventRepository'
+import type { EventClassWrite, EventWorkflowLock } from './repositories/eventRepository'
 import { randomUUID } from 'node:crypto'
 import { auditUser, groupChangeAudit } from '../../lib/audit'
 import { addDays } from '../../lib/day'
@@ -42,11 +41,13 @@ import {
   readLiveEvent,
   restoreKcState,
   writeEvent,
+  writeEventClassFields,
   writeEventFields,
   writeKcGuidLink,
   writeKcStateLock,
   writeKcStateReading,
   writeResultsPublished,
+  writeStartListHiddenIfUnset,
   writeWorkflowLock,
 } from './repositories/eventRepository'
 import { readEventRegistrations, writeRegistrationFields } from './repositories/registrationRepository'
@@ -199,115 +200,130 @@ export const getStateFromTemplate = (template: string): EventClassState => {
   return 'picked'
 }
 
-export const upgradeClassState = (
-  oldState: EventClassState | undefined,
-  newState: EventClassState
-): EventClassState => {
-  if (!oldState) return newState
-  const oldIndex = EVENT_CLASS_STATES.indexOf(oldState)
-  const newIndex = EVENT_CLASS_STATES.indexOf(newState)
-
-  return oldIndex < newIndex ? newState : oldState
+/** The higher of the two on `ladder`. A state off it (a cancelled event, a completed one) is kept as it is. */
+const higherState = <T extends string>(ladder: readonly string[], oldState: T, newState: T): T => {
+  const oldIndex = ladder.indexOf(oldState)
+  return oldIndex >= 0 && oldIndex < ladder.indexOf(newState) ? newState : oldState
 }
+
+export const upgradeClassState = (oldState: EventClassState | undefined, newState: EventClassState): EventClassState =>
+  oldState ? higherState(EVENT_CLASS_STATES, oldState, newState) : newState
 
 export const upgradeEventState = (
   oldState: ConfirmedEventStates | undefined,
   newState: ConfirmedEventStates
-): ConfirmedEventStates => {
-  if (!oldState) return newState
-  const oldIndex = EVENT_STATES.indexOf(oldState)
-  const newIndex = EVENT_STATES.indexOf(newState)
+): ConfirmedEventStates => (oldState ? higherState(EVENT_STATES, oldState, newState) : newState)
 
-  return oldIndex < newIndex ? newState : oldState
-}
+/** A write made from a reading is worked out once more when the row moved under it; then the failure rises. */
+const CLASS_WRITE_ATTEMPTS = 2
 
-export const markParticipants = async (
-  confirmedEvent: JsonConfirmedEvent,
-  state: EventClassState,
-  eventClass?: Registration['class']
-) => {
-  // Sending invitations must not implicitly publish the start list. Keep any
-  // publication choice already made by the secretary.
-  if (state === 'invited' && confirmedEvent.startListPublished === undefined) {
-    confirmedEvent.startListPublished = false
-  }
+const writesNothing = ({ classes, event }: EventClassWrite) => classes.length === 0 && Object.keys(event).length === 0
 
-  let allInvited = true
-  if (eventClass) {
-    for (const c of confirmedEvent.classes) {
-      if (c.class === eventClass) {
-        c.state = upgradeClassState(c.state, state)
-      }
-    }
-    allInvited = confirmedEvent.classes.filter((c) => c.state === state).length === confirmedEvent.classes.length
-  }
-  if (allInvited) {
-    confirmedEvent.state = upgradeEventState(confirmedEvent.state, state)
-  }
-
-  await writeEventFields(confirmedEvent.id, {
-    set: {
-      classes: confirmedEvent.classes,
-      state: confirmedEvent.state,
-      ...(state === 'invited' ? { startListPublished: confirmedEvent.startListPublished } : {}),
-      updatedAt: new Date().toISOString(),
+/**
+ * Writes what `decide` works out from the event as last stored, and nothing else of it (KOE-1521).
+ * Answers with the event as stored after, so what the caller sends on holds the changes others made
+ * meanwhile too.
+ */
+const writeClassFields = (
+  initial: JsonConfirmedEvent,
+  decide: (stored: JsonConfirmedEvent) => EventClassWrite
+): Promise<JsonConfirmedEvent> =>
+  retryOnConditionFailure({
+    exhausted: (lastConflict) => lastConflict,
+    initial,
+    maxAttempts: CLASS_WRITE_ATTEMPTS,
+    reread: () => getEvent<JsonConfirmedEvent>(initial.id, true),
+    work: async (stored) => {
+      const write = decide(stored)
+      if (writesNothing(write)) return stored
+      return writeEventClassFields(stored, write)
     },
   })
 
-  return confirmedEvent
+/** The states that rise to `state`: of the classes in `scope`, and of the event once every class is at it. */
+const risingStates = (
+  stored: JsonConfirmedEvent,
+  state: EventClassState,
+  scope: readonly ClassKey[] | 'all'
+): EventClassWrite => {
+  const whole = scope === 'all'
+  const classes = stored.classes ?? []
+  const states = classes.map((item) =>
+    !whole && scope.includes(item.class) ? upgradeClassState(item.state, state) : item.state
+  )
+  const everyClass = !whole && scope.length > 0 && classes.length > 0 && states.every((item) => item === state)
+  const eventState = whole || everyClass ? upgradeEventState(stored.state, state) : stored.state
+
+  return {
+    classes: classes.flatMap((item, index) =>
+      states[index] === item.state ? [] : [{ index, set: { state: states[index] } }]
+    ),
+    event: eventState === stored.state ? {} : { state: eventState },
+  }
 }
 
-export const updateRegistrations = async (eventId: string, updatedRegistrations?: JsonRegistration[]) => {
-  const confirmedEvent = await getEvent<JsonConfirmedEvent>(eventId)
-  if (!confirmedEvent) {
-    throw new LambdaError(404, `Event with id "${eventId}" not found`)
-  }
+/**
+ * Marks that the participants of the classes in `scope` have been told of `state`. The event's own state
+ * rises when every class has reached it. `'all'` is the event as a whole, for a classless trial, and
+ * raises the event's state alone; a list never means it, an empty one marks nothing. For `'invited'`
+ * `hideUnsetStartList` has to run first, or the marking makes the list of an event without a publication
+ * flag public. Answers with the event as stored after.
+ */
+export const markParticipants = async (
+  eventId: string,
+  state: EventClassState,
+  scope: readonly ClassKey[] | 'all'
+): Promise<JsonConfirmedEvent> =>
+  writeClassFields(await getEvent<JsonConfirmedEvent>(eventId, true), (stored) => risingStates(stored, state, scope))
 
-  const allRegistrations = updatedRegistrations ?? (await readEventRegistrations(eventId))
+/**
+ * Sending invitations must not publish the start list as a side effect: an event without a publication
+ * flag gets it as hidden. A flag already there is the secretary's choice and stays.
+ */
+export const hideUnsetStartList = async (eventId: string) => {
+  try {
+    await writeStartListHiddenIfUnset(eventId)
+  } catch (error) {
+    if (!isConditionalCheckFailure(error)) throw error
+  }
+}
+
+type EntryCounts = Required<Pick<JsonConfirmedEvent, 'entries' | 'members'>>
+
+/** The counts that differ from the stored ones. */
+const changedCounts = (stored: Partial<EntryCounts>, { entries, members }: EntryCounts): Partial<EntryCounts> => ({
+  ...(stored.entries === entries ? {} : { entries }),
+  ...(stored.members === members ? {} : { members }),
+})
+
+/**
+ * Counts the event's entries anew, from `updatedRegistrations` where the caller has them as written, and
+ * stores the counts that changed. Answers with the event as stored after.
+ */
+export const updateRegistrations = async (eventId: string, updatedRegistrations?: JsonRegistration[]) => {
+  const confirmedEvent = await getEvent<JsonConfirmedEvent>(eventId, true)
+  const allRegistrations = updatedRegistrations ?? (await readEventRegistrations(eventId, true))
 
   // ignore cancelled or unpaid registrations
-  const registrations = allRegistrations?.filter((r) => r.state === 'ready' && !r.cancelled)
+  const registrations = allRegistrations.filter((r) => r.state === 'ready' && !r.cancelled)
 
-  const priorityFilter = (r: JsonRegistration) => hasPriority(confirmedEvent, r)
-
-  let classesChanged = false
-  const classes = confirmedEvent.classes || []
-  for (const cls of classes) {
-    const regsToClass = registrations?.filter((r) => r.class === cls.class)
-    const entries = regsToClass?.length
-    const members = regsToClass?.filter(priorityFilter).length
-
-    if (entries !== cls.entries || members !== cls.members) {
-      cls.entries = entries
-      cls.members = members
-      classesChanged = true
-    }
-  }
-  const entries = registrations?.length ?? 0
-  const members = registrations?.filter(priorityFilter).length ?? 0
-
-  // avoid noop updates
-  if (!classesChanged && confirmedEvent.entries === entries && confirmedEvent.members === members) {
-    return confirmedEvent
-  }
-
-  const updatedAt = new Date().toISOString()
-
-  await writeEventFields(eventId, {
-    set: {
-      classes,
-      entries,
-      members,
-      updatedAt,
-    },
+  const countsOf = (stored: JsonConfirmedEvent, counted: JsonRegistration[]): EntryCounts => ({
+    entries: counted.length,
+    members: counted.filter((r) => hasPriority(stored, r)).length,
   })
 
-  confirmedEvent.entries = entries
-  confirmedEvent.members = members
-  confirmedEvent.updatedAt = updatedAt
-
   // The counts reach open clients through publishEventCounts, which the caller sends.
-  return confirmedEvent
+  return writeClassFields(confirmedEvent, (stored) => ({
+    classes: (stored.classes ?? []).flatMap((item, index) => {
+      const counts = countsOf(
+        stored,
+        registrations.filter((r) => r.class === item.class)
+      )
+      const set = changedCounts(item, counts)
+      return Object.keys(set).length ? [{ index, set }] : []
+    }),
+    event: changedCounts(stored, countsOf(stored, registrations)),
+  }))
 }
 
 const EVENT_WORKFLOW_LOCK_DURATION_MS = 90 * 1000
