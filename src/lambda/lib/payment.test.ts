@@ -384,6 +384,19 @@ describe('payment', () => {
       expect(mockUpdateUnresolvedTransaction).not.toHaveBeenCalled()
     })
 
+    // A late callback would take the payment out of its month until the ok callback came (KOE-1527).
+    it.each(['pending', 'delayed'] as const)('does not move a settled payment back to %s', async (status) => {
+      await expect(
+        updateTransactionStatus(
+          { ...paymentTransaction, status: 'ok', statusAt: '2026-08-16T10:00:00.000Z' },
+          status,
+          'nordea'
+        )
+      ).resolves.toBe(false)
+
+      expect(mockUpdateUnresolvedTransaction).not.toHaveBeenCalled()
+    })
+
     it('does not write over an already settled transaction (rule 3)', async () => {
       const consoleSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
       mockUpdateUnresolvedTransaction.mockResolvedValueOnce(false)

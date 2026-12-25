@@ -38,6 +38,7 @@ const {
   failUnfinishedTransaction,
   markPostPaymentPhase,
   readPaymentTransactions,
+  readSettledTransactions,
   readTransaction,
   readTransactionsByReference,
   recordDuplicatePayment,
@@ -45,6 +46,8 @@ const {
 } = await import('./transactionRepository')
 
 const NOW = '2026-10-19T12:00:00.000Z'
+/** In the month before NOW. */
+const SETTLED_AT = '2026-09-30T12:00:00.000Z'
 
 const namedError = (name: string) => {
   const error = new Error(name)
@@ -121,6 +124,21 @@ describe('transactionRepository', () => {
       })
     })
 
+    it('reads the transactions settled in a period through gsiStatusStatusAt, both ends included', async () => {
+      mockQuery.mockResolvedValueOnce([payment, refund])
+
+      await expect(readSettledTransactions('2026-10-01T00:00:00.000Z', '2026-10-31T23:59:59.999Z')).resolves.toEqual([
+        payment,
+        refund,
+      ])
+      expect(mockQuery).toHaveBeenCalledWith({
+        index: 'gsiStatusStatusAt',
+        key: '#status = :ok AND statusAt BETWEEN :from AND :to',
+        names: { '#status': 'status' },
+        values: { ':from': '2026-10-01T00:00:00.000Z', ':ok': 'ok', ':to': '2026-10-31T23:59:59.999Z' },
+      })
+    })
+
     it('reads payments by their ids in one batch', async () => {
       mockBatchGet.mockResolvedValueOnce([payment])
 
@@ -181,14 +199,14 @@ describe('transactionRepository', () => {
       ])
     })
 
-    it('stores a settled refund and marks its registration refunded in the same transaction', async () => {
+    it('stores a settled refund with the time it settled and marks its registration refunded in the same transaction', async () => {
       await createSettledRefundTransaction(refund, 'event-1', 'registration-1', NOW)
 
       expect(mockDocumentTransaction).toHaveBeenCalledWith([
         {
           Put: {
             ConditionExpression: 'attribute_not_exists(transactionId)',
-            Item: refund,
+            Item: { ...refund, statusAt: NOW },
             TableName: 'transaction-table',
           },
         },
@@ -320,6 +338,26 @@ describe('transactionRepository', () => {
       ])
       expect(mockUpdate).not.toHaveBeenCalled()
       expect(mockWrite).not.toHaveBeenCalled()
+    })
+
+    // The report lists the row in the month of its statusAt (KOE-1527).
+    it('keeps the time of a payment the refresh had found settled', async () => {
+      mockDocumentTransaction.mockResolvedValueOnce(undefined)
+
+      await recordDuplicatePayment({ ...payment, status: 'ok', statusAt: SETTLED_AT }, 'event-1', 'registration-1', {
+        ...duplicate,
+        provider: undefined,
+      })
+
+      expect(mockDocumentTransaction).toHaveBeenCalledWith([
+        {
+          Update: expect.objectContaining({
+            UpdateExpression:
+              'SET duplicateOfRegistrationId = :duplicateOfRegistrationId, duplicatePaymentAt = :duplicatePaymentAt, #status = :ok REMOVE paymentResponse',
+          }),
+        },
+        registrationItem,
+      ])
     })
 
     it('names no provider it was not given', async () => {
@@ -476,6 +514,29 @@ describe('transactionRepository', () => {
       ])
     })
 
+    // The report lists the row in the month of its statusAt (KOE-1527).
+    it('keeps the time of a payment the refresh had found settled', async () => {
+      mockDocumentTransaction.mockResolvedValueOnce(undefined)
+
+      await applySuccessfulPayment(
+        { ...payment, status: 'ok', statusAt: SETTLED_AT },
+        'event-1',
+        'registration-1',
+        undefined,
+        false
+      )
+
+      expect(mockDocumentTransaction).toHaveBeenCalledWith([
+        {
+          Update: expect.objectContaining({
+            UpdateExpression:
+              'SET #status = :ok, registrationAppliedAt = :appliedAt, receiptPreviouslyPaid = :receiptPreviouslyPaid, receiptTotalPaid = :receiptTotalPaid REMOVE paymentResponse',
+          }),
+        },
+        expect.anything(),
+      ])
+    })
+
     it('writes a payment the callback found missing whole, applied', async () => {
       mockDocumentTransaction.mockResolvedValueOnce(undefined)
 
@@ -597,6 +658,34 @@ describe('transactionRepository', () => {
               'SET refundAt = :appliedAt, refundStatus = :refundStatus, updatedAt = :appliedAt REMOVE refundCreationAt, refundCreationStamp ADD refundAmount :amount, refundHandlingCost :handlingCost DELETE openRefunds :transactionId',
           },
         },
+      ])
+    })
+
+    // The report lists the row in the month of its statusAt (KOE-1527).
+    it.each([
+      [
+        'keeps the time of a refund settled at once',
+        { provider: 'nordea', status: 'ok' as const, statusAt: SETTLED_AT },
+        'SET #status = :ok, registrationAppliedAt = :appliedAt REMOVE paymentResponse',
+      ],
+      [
+        'gives an email refund the time of its callback',
+        { provider: 'email refund', status: 'ok' as const },
+        'SET #status = :ok, statusAt = :appliedAt, registrationAppliedAt = :appliedAt REMOVE paymentResponse',
+      ],
+      [
+        'gives a pending refund the time of its callback',
+        { provider: 'nordea', status: 'pending' as const, statusAt: SETTLED_AT },
+        'SET #status = :ok, statusAt = :appliedAt, registrationAppliedAt = :appliedAt REMOVE paymentResponse',
+      ],
+    ])('%s', async (_name, stored, UpdateExpression) => {
+      mockDocumentTransaction.mockResolvedValueOnce(undefined)
+
+      await applySuccessfulRefund({ ...refund, ...stored }, 'event-1', 'registration-1')
+
+      expect(mockDocumentTransaction).toHaveBeenCalledWith([
+        { Update: expect.objectContaining({ UpdateExpression }) },
+        expect.anything(),
       ])
     })
 

@@ -1,6 +1,7 @@
 import type { TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb'
-import type { JsonPaymentTransaction, JsonRefundTransaction, JsonTransaction } from '../../../types'
+import type { JsonPaymentTransaction, JsonRefundTransaction, JsonTransaction, SettledTransaction } from '../../../types'
 import type { UpdateActions } from '../../utils/CustomDynamoClient'
+import { hasMoneyMoved } from '../../../lib/payment'
 import { CONFIG } from '../../config'
 import CustomDynamoClient from '../../utils/CustomDynamoClient'
 import { isConditionalCheckFailure, isTransactionCanceled } from '../api-gw'
@@ -30,6 +31,19 @@ export const readTransactionsByReference = async (reference: string) =>
     },
     values: { ':reference': reference },
   })
+
+/**
+ * Every payment and refund settled from `from` to `to`, both ISO instants included, in the order they
+ * settled: the rows that are `ok` and have a `statusAt` (`hasMoneyMoved`). A refund settled at once
+ * before KOE-1527 whose callback never came has no `statusAt` and is not among them.
+ */
+export const readSettledTransactions = async (from: string, to: string) =>
+  (await dynamoDB.query<SettledTransaction>({
+    index: 'gsiStatusStatusAt',
+    key: '#status = :ok AND statusAt BETWEEN :from AND :to',
+    names: { '#status': 'status' },
+    values: { ':from': from, ':ok': 'ok', ':to': to },
+  })) ?? []
 
 /** The payments of these ids, in one batch. */
 export const readPaymentTransactions = async (transactionIds: string[]) =>
@@ -93,14 +107,18 @@ export const createPendingRefundTransaction = async (
       'SET updatedAt = :updatedAt REMOVE refundCreationAt, refundCreationStamp ADD openRefunds :transactionId',
   })
 
-/** Stores a refund that is already settled, opens it and marks its registration refunded, in one transaction. */
+/**
+ * Stores a refund that is already settled, opens it and marks its registration refunded, in one
+ * transaction. The refund's `statusAt` is the same moment, so it is among the settled ones
+ * (`readSettledTransactions`) before its callback.
+ */
 export const createSettledRefundTransaction = async (
   transaction: JsonRefundTransaction,
   eventId: string,
   registrationId: string,
   updatedAt: string
 ) =>
-  createRefund(transaction, eventId, registrationId, {
+  createRefund({ ...transaction, statusAt: updatedAt }, eventId, registrationId, {
     ExpressionAttributeNames: { '#status': 'refundStatus' },
     ExpressionAttributeValues: {
       ':status': 'SUCCESS',
@@ -185,6 +203,13 @@ const runRegistrationTransaction = async (
   }
 }
 
+/**
+ * The part of a callback's SET that times the settlement, or nothing for a transaction settled before
+ * its callback came: that one keeps its `statusAt`, and so its month in the payment report (KOE-1527).
+ */
+const setSettledAt = (transaction: JsonTransaction, value: string): string[] =>
+  hasMoneyMoved(transaction) ? [] : [`statusAt = ${value}`]
+
 /** Adds the provider that captured the payment to a transaction's SET, when there is one. */
 const setProvider = (
   provider: string | undefined,
@@ -227,7 +252,7 @@ export const recordDuplicatePayment = async (
     'duplicateOfRegistrationId = :duplicateOfRegistrationId',
     'duplicatePaymentAt = :duplicatePaymentAt',
     '#status = :ok',
-    'statusAt = :duplicatePaymentAt',
+    ...setSettledAt(transaction, ':duplicatePaymentAt'),
   ]
   setProvider(provider, transactionSet, transactionNames, transactionValues)
 
@@ -302,7 +327,7 @@ export const applySuccessfulPayment = async (
   }
   const transactionSet = [
     '#status = :ok',
-    'statusAt = :appliedAt',
+    ...setSettledAt(transaction, ':appliedAt'),
     'registrationAppliedAt = :appliedAt',
     'receiptPreviouslyPaid = :receiptPreviouslyPaid',
     'receiptTotalPaid = :receiptTotalPaid',
@@ -379,6 +404,11 @@ export const applySuccessfulRefund = async (
   transactionExists = true
 ) => {
   const appliedAt = new Date().toISOString()
+  const transactionSet = [
+    '#status = :ok',
+    ...setSettledAt(transaction, ':appliedAt'),
+    'registrationAppliedAt = :appliedAt',
+  ]
   const transactionOperation = transactionExists
     ? {
         Update: {
@@ -387,8 +417,7 @@ export const applySuccessfulRefund = async (
           ExpressionAttributeValues: { ':appliedAt': appliedAt, ':ok': 'ok' },
           Key: { transactionId: transaction.transactionId },
           TableName: transactionTable,
-          UpdateExpression:
-            'SET #status = :ok, statusAt = :appliedAt, registrationAppliedAt = :appliedAt REMOVE paymentResponse',
+          UpdateExpression: `SET ${transactionSet.join(', ')} REMOVE paymentResponse`,
         },
       }
     : {

@@ -1,6 +1,7 @@
 import type { AuditActor, AuditMessage } from '../../lib/audit'
 import type {
   DogEvent,
+  GetPaymentResponse,
   JsonConfirmedEvent,
   JsonDogEvent,
   JsonPaymentTransaction,
@@ -16,7 +17,13 @@ import { getFixedT } from '../../i18n/lambda'
 import { auditUser, paymentAudit, refundPaytrailFailedAudit } from '../../lib/audit'
 import { localizedEventName } from '../../lib/event'
 import { formatMoney } from '../../lib/money'
-import { getProviderName, paytrailErrorText, transactionActor } from '../../lib/payment'
+import {
+  EMAIL_REFUND_PROVIDER,
+  getProviderName,
+  hasMoneyMoved,
+  paytrailErrorText,
+  transactionActor,
+} from '../../lib/payment'
 import { audit, registrationAuditKey } from './audit'
 import { getEvent } from './event'
 import { LambdaError } from './lambda'
@@ -80,7 +87,7 @@ export const dropOpenTransaction = async (
   return before?.includes(transactionId) ?? false
 }
 
-interface SettledTransaction {
+interface FailureSettlement {
   /** Whether this call's conditional write was the one that moved the transaction to `fail`. */
   moved: boolean
   /** Whether this call's removal actually found the id still in the open set. */
@@ -112,7 +119,7 @@ export const settleFailedTransaction = async (
   registration: JsonRegistration,
   field: OpenSetField,
   options: SettleFailedTransactionAudit
-): Promise<SettledTransaction> => {
+): Promise<FailureSettlement> => {
   // Shared between the transaction's own statusAt and the registration's updatedAt: one failure is
   // one moment, and the incremental refresh reading updatedAt should see it as of that moment.
   const now = new Date().toISOString()
@@ -221,7 +228,9 @@ export const resolveCallbackTransaction = async <K extends TransactionType>(
  * `delayed`, and `ok` from the secretary's own refresh (KOE-1529). A failure goes through
  * `settleFailedTransaction` instead, which is the only writer of `fail` -- the type excludes it, so a
  * caller cannot reintroduce the untracked write this replaces. The write never lands on an already
- * settled transaction (rule 3): a condition shared with `failUnfinishedTransaction` refuses it.
+ * settled transaction (rule 3): a condition shared with `failUnfinishedTransaction` refuses it. Nor
+ * does it move one whose money has moved but whose `ok` callback has not come: that one keeps its
+ * `ok` and its `statusAt`, the time the payment report lists it by (KOE-1527).
  */
 export const updateTransactionStatus = async (
   transaction: JsonTransaction | undefined,
@@ -233,6 +242,11 @@ export const updateTransactionStatus = async (
   // Skip update if no changes
   if (transaction.statusAt && transaction.status === status && (!provider || transaction.provider === provider)) {
     logger.info('skipping no-op transaction status/provider update', { transactionId: transaction.transactionId })
+    return false
+  }
+
+  if (hasMoneyMoved(transaction)) {
+    logger.info('transaction already ok, ignoring status update', { status, transactionId: transaction.transactionId })
     return false
   }
 
@@ -387,6 +401,13 @@ const shouldRefreshTransactionStatus = (transaction: JsonPaymentTransaction | Js
     ? transaction.status !== 'ok'
     : ['new', 'pending', 'delayed'].includes(transaction.status)
 
+/**
+ * Paytrail's `ok` for an email refund, which it answers while the refund still waits for the
+ * customer's account number. Only the callback settles one, so the refresh writes nothing (KOE-1527).
+ */
+const isUnconfirmedEmailRefund = (transaction: JsonTransaction, { provider, status }: GetPaymentResponse) =>
+  transaction.type === 'refund' && status === 'ok' && [transaction.provider, provider].includes(EMAIL_REFUND_PROVIDER)
+
 const openSetFieldFor = (transaction: JsonPaymentTransaction | JsonRefundTransaction): OpenSetField =>
   transaction.type === 'payment' ? 'openPayments' : 'openRefunds'
 
@@ -402,8 +423,9 @@ const refreshedAuditMessage =
 /**
  * The secretary's "refresh from Paytrail" button, the sixth writer that can find a transaction
  * failed (KOE-1529). A transaction Paytrail now reports `fail` settles through the shared step like
- * every other writer, with the registration this reference belongs to; everything else still only
- * updates the transaction's own status field, as before. Returns the refreshed transactions and
+ * every other writer, with the registration this reference belongs to; an email refund's `ok` is left
+ * to its callback (`isUnconfirmedEmailRefund`); everything else only updates the transaction's own
+ * status field. Returns the refreshed transactions and
  * whatever settling found changed, for the handler to publish.
  */
 export const refreshTransactionStatusesFromPaytrail = async (
@@ -422,7 +444,7 @@ export const refreshTransactionStatusesFromPaytrail = async (
       if (!shouldRefreshTransactionStatus(transaction)) return transaction
 
       const payment = await paytrail.getPayment(transaction.transactionId)
-      if (!payment) return transaction
+      if (!payment || isUnconfirmedEmailRefund(transaction, payment)) return transaction
 
       if (payment.status === 'fail') {
         const settled = await settleFailedTransaction(transaction, registration, openSetFieldFor(transaction), {
