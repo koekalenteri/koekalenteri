@@ -5,6 +5,7 @@ import type {
   JsonRegistrationGroupInfo,
   JsonUser,
   RegistrationClass,
+  RegistrationGroupMove,
 } from '../../types'
 import type { EventClassWrite } from '../lib/repositories/eventRepository'
 import { vi } from 'vitest'
@@ -16,6 +17,7 @@ import {
 import { formatDate } from '../../i18n/dates'
 import { eventRegistrationDateKey } from '../../lib/event'
 import { KC_STATE_HANDED_OVER } from '../../lib/kennelliittoResults'
+import { GROUP_KEY_CANCELLED, GROUP_KEY_RESERVE } from '../../lib/registration'
 import { finnishDayOf, legacyDayValue } from '../../test-utils/finnishDays'
 import { CONFIG } from '../config'
 import { httpError } from '../lib/lambda'
@@ -1270,16 +1272,16 @@ describe('putRegistrationGroupsLambda', () => {
       group: participantGroup(SCORED_DAYS.first, 2),
       id: 'dog-b',
     })
-    const move = (date: DayKey, dogs = [scoredDog(), other], trial = scoredTrial()) => {
+    const moveTo = (group: RegistrationGroupMove['group'], dogs = [scoredDog(), other], trial = scoredTrial()) => {
       authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
       mockReadEvent.mockResolvedValue(trial)
       mockReadEventRegistrations.mockResolvedValue(dogs)
       return putRegistrationGroupsLambda(
-        constructRawAPIGwEvent([{ group: { date, key: `${date}-ap`, time: 'ap' }, id: 'dog-a' }], {
-          pathParameters: { eventId: trial.id },
-        })
+        constructRawAPIGwEvent([{ group, id: 'dog-a' }], { pathParameters: { eventId: trial.id } })
       )
     }
+    const move = (date: DayKey, dogs?: JsonRegistration[], trial?: JsonConfirmedEvent) =>
+      moveTo({ date, key: `${date}-ap`, time: 'ap' }, dogs, trial)
 
     it('refuses the move while scores would be lost, naming the dog, and writes nothing', async () => {
       const res = await move(SCORED_DAYS.second)
@@ -1343,6 +1345,151 @@ describe('putRegistrationGroupsLambda', () => {
       expect(res.statusCode).toBe(423)
       expect(JSON.parse(res.body)).toEqual({ error: 'resultsLocked' })
       expect(mockWriteRegistrationFields).not.toHaveBeenCalled()
+    })
+
+    describe('and a published start number', () => {
+      const startGroup = participantGroup(SCORED_DAYS.first, 7)
+      const numbered = (overrides: Partial<JsonRegistration> = {}) => [scoredDog({ startGroup, ...overrides }), other]
+      /** A classmate with a number on the day: the day has been drawn. */
+      const drawnOn = (date: DayKey) =>
+        scoredDog({
+          eventResult: undefined,
+          group: participantGroup(date, 1),
+          id: 'dog-drawn',
+          startGroup: participantGroup(date, 21),
+        })
+      const dayStates = [
+        ['has numbers', true],
+        ['has none', false],
+      ] as const
+      const handedOver = {
+        kcState: { code: KC_STATE_HANDED_OVER, name: 'Luovutettu', readAt: '2030-06-02T10:00:00.000Z' },
+      }
+      // Without running orders a class does every post of the day: four on the first and on the third.
+      const sameRound = { rotations: undefined }
+      const expectNoDogWritten = () => {
+        expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+        expect(mockRemoveRegistrationField).not.toHaveBeenCalled()
+        expect(mockWriteRegistrationFields).not.toHaveBeenCalled()
+      }
+
+      it.each(dayStates)('refuses a day with fewer exercises and writes nothing, when it %s', async (_case, drawn) => {
+        const res = await move(SCORED_DAYS.second, [...numbered(), ...(drawn ? [drawnOn(SCORED_DAYS.second)] : [])])
+
+        expect(res.statusCode).toBe(409)
+        expect(JSON.parse(res.body)).toMatchObject({ dogs: [{ exercises: [3], id: 'dog-a', number: 7 }] })
+        expectNoDogWritten()
+      })
+
+      it('goes along to a day that has numbers, under its own', async () => {
+        const steps: string[] = []
+        recordWrites(steps)
+
+        const res = await move(
+          SCORED_DAYS.third,
+          [scoredDog({ startGroup }), drawnOn(SCORED_DAYS.third)],
+          scoredTrial(sameRound)
+        )
+
+        expect(res.statusCode).toBe(200)
+        const onNewDay = participantGroup(SCORED_DAYS.third, 7)
+        expect(mockUpdateRegistrationField).toHaveBeenCalledTimes(1)
+        expect(mockUpdateRegistrationField).toHaveBeenCalledWith('scored-trial', 'dog-a', 'startGroup', onNewDay)
+        expect(steps.indexOf('update registration field')).toBeLessThan(steps.indexOf('write registration'))
+        expect(mockRemoveRegistrationField).not.toHaveBeenCalled()
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+        expect(mockAudit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            auditKey: 'scored-trial:dog-a',
+            messageKey: 'audit.messages.startNumberMoved',
+            messageParams: expect.objectContaining({ number: 7 }),
+          })
+        )
+        const { items } = JSON.parse(res.body)
+        expect(items.find((item: JsonRegistration) => item.id === 'dog-a').startGroup).toEqual(onNewDay)
+        expect(mockBroadcastEventRegistrations).toHaveBeenCalledWith(
+          'scored-trial',
+          expect.arrayContaining([
+            expect.objectContaining({ id: 'dog-a', startGroup: expect.objectContaining({ date: SCORED_DAYS.third }) }),
+          ]),
+          'org-1'
+        )
+        expect(mockPublishPublicStartList).toHaveBeenCalledWith('scored-trial')
+      })
+
+      it('is released on a day without numbers, before the group is written', async () => {
+        const steps: string[] = []
+        recordWrites(steps)
+
+        const res = await move(SCORED_DAYS.third, [scoredDog({ startGroup })], scoredTrial(sameRound))
+
+        expect(res.statusCode).toBe(200)
+        expect(mockRemoveRegistrationField).toHaveBeenCalledTimes(1)
+        expect(mockRemoveRegistrationField).toHaveBeenCalledWith('scored-trial', 'dog-a', 'startGroup')
+        expect(steps.indexOf('remove registration field')).toBeLessThan(steps.indexOf('write registration'))
+        expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+        expect(mockAudit).toHaveBeenCalledWith(
+          expect.objectContaining({ auditKey: 'scored-trial:dog-a', messageKey: 'audit.messages.startNumberReleased' })
+        )
+        expect(mockBroadcastEventRegistrations).toHaveBeenCalledWith(
+          'scored-trial',
+          expect.arrayContaining([expect.objectContaining({ id: 'dog-a', startGroup: null })]),
+          'org-1'
+        )
+        expect(mockPublishPublicStartList).toHaveBeenCalledWith('scored-trial')
+      })
+
+      it.each([
+        ['changes its result', scoredTrial(handedOver), numbered()],
+        ['keeps its result', scoredTrial({ ...handedOver, ...sameRound }), numbered()],
+        [
+          "keeps a judge's result",
+          scoredTrial({ ...handedOver, ...sameRound, eventType: 'NOME-B', stations: undefined }),
+          numbered({ eventResult: { result: 'ALO1', updatedAt: SCORED_AT, updatedBy: 'Tulossihteeri' } }),
+        ],
+      ])('refuses another day once the results are handed over, when the move %s', async (_case, trial, dogs) => {
+        for (const day of [[], [drawnOn(SCORED_DAYS.third)]]) {
+          const res = await move(SCORED_DAYS.third, [...dogs, ...day], trial)
+
+          expect(res.statusCode).toBe(423)
+          expect(JSON.parse(res.body)).toEqual({ error: 'resultsLocked' })
+          expectNoDogWritten()
+        }
+      })
+
+      it('stays as it is within the group, with nothing said of it', async () => {
+        const res = await move(SCORED_DAYS.first, numbered())
+
+        expect(res.statusCode).toBe(200)
+        expect(mockWriteRegistrationFields).toHaveBeenCalled()
+        expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+        expect(mockRemoveRegistrationField).not.toHaveBeenCalled()
+        expect(mockAudit).not.toHaveBeenCalledWith(
+          expect.objectContaining({ messageKey: 'audit.messages.startNumberMoved' })
+        )
+      })
+
+      // Off the list a dog without a number has no day at all, which is no other day for its result.
+      it.each([
+        ['numbered, to the reserve list', GROUP_KEY_RESERVE, numbered()],
+        ['numbered, to the cancelled', GROUP_KEY_CANCELLED, numbered()],
+        ['without a number, to the reserve list', GROUP_KEY_RESERVE, undefined],
+        ['without a number, to the cancelled', GROUP_KEY_CANCELLED, undefined],
+      ])('lets a scored dog off the participants once the results are handed over: %s', async (_case, key, dogs) => {
+        const res = await moveTo({ key }, dogs, scoredTrial(handedOver))
+
+        expect(res.statusCode).toBe(200)
+        expect(mockWriteRegistrationFields).toHaveBeenCalled()
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+
+      it('lets a dog without a result change its day in a trial handed over', async () => {
+        const res = await move(SCORED_DAYS.third, numbered({ eventResult: undefined }), scoredTrial(handedOver))
+
+        expect(res.statusCode).toBe(200)
+        expect(mockRemoveRegistrationField).toHaveBeenCalledTimes(1)
+      })
     })
   })
 })

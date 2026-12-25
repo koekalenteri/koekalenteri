@@ -121,6 +121,43 @@ const applyRegistrationGroupMove = <T extends GroupedRegistration>(
   return true
 }
 
+const startDay = (item: GroupedRegistration): string => getRegistrationGroupDay(item.startGroup?.date)
+
+/** Whether the moves brought a numbered dog to another day or half of a day than it was on. */
+const changedStartPlace = (item: GroupedRegistration, before: GroupedRegistration | undefined): boolean => {
+  if (!before || !item.startGroup) return false
+  const key = getRegistrationGroupKey(item)
+  return (
+    isParticipantGroup(key) &&
+    key !== getRegistrationGroupKey(before) &&
+    key !== deriveParticipantGroupKey(item.startGroup)
+  )
+}
+
+/**
+ * The published start placements after the moves (KOE-1705). A dog moved within its day keeps its number
+ * under the new time. One moved to another day takes its number along, which no other dog of the trial
+ * holds, only when that day of its class already has numbers. Otherwise the number is released and the
+ * dog gets one in that day's draw: a single number there would make the whole day read as drawn. The
+ * dogs that change day do not count for each other, so the order of the moves does not matter. A
+ * cancelled dog keeps its placement, as its row stays on its day.
+ */
+const moveStartGroups = (source: readonly GroupedRegistration[], items: readonly GroupedRegistration[]): void => {
+  const sourceById = new Map(source.map((item) => [item.id, item]))
+  const moved = items.filter((item) => changedStartPlace(item, sourceById.get(item.id)))
+  const newcomers = new Set(moved.filter((item) => startDay(item) !== getRegistrationGroupDay(item.group?.date)))
+  const holders = items.filter((item) => item.startGroup && !item.cancelled && !newcomers.has(item))
+
+  for (const item of moved) {
+    const { group, startGroup } = item
+    const day = getRegistrationGroupDay(group?.date)
+    const goesAlong =
+      !newcomers.has(item) || holders.some((holder) => holder.class === item.class && startDay(holder) === day)
+    if (group && startGroup && goesAlong) item.startGroup = { ...group, number: startGroup.number }
+    else delete item.startGroup
+  }
+}
+
 /**
  * Applies placement commands and normalizes the affected snapshot. This is
  * deliberately pure so the admin UI and Lambda persist exactly the same
@@ -143,6 +180,7 @@ export const applyRegistrationGroupMoves = <T extends GroupedRegistration>(
     }
   }
 
+  moveStartGroups(source, items)
   normalizeRegistrationGroups(items, event)
 
   return {

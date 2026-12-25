@@ -131,6 +131,10 @@ export const startNumberSavedAudit = (number: number, previous?: number) =>
     ? auditMessage('audit.messages.startNumberSaved', { number })
     : auditMessage('audit.messages.startNumberChanged', { number, previous })
 
+/** The number went along to another day or half of a day as its dog was moved there (KOE-1705). */
+export const startNumberMovedAudit = (number: number, { date, time }: { date?: string; time?: string }) =>
+  auditMessage('audit.messages.startNumberMoved', { number, ...(date ? dayParams('', date, time) : {}) })
+
 interface StartNumbersScope {
   /** The day, yyyy-MM-dd (KOE-1304). */
   date?: string

@@ -1,7 +1,12 @@
 import type { AuditMessage } from '../../lib/audit'
 import type { StartNumbersTime } from '../../lib/event'
 import type { ClassKey, JsonConfirmedEvent, JsonRegistration, Patch, StartNumbersDayScope } from '../../types'
-import { startNumberPublishedAudit, startNumberReleasedAudit, startNumberSavedAudit } from '../../lib/audit'
+import {
+  startNumberMovedAudit,
+  startNumberPublishedAudit,
+  startNumberReleasedAudit,
+  startNumberSavedAudit,
+} from '../../lib/audit'
 import {
   eventDayKey,
   foldDayScope,
@@ -157,9 +162,11 @@ const publishStartNumber = async (
  * refuses `SET startGroup = :undefined`, and `null` in the patch is what tells the clients'
  * patchMerge to delete the field rather than skip it.
  *
- * Two roads lead here. A dog moved back to the reserve list releases its number on the move
+ * Three roads lead here. A dog moved back to the reserve list releases its number on the move
  * (KOE-1428): it will not start under it, and a number held by a dog off the list was unusable by
- * anyone and, on the reserve list, looked like the dog's still. A cancelled dog keeps its number
+ * anyone and, on the reserve list, looked like the dog's still. A dog
+ * moved to a day of its class that has no numbers yet releases it too (KOE-1705) and gets one in that
+ * day's draw. A cancelled dog keeps its number
  * for the POISSA row and releases it only when the secretary hands the number to another dog.
  */
 export const releaseStartNumber = async (
@@ -171,6 +178,16 @@ export const releaseStartNumber = async (
   await removeRegistrationField(eventId, registration.id, 'startGroup')
   await auditStartNumber(registration, startNumberReleasedAudit(number), user)
   return { id: registration.id, startGroup: null }
+}
+
+/** Saves the placement a dog's published number took along to another day or half of a day (`applyRegistrationGroupMoves`). */
+export const moveStartNumber = async (
+  registration: JsonRegistration,
+  startGroup: NonNullable<JsonRegistration['startGroup']>,
+  user: string
+): Promise<void> => {
+  await updateRegistrationField(registration.eventId, registration.id, 'startGroup', startGroup)
+  await auditStartNumber(registration, startNumberMovedAudit(startGroup.number, startGroup), user)
 }
 
 /**

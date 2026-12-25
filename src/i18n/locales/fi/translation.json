@@ -98,6 +98,7 @@
       "startListHidden": "Starttilista piilotettu",
       "startListPublished": "Starttilista julkaistu",
       "startNumberChanged": "Starttinumero tallennettu: {{previous}} -> {{number}}",
+      "startNumberMoved": "Starttinumero {{number}} siirtyi koiran mukana: {{day}}",
       "startNumberPublished": "Starttinumero julkaistu: {{number}}",
       "startNumberReleased": "Starttinumero vapautettu: {{number}}",
       "startNumberSaved": "Starttinumero tallennettu: {{number}}",

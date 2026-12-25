@@ -98,6 +98,7 @@
       "startListHidden": "Start list hidden",
       "startListPublished": "Start list published",
       "startNumberChanged": "Start number saved: {{previous}} -> {{number}}",
+      "startNumberMoved": "Start number {{number}} moved with the dog: {{day}}",
       "startNumberPublished": "Start number published: {{number}}",
       "startNumberReleased": "Start number released: {{number}}",
       "startNumberSaved": "Start number saved: {{number}}",

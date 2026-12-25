@@ -207,7 +207,8 @@ poistettu, koska se on annettu vanhassa luokassa. Rasteilla pisteytettävässä 
 on poistettava ennen siirtoa luokkaan, jossa niitä ei jaeta. Kun koira siirretään varasijalle tai peruneisiin, sen tulos jää
 ennalleen. Jos koiraa ei voi tuloksensa vuoksi palauttaa osallistujiin toiseen päivään tai luokkaan,
 palauta se ensin entiseen, poista tulos ja siirrä koira vasta sitten. Kun tulokset on luovutettu
-ylituomarille, muutos, joka muuttaisi tuloksia, ei enää onnistu.
+ylituomarille, muutos, joka muuttaisi tuloksia, ei enää onnistu, eikä tuloksen saanutta koiraa voi
+siirtää toiseen päivään.
 
 **Keskeytys.** Kentästä *{t:results.interruption}* kirjataan, jos koirakon koe päättyi kesken.
 Taulukossa kenttä näkyy rivillä pelkkänä viivana, kunnes keskeytys valitaan.

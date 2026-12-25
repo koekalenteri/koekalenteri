@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: c87225
+sourceHash: e62fb9
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -203,7 +203,7 @@ reserve certificate (vara-SERT) must be removed before a move to a class that do
 cancelled, its result stays as it is. If a dog's result keeps it from coming back to the participants on
 another day or in another class, bring it back to the old one first, remove the result, and only then
 move the dog. Once the results have been handed over to the chief judge, a change that would alter the
-results can no longer be made.
+results can no longer be made, and a dog that has a result cannot be moved to another day.
 
 **Interruption.** The *{t:results.interruption}* field records a dog's trial that ended early. In the
 table the field shows as a lone dash on the row until an interruption is picked. In a

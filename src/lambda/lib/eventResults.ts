@@ -26,7 +26,7 @@ import { formatPoints, isOnPointStep, pointStep } from '../../lib/exerciseScorin
 import { makeArray } from '../../lib/judge'
 import { isResultsLocked } from '../../lib/kennelliittoResults'
 import { scoresAtPosts } from '../../lib/liveFormat'
-import { getRegistrationPlacement, isScorableRegistration } from '../../lib/registration'
+import { getRegistrationGroupDay, getRegistrationPlacement, isScorableRegistration } from '../../lib/registration'
 import {
   availableResultCodes,
   eliminatingFaults,
@@ -1246,11 +1246,21 @@ interface ResultMove {
 }
 
 /**
+ * Whether a dog with a result runs on another day after the move. Its result, its placement and the day
+ * sent to Kennelliitto are read by that day, so the move changes them though the result itself stays.
+ */
+const changesResultDay = (before: DogInTrial, after: DogInTrial): boolean =>
+  isScorableRegistration(after.registration) &&
+  getRegistrationGroupDay(getRegistrationPlacement(before.registration)?.date) !==
+    getRegistrationGroupDay(getRegistrationPlacement(after.registration)?.date)
+
+/**
  * The stored results through a move of dogs to another day, class, group or number (KOE-1705): the one
  * rule of every writer that moves them. The whole plan is made and checked here, before the caller writes
- * anything: a trial whose results are handed over does not change (423 `resultsLocked`), and a move that
- * would lose something recorded is refused (409 `resultMoveRefused`, naming the dogs) until the secretary
- * has removed it from the results. Unlike a change of the posts, there is no confirming it.
+ * anything: a trial whose results are handed over does not change, nor do the days its results are read
+ * by (423 `resultsLocked`), and a move that would lose something recorded is refused (409
+ * `resultMoveRefused`, naming the dogs) until the secretary has removed it from the results. Unlike a
+ * change of the posts, there is no confirming it.
  *
  * Answers the writes, for the caller to run before it writes the move: a move that stops halfway is
  * finished by making it again. They answer the patches for the open pages, one per dog changed.
@@ -1265,6 +1275,7 @@ export const planMovedResults = async ({
   const movedById = new Map(after.map((registration) => [registration.id, registration]))
   const plan: RecomputedResult[] = []
   const refused: MoveRefusedDog[] = []
+  let otherDay = false
 
   for (const registration of before) {
     const moved = movedById.get(registration.id)
@@ -1275,9 +1286,10 @@ export const planMovedResults = async ({
     const dog = refusedDog(registration, recomputed?.droppedExercises ?? [], resultOfItsClass(from, to))
     if (dog) refused.push(dog)
     if (recomputed) plan.push(recomputed)
+    otherDay ||= changesResultDay(from, to)
   }
 
-  if (plan.length === 0 && refused.length === 0) return async () => []
+  if (plan.length === 0 && refused.length === 0 && !otherDay) return async () => []
   if (await isEventLocked(event.id)) throw httpError(423, { error: 'resultsLocked' })
   if (refused.length > 0) {
     const body: ResultMoveRefusedBody = { dogs: refused, error: 'resultMoveRefused' }
