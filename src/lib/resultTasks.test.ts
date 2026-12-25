@@ -1,6 +1,7 @@
 import type { EventExercise, EventRotationGroup, JsonEventResultTask } from '../types'
 import { nowtTotals } from './results'
 import {
+  differingExercises,
   dogRound,
   editVersion,
   effectiveJudge,
@@ -227,6 +228,18 @@ describe('per-post entry, by the exercises the group does at the post (KOE-1665)
 
     it('has no version for a post nothing has scored', () => {
       expect(stationVersion(stored, [9])).toBeUndefined()
+    })
+  })
+
+  describe('differingExercises', () => {
+    it('names the exercises said differently, in number order, whatever order the scores are listed in', () => {
+      const other = [at(4, 0, 9, 'y'), at(3, 0, 13, 'y'), at(2, 1, 5, 'y'), at(1, 0, 17, 'y')]
+
+      expect(differingExercises([at(1, 0, 17, 'x'), at(2, 0, 5, 'x'), at(3, 0, 13, 'x')], other)).toEqual([2, 4])
+    })
+
+    it('reads an unscored slot as nothing recorded', () => {
+      expect(differingExercises([{ ...at(1, 0, 0, 'x'), points: null }], undefined)).toEqual([])
     })
   })
 

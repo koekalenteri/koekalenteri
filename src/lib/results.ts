@@ -28,7 +28,7 @@ import {
   getRegistrationPlacement,
   isScorableRegistration,
 } from './registration'
-import { dogRound, toScoredTasks } from './resultTasks'
+import { comparableTasks, dogRound, toScoredTasks } from './resultTasks'
 import { rotationDogOf, stationQueue } from './rotation'
 
 /**
@@ -569,7 +569,7 @@ export const sameEventResult = (a?: JsonEventResult, b?: JsonEventResult): boole
   // is compared, so leaving the task stamps in would make every retry look like a new result.
   const bare = ({ updatedAt: _at, updatedBy: _by, tasks, ...rest }: JsonEventResult) => ({
     ...rest,
-    ...(tasks ? { tasks: tasks.map(({ updatedAt: _a, updatedBy: _b, ...task }) => task) } : {}),
+    ...(tasks ? { tasks: comparableTasks(tasks) } : {}),
   })
 
   return !objectsDiffer(bare(a), bare(b))

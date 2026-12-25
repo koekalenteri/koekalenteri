@@ -95,6 +95,23 @@ describe('eventResults', () => {
       expect(mockAudit).not.toHaveBeenCalled()
     })
 
+    // The results page sends the exercise edited last at the end of the list (KOE-1707).
+    it('answers the same round as unchanged when its exercises come in another order', async () => {
+      const answer = await process(
+        [dog('reg-1', other)],
+        [
+          {
+            basedOn: 't0',
+            eventResult: { tasks: [task(2, 18), task(3, 16), task(4, 14), task(1, 17)] },
+            id: 'reg-1',
+          },
+        ]
+      )
+
+      expect(answer).toMatchObject({ conflicts: [], saved: [], unchanged: [{ eventResult: other, id: 'reg-1' }] })
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
     it("merges another post's save into this post's, and audits and patches the write that landed", async () => {
       const first: JsonEventResult = { tasks: [stamped(1, 17, 't1')], ...at('t1', 'Suorituspaikka 1') }
       registrations.store([dog('reg-1', first)])

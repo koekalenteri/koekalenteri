@@ -1254,6 +1254,7 @@
       "team": "Koirakko"
     },
     "conflictInfo": "Näitä tuloksia on muutettu muualla sillä välin. Valitse kumpi jää voimaan.",
+    "conflictJudge": "tuomari {{judge}}",
     "conflictMine": "Sinun: {{result}}",
     "conflictNothing": "ei kirjausta",
     "conflictResolve": "Tallenna valinnat",

@@ -1254,6 +1254,7 @@
       "team": "Team"
     },
     "conflictInfo": "These results were changed elsewhere in the meantime. Choose which one stands.",
+    "conflictJudge": "judge {{judge}}",
     "conflictMine": "Yours: {{result}}",
     "conflictNothing": "nothing recorded",
     "conflictResolve": "Save choices",

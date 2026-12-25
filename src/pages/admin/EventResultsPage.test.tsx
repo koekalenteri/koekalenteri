@@ -2013,6 +2013,161 @@ describe('EventResultsPage', () => {
     expect(within(rowFor('Ensimmainen')).getAllByRole('textbox')[0]).toHaveValue('20')
   })
 
+  describe('the version the secretary let stand (KOE-1707)', () => {
+    const at = '2026-09-12T10:00:00.000Z'
+    const task = (exercise: number, part: number, points: number) => ({
+      exercise,
+      part,
+      points,
+      updatedAt: at,
+      updatedBy: 'Toinen sihteeri',
+    })
+    /** What another secretary saved of a dog, both posts' exercises, as the server's conflict carries it. */
+    const stored = {
+      points: 27,
+      tasks: [task(1, 0, 12), task(2, 0, 8), task(2, 1, 7)],
+      updatedAt: at,
+      updatedBy: 'Toinen sihteeri',
+    }
+    const conflictOn = (...ids: string[]) =>
+      new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+        conflicts: ids.map((id) => ({ id, stored, submitted: { points: 20, updatedAt: at, updatedBy: 'Sihteeri' } })),
+        error: 'resultConflict',
+        saved: [],
+        unchanged: [],
+      })
+    const inputsOf = (dog: string) => within(rowFor(dog)).getAllByRole('textbox')
+    const click = async (user: UserEvent, name: string) => {
+      await user.click(screen.getByRole('button', { name }))
+      await flushPromises()
+    }
+    const pickScope = async (user: UserEvent, name: string) => {
+      await user.click(screen.getByLabelText('results.scope'))
+      await user.click(screen.getByRole('option', { name }))
+      await flushPromises()
+    }
+    const render = async (registrations = registrationsToEventWithStations) => {
+      const { i18n } = useTranslation()
+      vi.mocked(putEventResults).mockClear()
+      const { user } = await renderScoringPage(i18n.language as Language, registrations)
+      await flushPromises()
+      return user
+    }
+
+    it('shows on the row at once, and the next save is based on it', async () => {
+      vi.mocked(putEventResults).mockRejectedValueOnce(conflictOn('run-1'))
+      const user = await render()
+
+      await score(user, inputsOf('Ensimmainen')[0], '20')
+      await click(user, 'results.save')
+      await click(user, 'results.conflictResolve')
+
+      expect(inputsOf('Ensimmainen').map((input) => input.getAttribute('value'))).toEqual(['12', '8', '7'])
+      expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+
+      await user.clear(inputsOf('Ensimmainen')[0])
+      await score(user, inputsOf('Ensimmainen')[0], '13')
+      await click(user, 'results.save')
+
+      const [, submissions] = vi.mocked(putEventResults).mock.lastCall ?? []
+      expect(submissions).toEqual([
+        expect.objectContaining({
+          basedOn: new Date(at),
+          eventResult: expect.objectContaining({
+            tasks: expect.arrayContaining([
+              expect.objectContaining({ exercise: 1, points: 13 }),
+              expect.objectContaining({ exercise: 2, part: 0, points: 8 }),
+              expect.objectContaining({ exercise: 2, part: 1, points: 7 }),
+            ]),
+          }),
+          id: 'run-1',
+        }),
+      ])
+    })
+
+    it("holds the other posts' scores too when chosen in a post's own view", async () => {
+      vi.mocked(putEventResults).mockRejectedValueOnce(conflictOn('run-1'))
+      const user = await render()
+      await pickScope(user, 'event.station 2')
+
+      await score(user, inputsOf('Ensimmainen')[0], '5')
+      await click(user, 'results.save')
+      await click(user, 'results.conflictResolve')
+
+      expect(screen.queryByText('results.heldScores')).not.toBeInTheDocument()
+      await pickScope(user, 'results.scopeAll')
+      expect(inputsOf('Ensimmainen').map((input) => input.getAttribute('value'))).toEqual(['12', '8', '7'])
+    })
+
+    it('is settled also when the save of another dog of the dialog fails, which alone stays in it', async () => {
+      expectConsoleOutput(/reportError .*500/)
+      vi.mocked(putEventResults)
+        .mockRejectedValueOnce(conflictOn('run-1', 'run-2'))
+        .mockRejectedValueOnce(new APIError(new Response(null, { status: 500, statusText: 'Internal' }), 'boom'))
+      const user = await render()
+
+      await score(user, inputsOf('Ensimmainen')[0], '20')
+      await score(user, inputsOf('Toinen')[0], '19')
+      await click(user, 'results.save')
+      await user.click(screen.getAllByRole('radio', { name: /results\.conflictMine/ })[1])
+      await click(user, 'results.conflictResolve')
+
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByText('Toinen')).toBeInTheDocument()
+      expect(within(dialog).queryByText('Ensimmainen')).not.toBeInTheDocument()
+
+      await click(user, 'cancel')
+      expect(inputsOf('Ensimmainen').map((input) => input.getAttribute('value'))).toEqual(['12', '8', '7'])
+      expect(inputsOf('Toinen')[0]).toHaveValue('19')
+    })
+
+    it('goes on the row beside the save of a dog the secretary overruled for, and says only that it was saved', async () => {
+      const saved = { ...stored, tasks: [task(1, 0, 19)], updatedAt: new Date(at), updatedBy: 'Sihteeri' }
+      vi.mocked(putEventResults)
+        .mockRejectedValueOnce(conflictOn('run-1', 'run-2'))
+        .mockResolvedValueOnce({
+          conflicts: [],
+          saved: [
+            {
+              eventResult: { ...saved, tasks: saved.tasks.map((item) => ({ ...item, updatedAt: new Date(at) })) },
+              id: 'run-2',
+            },
+          ],
+          unchanged: [],
+        })
+      const user = await render()
+
+      await score(user, inputsOf('Ensimmainen')[0], '20')
+      await score(user, inputsOf('Toinen')[0], '19')
+      await click(user, 'results.save')
+      await user.click(screen.getAllByRole('radio', { name: /results\.conflictMine/ })[1])
+      await click(user, 'results.conflictResolve')
+
+      const [, submissions] = vi.mocked(putEventResults).mock.lastCall ?? []
+      expect(submissions?.map(({ id }) => id)).toEqual(['run-2'])
+      expect(screen.getAllByText('results.saved')).toHaveLength(1)
+      expect(screen.queryByText('results.alreadySaved')).not.toBeInTheDocument()
+      expect(screen.queryByText('results.heldScores')).not.toBeInTheDocument()
+      expect(inputsOf('Ensimmainen').map((input) => input.getAttribute('value'))).toEqual(['12', '8', '7'])
+      expect(inputsOf('Toinen')[0]).toHaveValue('19')
+      expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
+    })
+
+    it('is asked of a dog of another class by its name', async () => {
+      vi.mocked(putEventResults).mockRejectedValueOnce(conflictOn('run-1'))
+      const user = await render(
+        registrationsToEventWithStations.map((reg) => (reg.id === 'run-2' ? { ...reg, class: 'AVO' } : reg))
+      )
+
+      await score(user, inputsOf('Ensimmainen')[0], '20')
+      await user.click(screen.getByRole('tab', { name: 'AVO' }))
+      await flushPromises()
+      await click(user, 'results.save')
+
+      expect(within(screen.getByRole('dialog')).getByText('Ensimmainen')).toBeInTheDocument()
+    })
+  })
+
   it('offers no scope selector for an event type that is not scored at posts', async () => {
     const { i18n } = useTranslation()
     await renderPage(i18n.language as Language)

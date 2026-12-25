@@ -35,6 +35,7 @@ import { isTestEnv } from '@/lib/env'
 import { latestCollectionUpdate, reconcileCollection } from '@/lib/incremental'
 import { createPatchOperations } from '@/lib/patch'
 import { GROUP_KEY_CANCELLED, withoutAdminProtectedFields, withRegistrationOverrides } from '@/lib/registration'
+import { writtenLater } from '@/lib/resultTasks'
 import { applyPatchesById, isObject } from '@/lib/utils'
 import { toRegistration } from '@/lib/wire'
 import { validIdTokenAtom } from '@/pages/state'
@@ -102,7 +103,8 @@ const notifyGroupMoveResult = (
 /**
  * Fold results the server has just stored into the event's registrations, so the screen that saved
  * them shows them stored without waiting for its own write to come back over the socket — and shows
- * them at all where no socket subscription is delivering it (KOE-1259 testing found both).
+ * them at all where no socket subscription is delivering it (KOE-1259 testing found both). A row the socket
+ * has meanwhile brought a later write to keeps that one (KOE-1707).
  */
 export const useStoreEventResults = (eventId: string) =>
   useAtomCallback(
@@ -114,7 +116,8 @@ export const useStoreEventResults = (eventId: string) =>
           adminEventRegistrationsAtom(eventId),
           registrations.map((registration) => {
             const written = stored.find((item) => item.id === registration.id)
-            return written ? { ...registration, eventResult: written.eventResult } : registration
+            if (!written || writtenLater(registration.eventResult ?? {}, written.eventResult)) return registration
+            return { ...registration, eventResult: written.eventResult }
           })
         )
       },

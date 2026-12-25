@@ -63,3 +63,58 @@ it("shows a post's own scores and how the round ended, on a phone (KOE-1697)", a
   await expect.element(screen.getByText('Sinun: Rasti 1: 18 p')).toBeVisible()
   await expect(screen.getByRole('dialog')).toMatchScreenshot('results-conflict-post')
 })
+
+it('shows what two versions of a whole round disagree on, on a phone (KOE-1707)', async () => {
+  await page.viewport(390, 700)
+  const at = new Date('2026-10-21T10:00:00Z')
+  const round = (...points: number[]) =>
+    points.map((score, index) => ({ exercise: index + 1, part: 0, points: score, updatedAt: at }))
+  const [first, second] = [
+    { id: 1, name: 'Tuomari 1' },
+    { id: 2, name: 'Tuomari 2' },
+  ]
+  const judgedBy = (judge: typeof first) => round(17, 18, 16, 14).map((task) => ({ ...task, judge }))
+  const screen = await render(
+    <ThemeProvider theme={theme}>
+      <ConflictDialog
+        choices={{ judged: 'mine' }}
+        conflicts={[
+          {
+            id: 'scored',
+            stored: {
+              points: 60,
+              result: 'ALO0',
+              retirement: { cause: 'judgeStopped', exercise: 4 },
+              tasks: round(15, 15, 16, 14),
+              updatedAt: at,
+              updatedBy: 'Toinen sihteeri',
+            },
+            submitted: { points: 60, result: 'ALO2', tasks: round(20, 10, 16, 14), updatedAt: at },
+          },
+          {
+            id: 'judged',
+            stored: {
+              points: 65,
+              result: 'ALO1',
+              tasks: judgedBy(first).with(1, { ...round(17, 18)[1], judge: second }),
+              updatedAt: at,
+              updatedBy: 'Toinen sihteeri',
+            },
+            submitted: { points: 65, result: 'ALO1', tasks: judgedBy(first), updatedAt: at },
+          },
+        ]}
+        event={{ eventType: 'NOWT' }}
+        onChoose={noop}
+        onClose={noop}
+        onResolve={async () => {}}
+        registrations={[
+          { class: 'ALO', dog: { name: 'Rekku' }, id: 'scored' },
+          { class: 'ALO', dog: { name: 'Halli' }, id: 'judged' },
+        ]}
+      />
+    </ThemeProvider>
+  )
+
+  await expect.element(screen.getByText('Sinun: ALO2 · 60 p · Rasti 1: 20 p · Rasti 2: 10 p')).toBeVisible()
+  await expect(screen.getByRole('dialog')).toMatchScreenshot('results-conflict-whole-round')
+})
