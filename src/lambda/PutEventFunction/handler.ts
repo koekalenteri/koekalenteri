@@ -736,8 +736,10 @@ const putEventLambda = lambda('putEvent', async (event) => {
     item.entryOrigEndDate = existing.entryEndDate
   }
 
+  // A copy also when the patch changes nothing and `patchMerge` answers with `existing` itself: the merged
+  // event is written to below, and what only the server writes is restored on it from `existing` (KOE-1772).
   const merged =
-    existing && patchRequest ? patchMerge(existing, item) : ({ ...existing, ...item } as JsonConfirmedEvent)
+    existing && patchRequest ? { ...patchMerge(existing, item) } : ({ ...existing, ...item } as JsonConfirmedEvent)
   // A whole-event save clears the followed type with a null as a patch does: absent, never stored null.
   if (merged.officialFormat === null) delete merged.officialFormat
   // A classless trial keys its links and attachment by its format, which a change of the followed

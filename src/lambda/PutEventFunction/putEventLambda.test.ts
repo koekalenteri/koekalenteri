@@ -130,6 +130,7 @@ const updateRegistrationsMock = updateRegistrations as import('vitest').Mock<typ
 const { CONFIG } = await import('../config')
 const { default: putEventLambda } = await import('./handler')
 const { processResultSubmissions } = await import('../lib/eventResults')
+const { createPatch } = await import('../lib/patch')
 const { buildKcResult, KC_STATE_HANDED_OVER } = await import('../../lib/kennelliittoResults')
 const { deriveNowtResult, formatEventResult, nowtTotals, placementsFor } = await import('../../lib/results')
 const { dogRound, isResultTasksDroppedBody, toScoredTasks } = await import('../../lib/resultTasks')
@@ -1036,6 +1037,108 @@ describe('putEventLambda', () => {
       expect.anything(),
       expect.not.objectContaining({ startNumbersPublished: expect.anything() })
     )
+  })
+
+  // A second quick press of a publish button repeats what the first one stored, and a form may be saved as it was.
+  describe('a PATCH that changes nothing (KOE-1772)', () => {
+    const turns = [
+      {
+        dogs: [{ name: 'Dog', number: 1 }],
+        id: 'turn-1',
+        registrationIds: ['run-1'],
+        startedAt: '2025-06-01T08:00:00.000Z',
+        stationId: 'post-1',
+      },
+    ]
+    const classes: JsonDogEvent['classes'] = [
+      { class: 'ALO', date: '2025-06-01' },
+      { class: 'AVO', date: '2025-06-01' },
+    ]
+    const published: JsonDogEvent = { ...mockEvent, startListPublished: true, state: 'invited' }
+    const publishedByClass: JsonDogEvent = {
+      ...mockEvent,
+      classes,
+      startListPublished: { ALO: true, AVO: false },
+      state: 'invited',
+    }
+    /** The stamps every save writes. */
+    const stamps = {
+      modifiedAt: '2025-03-22T10:45:33.000Z',
+      modifiedBy: 'Test User',
+      updatedAt: '2025-03-22T10:45:33.000Z',
+    }
+
+    /** Saves the patch over the stored event: the answer, and the fields the write sets and removes. */
+    const save = async (stored: JsonDogEvent, patch: Patch<JsonDogEvent>) => {
+      let written: Pick<ReturnType<typeof createPatch>, 'remove' | 'set'> | undefined
+      signIn(mockSecretary)
+      getEventMock.mockResolvedValueOnce(structuredClone(stored))
+      patchEventMock.mockImplementationOnce(async (_id, before, next) => {
+        const { remove, set } = createPatch(next, before)
+        written = { remove, set }
+        return { event: next }
+      })
+      const res = await putEventLambda(constructAPIGwEvent({ id: 'existing', ...patch }, { method: 'PATCH' }))
+      return { body: JSON.parse(res.body), status: res.statusCode, written }
+    }
+
+    it.each<[string, JsonDogEvent]>([
+      ['the start numbers of a classless event unpublished', { ...published, startNumbersPublished: false }],
+      [
+        'the start numbers of every class unpublished',
+        { ...publishedByClass, startListPublished: { ALO: true, AVO: true }, startNumbersPublished: false },
+      ],
+      [
+        'the start numbers as published by class and by day',
+        { ...publishedByClass, startNumbersPublished: { ALO: ['2025-06-01/ap'], AVO: false } },
+      ],
+      ['the live timeline', { ...published, startNumbersPublished: false, turns }],
+      [
+        'what Kennelliitto said of the trial',
+        {
+          ...published,
+          kcState: { code: 1253, name: 'Ylituomarin hyväksyttäväksi', readAt: '2025-06-02T10:00:00.000Z' },
+          startNumbersPublished: false,
+        },
+      ],
+    ])('keeps %s when the stored start list state is sent again', async (_name, stored) => {
+      const { body, status, written } = await save(stored, { startListPublished: stored.startListPublished })
+
+      expect(status).toBe(200)
+      expect(written).toEqual({ remove: undefined, set: stamps })
+      expect(body).toEqual({ ...stored, ...stamps })
+    })
+
+    it.each(['registrationGroupsLock', 'registrationPaymentsLock'] as const)(
+      'keeps the %s, and does not answer with it',
+      async (lock) => {
+        const stored: JsonDogEvent = { ...published, startNumbersPublished: false }
+        const { body, status, written } = await save(
+          { ...stored, [lock]: { expiresAt: Date.now() + 60_000, token: 'server-owned' } },
+          { startListPublished: true }
+        )
+
+        expect(status).toBe(200)
+        expect(written).toEqual({ remove: undefined, set: stamps })
+        expect(body).toEqual({ ...stored, ...stamps })
+      }
+    )
+
+    it('keeps the start numbers unpublished when the patch holds nothing but the id', async () => {
+      // Without the field the numbers read as published (KOE-1006).
+      const { written } = await save({ ...published, startNumbersPublished: false }, {})
+
+      expect(written).toEqual({ remove: undefined, set: stamps })
+    })
+
+    it.each<[string, JsonDogEvent, JsonDogEvent['startNumbersPublished']]>([
+      ['a classless event', published, true],
+      ['the classes', publishedByClass, { ALO: true, AVO: false }],
+    ])('still freezes the absent start number state of %s (KOE-1266)', async (_name, stored, startNumbersPublished) => {
+      const { written } = await save(stored, { startListPublished: stored.startListPublished })
+
+      expect(written).toEqual({ remove: undefined, set: { ...stamps, startNumbersPublished } })
+    })
   })
 
   it('should reject an event edit based on stale modification data', async () => {
