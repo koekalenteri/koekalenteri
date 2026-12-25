@@ -71,7 +71,7 @@ export const registrationBodySchema = objectOf({
   payer: maybe(objectOf(person)),
   priorityByInvitation: maybe(bool),
   qualifyingResults: maybe(arrayOf(unknown())),
-  reserve: maybe(oneOf(['ANY', 'DAY', 'WEEK', 'NO', ''])),
+  reserve: maybe(oneOf(['ANY', 'DAY', 'THREE_DAYS', 'WEEK', 'NO', ''])),
   results: maybe(arrayOf(testResult)),
   /**
    * The team named at entry (KOE-1721); where it may be written is `entryTeamError`'s. The object keeps

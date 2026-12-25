@@ -1170,6 +1170,7 @@
       "ANY": "On the day of the trial",
       "DAY": "Yes, by day's notice",
       "NO": "I do not want to be on the reserve list",
+      "THREE_DAYS": "Yes, by three days' notice",
       "WEEK": "Yes, by week's notice"
     },
     "reserveHelp": "Select how short a notice you can still attend the trial if you get a place from the reserve list.",

@@ -1977,7 +1977,7 @@ describe('putRegistrationLabmda', () => {
     expect(res.statusCode).toEqual(400)
     expect(JSON.parse(res.body).errors).toEqual([
       { field: 'notes', message: 'must be a string' },
-      { field: 'reserve', message: 'must be one of: ANY, DAY, WEEK, NO, ' },
+      { field: 'reserve', message: 'must be one of: ANY, DAY, THREE_DAYS, WEEK, NO, ' },
     ])
   })
 
