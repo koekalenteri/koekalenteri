@@ -15,6 +15,7 @@ import { RefundDailog as RefundDialog } from './RefundDialog'
 const payment: Transaction = {
   amount: 5000,
   createdAt: new Date('2026-01-01T12:00:00Z'),
+  payerName: 'Owner Name',
   provider: 'nordea',
   reference: 'ref-123',
   stamp: 'stamp-123',
@@ -65,6 +66,25 @@ it('lines up the transaction amount and the handling cost with the currency', as
   // The dialog renders through a portal, so the capture is the dialog itself, not a frame around it.
   await expect.element(screen.getByText('50,00 €').first()).toBeVisible()
   await expect(screen.getByRole('dialog')).toMatchScreenshot('refund-dialog-open')
+})
+
+// The payer was edited after the payment (KOE-1765): the dialog names the payment's payer and the
+// entry's present one, whom Paytrail asks for the account number of an email refund.
+it('names the payer of the payment beside the payer the entry has now', async () => {
+  mockTransactions.current = [{ ...itemisedPayment, payerName: 'Maija Maksaja' }]
+  const screen = await renderOpen()
+
+  await expect.element(screen.getByText('Maksajaksi merkitty: Maija Maksaja')).toBeVisible()
+  await expect(screen.getByRole('dialog')).toMatchScreenshot('refund-dialog-payer-changed')
+})
+
+// An older payment records no payer: the entry's present one is not shown as if it did (KOE-1765).
+it('says when the payment records no payer', async () => {
+  mockTransactions.current = [{ ...itemisedPayment, payerName: undefined }]
+  const screen = await renderOpen()
+
+  await expect.element(screen.getByText('Maksulle ei ole tallennettu maksajaa.')).toBeVisible()
+  await expect(screen.getByRole('dialog')).toMatchScreenshot('refund-dialog-payer-not-recorded')
 })
 
 // The guide's English page shows the dialog in English (KOE-1437).

@@ -394,6 +394,70 @@ describe('refundSuccessLambda', () => {
     expect(mockResponse).toHaveBeenCalledWith(200, undefined, event)
   })
 
+  // The mail goes to the entry's current payer, who may be another person than the payment's (KOE-1765).
+  it("names the refund's payer on the audit row and keeps the name out of the mail", async () => {
+    mockReadTransaction.mockResolvedValue({ ...mockTransaction, payerName: 'Maija Maksaja' })
+
+    await refundSuccessLambda(event)
+
+    expect(mockAudit).toHaveBeenCalledWith({
+      auditKey: 'event123:reg456',
+      messageKey: 'audit.messages.refundWithPayer',
+      messageParams: { amount: '10,00\u00A0€', payer: 'Maija Maksaja', provider: 'Paytrail' },
+      user: 'Test User',
+    })
+    expect(mockSendTemplatedMail).toHaveBeenCalledWith(
+      'refund',
+      'fi',
+      expect.any(String),
+      ['payer@example.com'],
+      expect.not.objectContaining({ payerName: expect.anything() }),
+      expect.anything()
+    )
+  })
+
+  // An email refund stored whom Paytrail asked for the account; an edit of the payer since does not move it.
+  it('names the person an email refund went to, whoever the payer of the entry is by now (KOE-1765)', async () => {
+    mockReadTransaction.mockResolvedValue({
+      ...mockTransaction,
+      payerName: 'Pekka Puoliso',
+      provider: 'email refund',
+    })
+    mockGetRegistration.mockResolvedValue({
+      ...structuredClone(mockRegistration),
+      payer: { email: 'payer@example.com', name: 'Uusi Maksaja' },
+    })
+
+    await refundSuccessLambda(event)
+
+    expect(mockAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageKey: 'audit.messages.refundWithPayer',
+        messageParams: expect.objectContaining({ payer: 'Pekka Puoliso' }),
+      })
+    )
+  })
+
+  it.each([
+    ['stored without a name', mockTransaction],
+    ['it finds missing', null],
+  ])("names no one for a refund %s, not the entry's payer of today (KOE-1765)", async (_name, stored) => {
+    mockReadTransaction.mockResolvedValue(stored)
+    mockGetRegistration.mockResolvedValue({
+      ...structuredClone(mockRegistration),
+      payer: { email: 'payer@example.com', name: 'Pekka Puoliso' },
+    })
+
+    await refundSuccessLambda(event)
+
+    expect(mockAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageKey: 'audit.messages.refund',
+        messageParams: { amount: '10,00\u00A0€', provider: 'Paytrail' },
+      })
+    )
+  })
+
   // The picture is built from the row as stored, and a failed push is logged without failing the
   // callback: both are publishParticipantPayments' own (lib/payment.test.ts, ws/actions.test.ts).
   it('tells the entrant the refund once it is applied (KOE-1553)', async () => {

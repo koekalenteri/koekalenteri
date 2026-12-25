@@ -34,6 +34,7 @@ import { reportError } from '@/lib/client/error'
 import { isTestEnv } from '@/lib/env'
 import { latestCollectionUpdate, reconcileCollection } from '@/lib/incremental'
 import { createPatchOperations } from '@/lib/patch'
+import { EMAIL_REFUND_PROVIDER } from '@/lib/payment'
 import { GROUP_KEY_CANCELLED, withoutAdminProtectedFields, withRegistrationOverrides } from '@/lib/registration'
 import { applyPatchesById, isObject } from '@/lib/utils'
 import { toRegistration } from '@/lib/wire'
@@ -612,7 +613,7 @@ export const useAdminRegistrationActions = (eventId: string) => {
         // PaymentIcon/RegistrationTooltipContent instead, and refundStatus is left alone (KOE-1529).
         // The server ADDs to openRefunds for every refund it creates, synchronous ones included --
         // only refundStatus SUCCESS is withheld for a pending or emailed one.
-        const isPendingRefund = result.status === 'pending' || result.provider === 'email refund'
+        const isPendingRefund = result.status === 'pending' || result.provider === EMAIL_REFUND_PROVIDER
         updateAdminRegistration({
           ...listed,
           openRefunds: [...(listed.openRefunds ?? []), result.transactionId],

@@ -20,7 +20,7 @@ import {
   paytrailRefusalBody,
   STALE_PENDING_PAYMENT_AGE_MS,
 } from '../../lib/payment'
-import { isDuplicatePayment, registrationActor } from '../../lib/registration'
+import { isDuplicatePayment, registrationActor, trimmedName } from '../../lib/registration'
 import { paymentCreateSchema } from '../../lib/schema/payment'
 import { splitName } from '../../lib/string'
 import { mapWithConcurrency } from '../../lib/utils'
@@ -255,6 +255,7 @@ const paymentCreateLambda = lambda('paymentCreate', async (event) => {
     bankReference: result.reference,
     createdAt: new Date().toISOString(),
     items,
+    payerName: trimmedName(registration.payer),
     paymentResponse: result,
     reference,
     stamp,

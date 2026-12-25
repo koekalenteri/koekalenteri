@@ -29,6 +29,7 @@ import {
   invitationAwaitingPaymentAudit,
   mergeAuditTrail,
   paymentAudit,
+  refundAudit,
   refundPaytrailFailedAudit,
   registrationAddedAudit,
   registrationCancelledAudit,
@@ -331,6 +332,9 @@ const messages: Array<[string, AuditMessage & Pick<JsonAuditRecord, 'changes'>]>
   ['refund', paymentAudit('refund', 'Nordea', '19,00 €')],
   ['refundFailed', paymentAudit('refundFailed', 'Nordea', '19,00 €')],
   ['refundPending', paymentAudit('refundPending', 'Nordea', '19,00 €')],
+  ['refundWithPayer', refundAudit('refund', 'Nordea', '19,00 €', 'Maija Maksaja')],
+  ['refundPendingWithPayer', refundAudit('refundPending', 'Nordea', '19,00 €', 'Maija Maksaja')],
+  ['refund (no payer known)', refundAudit('refund', 'Nordea', '19,00 €')],
   ['paymentDuplicate', duplicatePaymentAudit('Nordea', '19,00 €', 'reg-2')],
   ['paymentDuplicateOther', duplicatePaymentOfOtherAudit('Nordea', '19,00 €', 'reg-1')],
   ['refundPaytrailFailed', refundPaytrailFailedAudit(400, 'Revert failed')],
@@ -442,6 +446,13 @@ describe('formatAuditMessage', () => {
     ],
     [registrationCancelledAudit(), 'Ilmoittautuminen peruttiin, syy: (ei täytetty)'],
     [refundPaytrailFailedAudit(500), 'Maksun palautus epäonnistui Paytrailissa (500): Tuntematon virhe'],
+    [
+      refundAudit('refund', 'Nordea', '19,00 €', 'Maija Maksaja'),
+      'Palautus (Nordea), 19,00 €, maksajaksi merkitty: Maija Maksaja',
+    ],
+    // A row written before the payer was kept, or without one, reads as it always did (KOE-1765).
+    [refundAudit('refund', 'Nordea', '19,00 €'), 'Palautus (Nordea), 19,00 €'],
+    [refundAudit('refundPending', 'Nordea', '19,00 €'), 'Palautus on kesken (Nordea), 19,00 €'],
     [
       emailDeliveryFailedAudit({ email: 'a@example.com', status: 'complaint' }),
       'Sähköpostin toimitus epäonnistui (merkittiin roskapostiksi): a@example.com',

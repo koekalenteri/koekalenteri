@@ -437,6 +437,35 @@ export const transactionActor = (transaction: Pick<JsonTransaction, 'user' | 'us
   ...(transaction.userSource ? { source: transaction.userSource } : {}),
 })
 
+/** The provider of a refund Paytrail makes to an account it asks for by email, not to the payment method. */
+export const EMAIL_REFUND_PROVIDER = 'email refund'
+
+/**
+ * Whom a payment came from, or a refund goes to, as the transaction records it; undefined when it
+ * records no one. The entry's payer of today is no substitute: it may have been edited since (KOE-1765).
+ *
+ * A payment stored before `payerName` names its payer only when it was started without a login in
+ * 2.0.0 or later, which is when `userSource` came: `user` is then the name `getRegistrationActorName`
+ * took from the entry as it was (`anonymous` when the entry named no one).
+ */
+export const paymentPayerName = ({
+  payerName,
+  user,
+  userSource,
+}: Pick<JsonTransaction, 'payerName' | 'user' | 'userSource'>): string | undefined => {
+  const actor = userSource === 'registration' && user !== 'anonymous' ? user : undefined
+  return payerName?.trim() || actor?.trim() || undefined
+}
+
+/**
+ * A transaction as email template data. The mail goes to the entry's current payer, so the name the
+ * transaction records, which may be an earlier payer's, stays out of what a template can print.
+ */
+export const transactionTemplateData = <T extends JsonTransaction>({
+  payerName: _payerName,
+  ...data
+}: T): Omit<T, 'payerName'> => data
+
 /**
  * The `message` of a Paytrail error answered as JSON, or nothing when the answer was something else.
  * The payment page shows only this: any other error text it gets is the API's own (KOE-1511).

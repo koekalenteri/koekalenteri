@@ -629,6 +629,19 @@ describe('paymentCreateLambda', () => {
     )
   })
 
+  it('records the payer the payment was made for, whoever is logged in (KOE-1765)', async () => {
+    mockAuthorize.mockResolvedValue({ id: 'user123', name: 'Test User' })
+
+    await paymentCreateLambda(event)
+
+    expect(mockCreatePaymentTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ payerName: 'Test Payer', user: 'Test User' }),
+      'event123',
+      'reg456',
+      expect.any(String)
+    )
+  })
+
   it('does not mark a logged-in user as named from the registration', async () => {
     mockAuthorize.mockResolvedValue({ id: 'user123', name: 'Test User' })
 

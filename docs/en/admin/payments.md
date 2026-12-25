@@ -15,7 +15,7 @@ covers:
   - src/lambda/PaymentCreateFunction/**
   - src/lambda/GetDuplicatePaymentsFunction/**
   - src/lambda/RefundCreateFunction/**
-sourceHash: a4e9af
+sourceHash: 91b2f3
 ---
 
 Koekalenteri is a web shop: the entrant pays the entry fee in the calendar, and the money goes
@@ -55,8 +55,20 @@ The trial secretary refunds a payment straight from the calendar: from the entry
 **{t:registration.actions.refundPayment}**. The refund goes to the payment method the payment came
 from, and the club can keep a handling fee of the amount put in the
 *{t:registration.refundDialog.handlingCost}* field. With some payment methods Paytrail asks the
-entrant for an account number by email, and the refund shows as pending until the entrant has
+entry's payer for an account number by email, and the refund shows as pending until the payer has
 answered.
+
+Once a payment is selected, the dialog says who is marked as its payer. The name is the one the entry
+had as its payer when the payment was started. The calendar does not know whose account the payment came
+from, so the money can also go back to another person's account. If the entry's payer has been changed
+since the payment, the dialog names the present payer too: that is whom Paytrail asks for the account
+number, if the refund needs one. An old payment may lack the name. The dialog then says that no payer is
+recorded, and shows the entry's present payer separately.
+
+The entry's audit trail says who the payment was refunded to: the refund's row has the name of the
+person marked as the payer. If the account number was asked for by email, the row names the person it
+was asked from. If the payment has no payer recorded and no account number was asked for, the row has no
+name.
 
 The refund and the handling fee together can be at most what is left of the selected payment and of
 the entry's money. A refund still pending counts, so the same money cannot go back twice. If a refund

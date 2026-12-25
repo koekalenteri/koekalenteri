@@ -34,9 +34,10 @@ import {
   getRefundableAmount,
   getRefundableBalance,
   isPaytrailRefusal,
+  paymentPayerName,
   paytrailErrorText,
 } from '@/lib/payment'
-import { GROUP_KEY_RESERVE, isDuplicatePayment } from '@/lib/registration'
+import { GROUP_KEY_RESERVE, isDuplicatePayment, trimmedName } from '@/lib/registration'
 import { isObject } from '@/lib/utils'
 import { NullComponent } from '../../components/NullComponent'
 import { PaymentDetails } from '../../components/PaymentDetails'
@@ -129,6 +130,9 @@ export const RefundDailog = ({ event, open, registration, onClose }: Props) => {
   const [selectedTransaction] = selectedTransactions
   const refundBase = selectedTransaction ? getRefundableAmount(selectedTransaction, transactions) : 0
   const refundTotal = excessOnly ? Math.min(excessCents, refundBase) : refundBase - handlingCost
+  // The refund follows the payment, whose payer may be another than the entry's now (KOE-1765).
+  const payer = selectedTransaction && paymentPayerName(selectedTransaction)
+  const currentPayer = trimmedName(registration.payer)
   // openPayments/openRefunds are part of the key: a pending refund no longer bumps refundStatus or
   // updatedAt on its own (KOE-1529), so without them the dialog would not reload its transaction
   // list once a refund the secretary just started actually settles.
@@ -373,7 +377,6 @@ export const RefundDailog = ({ event, open, registration, onClose }: Props) => {
       <DialogTitle>
         {t('registration.refundDialog.title', {
           dogName: registration.dog.name || registration.dog.regNo,
-          payer: registration.payer?.name,
         })}
       </DialogTitle>
       <DialogContent>
@@ -441,6 +444,19 @@ export const RefundDailog = ({ event, open, registration, onClose }: Props) => {
             },
           }}
         ></StyledDataGrid>
+        {selectedTransaction ? (
+          <DialogContentText component="div" sx={{ mt: 1 }}>
+            <strong>
+              {payer
+                ? t('registration.refundDialog.payer', { payer })
+                : t('registration.refundDialog.payerNotRecorded')}
+            </strong>
+            <div>{t('registration.refundDialog.refundTarget')}</div>
+            {currentPayer && currentPayer !== payer ? (
+              <div>{t('registration.refundDialog.payerNow', { payer: currentPayer })}</div>
+            ) : null}
+          </DialogContentText>
+        ) : null}
         <DialogContentText
           sx={{
             display: selectedTransactions.length ? undefined : 'none',

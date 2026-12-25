@@ -66,20 +66,22 @@ ilmoittautumisen rivin valikko (⋮) ja valitse **{t:registration.actions.refund
 !shot[RefundDialog/refund-dialog-open] Maksun palautus
 
 Ikkuna näyttää ensin ilmoittautumisen ostoskorin sellaisena kuin se on nyt ja listaa sen alla
-ilmoittautumisen maksut. Valitse palautettava maksu, kirjaa tarvittaessa
+ilmoittautumisen maksut. Valitse palautettava maksu, niin ikkuna kertoo, kuka on merkitty sen
+maksajaksi ([Maksuliikenne](/docs/admin/payments) kertoo, mistä nimi tulee). Kirjaa tarvittaessa
 *{t:registration.refundDialog.handlingCost}*, joka jää yhdistykselle, ja lisää halutessasi sisäinen kommentti — se ei näy
-ilmoittautujalle. **{t:refund}** tekee palautuksen Paytrailin kautta samalle maksutavalle, jolla
-maksu tuli. Palautettu summa näkyy sen jälkeen ilmoittautumisen rivillä. Kesken oleva palautus näkyy
-ikkunassa ja on vähennetty palautettavasta, kunnes se on tehty tai epäonnistunut.
+ilmoittautujalle. **{t:refund}** tekee palautuksen Paytrailin kautta. Raha palautuu maksutavalle, jolla
+maksu tehtiin, tai tilille, jonka numeron Paytrail kysyy sähköpostilla ilmoittautumisen maksajalta.
+Palautettu summa näkyy sen jälkeen ilmoittautumisen rivillä. Kesken oleva palautus näkyy ikkunassa ja on
+vähennetty palautettavasta, kunnes se on tehty tai epäonnistunut.
 
 Jos luokkalistojen yläpuolella on ilmoitus *{t:registration.duplicatePayments.title}*, koiran
 ilmoittautuminen on maksettu kahdesti, ja se maksu odottaa palautustasi. Palauta se ilmoituksen
 riviltä; [Maksuliikenne](/docs/admin/payments) kertoo enemmän.
 
 Palautuksen voi tehdä myös suoraan Paytrailin kauppiasportaalissa, yleensä yhdistyksen
-rahastonhoitaja. Silloin rahastonhoitaja tarvitsee maksupäivän ja maksajan nimen: molemmat löytyvät
-avaamalla ilmoittautuminen (*{t:registration.actions.edit}*) ja vierittämällä sen loppuun, jossa
-ilmoittautumisen muutoshistoria luettelee myös maksun ajankohtineen.
+rahastonhoitaja. Silloin rahastonhoitaja tarvitsee maksupäivän ja maksajan nimen. Molemmat näkyvät
+palautusikkunassa, kun maksu on valittu: maksun aika listalla ja maksajaksi merkitty sen alla. Sulje
+ikkuna sitten **{t:cancel}**-painikkeella, sillä palautus tehdään kauppiasportaalissa.
 
 ## Hinnan muuttuminen
 

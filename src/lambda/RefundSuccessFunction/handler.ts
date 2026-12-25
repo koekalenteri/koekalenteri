@@ -1,9 +1,9 @@
 import type { JsonConfirmedEvent, JsonRefundTransaction, JsonRegistration } from '../../types'
 import type { PaytrailCallbackParams } from '../types/paytrail'
 import { getFixedT } from '../../i18n/lambda'
-import { emailSentAudit, emailSubjectAuditKey, paymentAudit } from '../../lib/audit'
+import { emailSentAudit, emailSubjectAuditKey, paymentAudit, refundAudit } from '../../lib/audit'
 import { formatMoney } from '../../lib/money'
-import { getProviderName, transactionActor } from '../../lib/payment'
+import { getProviderName, paymentPayerName, transactionActor, transactionTemplateData } from '../../lib/payment'
 import { isDuplicatePayment } from '../../lib/registration'
 import { CONFIG } from '../config'
 import { audit, registrationAuditKey } from '../lib/audit'
@@ -152,7 +152,7 @@ const refundSuccessLambda = lambda('refundSuccess', async (event) => {
       recipient,
       {
         ...templateData,
-        ...transaction,
+        ...transactionTemplateData(transaction),
         ...changes,
         amount: formatMoney(amount),
         createdAt: t('dateFormat.long', { date: transaction.createdAt }),
@@ -179,7 +179,9 @@ const refundSuccessLambda = lambda('refundSuccess', async (event) => {
 
   await audit({
     auditKey: registrationAuditKey(registration),
-    ...paymentAudit('refund', providerName, formatMoney(amount)),
+    // A refund found missing, or stored without a name, names no one: this row is permanent, and the
+    // entry's present payer would be a guess (KOE-1765).
+    ...refundAudit('refund', providerName, formatMoney(amount), paymentPayerName(transaction)),
     user: transaction.user,
   })
   // Everything is recorded by now (KOE-1566).
