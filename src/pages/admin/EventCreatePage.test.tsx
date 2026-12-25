@@ -149,6 +149,47 @@ describe('EventEditPage', () => {
     )
   })
 
+  // KOE-1776: a contact detail and the location reached the form 100 ms after the last key, and Tallenna
+  // pressed sooner saved the event with the old value.
+  it.each(['name', 'email', 'phone'] as const)('saves a contact %s typed just before Tallenna', async (field) => {
+    const { user } = await renderReadyToSave()
+    await flushPromises()
+
+    await user.click(screen.getByRole('button', { name: 'event.contactInfo' }))
+    const [, secretaryField] = screen.getAllByRole('textbox', { name: `contact.${field}` })
+    await user.clear(secretaryField)
+    await user.type(secretaryField, 'typed last')
+    await user.click(screen.getByRole('button', { name: 'save' }))
+    await flushPromises()
+
+    expect(putEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        contactInfo: expect.objectContaining({ secretary: expect.objectContaining({ [field]: 'typed last' }) }),
+      }),
+      expect.anything(),
+      undefined,
+      undefined
+    )
+  })
+
+  it('saves a location typed just before Tallenna', async () => {
+    const { user } = await renderReadyToSave()
+    await flushPromises()
+
+    const location = screen.getByRole('combobox', { name: 'event.location' })
+    await user.clear(location)
+    await user.type(location, 'Kemi')
+    await user.click(screen.getByRole('button', { name: 'save' }))
+    await flushPromises()
+
+    expect(putEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ location: 'Kemi' }),
+      expect.anything(),
+      undefined,
+      undefined
+    )
+  })
+
   /** The copy on the create page, its start moved on the form to `start`, and saved. */
   const saveCopyMovedTo = async (copy: DogEvent, start: DayKey) => {
     const { user } = await renderSuspendedWithUserEvents(
