@@ -299,14 +299,25 @@ export const resultSavedAudit = (changed: boolean, result: string) => {
 }
 
 /**
- * A result worked out again because the event's posts, rotation or classes changed (KOE-1666), or because
- * its dog moved to another day, class or number and so to another running order (KOE-1705), with the number
- * of recorded scores the change dropped when it dropped any. A move drops none.
+ * What a stored result was worked out again for: a change of the event's posts, rotation or classes
+ * (KOE-1666), or of the dog's own class or its place in the trial, its day or its number (KOE-1705).
  */
-export const resultRecomputedAudit = (result: string, dropped: number) =>
+export type RecomputeCause = 'class' | 'event' | 'place'
+
+const RECOMPUTED_MESSAGE = {
+  class: 'audit.messages.resultRecomputedClass',
+  event: 'audit.messages.resultRecomputed',
+  place: 'audit.messages.resultRecomputedPlace',
+} as const satisfies Record<RecomputeCause, AuditMessageKey>
+
+/**
+ * A result worked out again, and why, with the number of exercises whose recorded scores the change
+ * dropped when it dropped any. Only a change of the event drops any: a move that would is refused.
+ */
+export const resultRecomputedAudit = (result: string, dropped: number, cause: RecomputeCause = 'event') =>
   dropped
     ? auditMessage('audit.messages.resultRecomputedDropped', { dropped, result })
-    : auditMessage('audit.messages.resultRecomputed', { result })
+    : auditMessage(RECOMPUTED_MESSAGE[cause], { result })
 
 /**
  * A result a data migration re-derived under the rules in force: the result before and after, as KoiraNet

@@ -1,40 +1,69 @@
-import type { TFunction } from 'i18next'
+import type { Language } from '@/types'
+import i18next from 'i18next'
 import { APIError } from '@/api/http'
+import { i18nInitOptions } from '@/i18n/config'
 import { resultMoveRefusal } from './resultMoveRefusal'
 
-const translate = vi.fn((key: string, options?: object) => (options ? `${key} ${JSON.stringify(options)}` : key))
-// A branded TFunction cannot be satisfied by a plain mock; converted at this one boundary.
-const t = translate as unknown as TFunction
+/** The sentences as they are read, so the texts are held to too. */
+const translator = async (lng: Language) => {
+  const instance = i18next.createInstance()
+  await instance.init({ ...i18nInitOptions(), lng })
+  return instance.t
+}
 
 const refusal = (status: number, body: Record<string, unknown> | string) =>
   new APIError(new Response(null, { status }), body)
+const refused = (...dogs: object[]) => refusal(409, { dogs, error: 'resultMoveRefused' })
+
+const scored = { class: 'ALO', exercises: [5, 6], id: 'a', name: 'Koira A', number: 1 }
+const certified = { class: 'VOI', exercises: [], id: 'b', name: 'Koira B', number: 2, result: 'SERT' }
+const waiting = { class: 'ALO', exercises: [3], id: 'c', name: 'Koira C', waiting: true }
 
 describe('resultMoveRefusal', () => {
-  beforeEach(() => vi.clearAllMocks())
+  it('names each dog with the exercises or the certificate it would lose, and says to remove them first', async () => {
+    const error = refused(scored, certified)
 
-  it('names each dog with the exercises and the result it would lose', () => {
-    const dogs = [
-      { class: 'ALO', id: 'a', name: 'Koira A', number: 1, tasks: 2 },
-      { class: 'VOI', id: 'b', name: 'Koira B', result: 'VOI1 SERT', tasks: 1 },
-      { id: 'c', name: 'Koira C', number: 3, result: 'ALO1', tasks: 0 },
-    ]
-
-    expect(resultMoveRefusal(refusal(409, { dogs, error: 'resultMoveRefused' }), t)).toContain(
-      'event.resultMoveRefused.body'
+    expect(resultMoveRefusal(error, await translator('fi'))).toBe(
+      'Muutosta ei tallennettu. Näiltä koirilta katoaisi kirjattuja tuloksia: Koira A (ALO, nro 1): rastit 5 ja 6, ' +
+        'Koira B: SERT. Poista ne ensin tulosten syötössä ja tee muutos uudelleen.'
     )
-
-    const first = { count: 2, dog: 'Koira A', eventClass: 'ALO', number: 1 }
-    expect(translate).toHaveBeenCalledWith('event.resultTasksDropped.dog', first)
-    const second = { count: 1, dog: 'Koira B', eventClass: 'VOI' }
-    expect(translate).toHaveBeenCalledWith('event.resultTasksDropped.dogWithoutNumber', second)
-    expect(translate).toHaveBeenCalledWith('event.resultMoveRefused.dogResult', { dog: 'Koira B', result: 'VOI1 SERT' })
-    expect(translate).toHaveBeenCalledWith('event.resultMoveRefused.dogResult', { dog: 'Koira C', result: 'ALO1' })
-    // The three lines above and the message they are put in: a dog that loses no scores has no line of them.
-    expect(translate).toHaveBeenCalledTimes(5)
+    expect(resultMoveRefusal(error, await translator('en'))).toContain('Koira A (ALO, no. 1): exercises 5 and 6')
   })
 
-  it('tells that the results are handed over', () => {
-    expect(resultMoveRefusal(refusal(423, { error: 'resultsLocked' }), t)).toBe('event.resultsLocked')
+  it('sends a dog off the participants back to where it ran, and not to the results page it is not on', async () => {
+    const t = await translator('fi')
+
+    const text = resultMoveRefusal(refused(waiting), t)
+    expect(text).toContain('Koira C (ALO): rasti 3')
+    expect(text).toContain('Palauta koira ensin siihen päivään ja luokkaan, jossa se kilpaili')
+    expect(text).not.toContain('Poista ne ensin')
+
+    const both = resultMoveRefusal(refused(scored, waiting), t)
+    expect(both).toContain('Poista ne ensin')
+    expect(both).toContain('Palauta koira ensin')
+  })
+
+  it("sends a class secretary to the trial's secretary", async () => {
+    const text = resultMoveRefusal(refused(scored), await translator('fi'), { entersResults: false })
+
+    expect(text).toContain('Pyydä koesihteeriä')
+    expect(text).not.toContain('Poista ne ensin')
+  })
+
+  it('says what was saved instead of that nothing was, when told', async () => {
+    const t = await translator('fi')
+    const lead = 'Koira A on päivällä.'
+
+    expect(resultMoveRefusal(refused(scored), t, { lead })).toMatch(/^Koira A on päivällä\. Näiltä koirilta/)
+    const locked = resultMoveRefusal(refusal(423, { error: 'resultsLocked' }), t, { lead })
+    expect(locked).toMatch(/^Koira A on päivällä\. Tulokset on luovutettu/)
+    expect(locked).not.toContain('eikä sitä tallennettu')
+  })
+
+  it('tells that the results are handed over', async () => {
+    const t = await translator('fi')
+
+    expect(resultMoveRefusal(refusal(423, { error: 'resultsLocked' }), t)).toBe(t('event.resultsLocked'))
   })
 
   it.each([
@@ -42,7 +71,7 @@ describe('resultMoveRefusal', () => {
     ['a refusal without its dogs', refusal(409, { error: 'resultMoveRefused' })],
     ['a body that is not an object', refusal(409, 'nope')],
     ['anything that is not an API error', new Error('offline')],
-  ])('leaves %s to the caller', (_name, error) => {
-    expect(resultMoveRefusal(error, t)).toBeUndefined()
+  ])('leaves %s to the caller', async (_name, error) => {
+    expect(resultMoveRefusal(error, await translator('fi'))).toBeUndefined()
   })
 })

@@ -635,4 +635,12 @@ describe('resultRecomputedAudit (KOE-1666)', () => {
       messageParams: { dropped: 2, result: 'ALO3, 20/40 p' },
     })
   })
+
+  it.each([
+    ['event', 'audit.messages.resultRecomputed'],
+    ['class', 'audit.messages.resultRecomputedClass'],
+    ['place', 'audit.messages.resultRecomputedPlace'],
+  ] as const)('says what it was worked out again for: %s (KOE-1705)', (cause, messageKey) => {
+    expect(resultRecomputedAudit('VOI1', 0, cause)).toEqual({ messageKey, messageParams: { result: 'VOI1' } })
+  })
 })

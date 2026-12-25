@@ -22,7 +22,9 @@ import withScrolling from 'react-dnd-scrolling'
 import { useTranslation } from 'react-i18next'
 import { useAdminEventRegistrationDates } from '@/hooks/useAdminEventRegistrationDates'
 import { useAdminEventRegistrationGroups } from '@/hooks/useAdminEventRegistrationGroups'
+import { reportError } from '@/lib/client/error'
 import { errorSnackbarOptions } from '@/lib/client/snackbar'
+import { movedWithoutNumber, startNumberRefusal } from '@/lib/client/startNumberErrors'
 import { rowSelectionModel } from '@/lib/datagrid'
 import {
   eventRegistrationDateKey,
@@ -345,7 +347,8 @@ const ClassEntrySelection = ({
 
       setPendingMoveId(selectedForAction.id)
       try {
-        await actions.saveGroups(event.id, [change])
+        // False for a move the server refused, which has said so already: it is no move to report done.
+        return await actions.saveGroups(event.id, [change])
       } finally {
         setPendingMoveId(undefined)
       }
@@ -365,20 +368,29 @@ const ClassEntrySelection = ({
 
       setPendingMoveId(registration.id)
       try {
-        if (dayChange && (await actions.saveGroups(event.id, [dayChange])) === false) {
-          throw new Error('Moving the registration to the day failed')
-        }
+        // A move that failed or was refused has said so already.
+        if (dayChange && (await actions.saveGroups(event.id, [dayChange])) === false) return false
         // On the whole-trial tab the numbers belong to the dog's own class (KOE-912).
         const numberClass = eventClass ?? getRegistrationClass(registration, event)
         await eventActions.enterStartNumbers(event.id, {
           ...(isEventClass(event, numberClass) ? { eventClass: numberClass } : {}),
           numbers: [{ id: registration.id, startNumber: position }],
         })
+      } catch (error) {
+        reportError(error)
+        // The day was saved before the number was refused (KOE-1705): say so, and close the dialog, whose
+        // dog is not where it was opened from any more.
+        enqueueSnackbar(
+          dayChange ? movedWithoutNumber(error, registration.dog.name ?? '', t) : startNumberRefusal(error, t),
+          errorSnackbarOptions
+        )
+        if (dayChange) setMoveToPositionDialogOpen(false)
+        return false
       } finally {
         setPendingMoveId(undefined)
       }
     },
-    [actions, confirmPlaceMessage, event, eventClass, groups, moveToPositionDay, eventActions.enterStartNumbers]
+    [actions, confirmPlaceMessage, event, eventClass, groups, moveToPositionDay, eventActions.enterStartNumbers, t]
   )
 
   const handleMoveToPosition = useCallback(
@@ -397,7 +409,8 @@ const ClassEntrySelection = ({
 
       setPendingMoveId(selectedForAction.id)
       try {
-        await actions.saveGroups(event.id, [change])
+        // False for a move the server refused, which has said so already: it is no move to report done.
+        return await actions.saveGroups(event.id, [change])
       } finally {
         setPendingMoveId(undefined)
       }

@@ -1,3 +1,4 @@
+import type { RecomputeCause } from '../../lib/audit'
 import type { SubmittedEventResult, SubmittedTask } from '../../lib/results'
 import type {
   ComparedOutcome,
@@ -32,7 +33,6 @@ import {
   mayBeRecalled,
   mayWithholdAssessment,
   nowtZeroFaults,
-  parseEventResultCode,
   RETIREMENT_CAUSES,
   resolveEventResult,
   retirementCauses,
@@ -992,8 +992,10 @@ interface RecomputedResult {
   after: DogInTrial
   eventResult: JsonEventResult
   dropped: JsonEventResultTask[]
-  /** The exercises the dropped scores are of, which the secretary is told: a split exercise counts once. */
-  droppedExercises: number
+  /** The exercises the dropped scores are of, which the secretary is told: a split exercise is here once. */
+  droppedExercises: number[]
+  /** What the result was worked out again for, as the audit line says it. */
+  cause: RecomputeCause
 }
 
 /** The stored result as the submission it was saved from, with only the scores the new round keeps. */
@@ -1019,6 +1021,12 @@ const classChanges = (before: DogInTrial, after: DogInTrial): boolean =>
 /** Whether the change brings the dog from the reserve list or the cancelled back among the participants. */
 const returns = (before: DogInTrial, after: DogInTrial): boolean =>
   !isScorableRegistration(before.registration) && isScorableRegistration(after.registration)
+
+/** The event save changes the trial, and every other writer the dog's own class or place in it. */
+const recomputeCause = (before: DogInTrial, after: DogInTrial): RecomputeCause => {
+  if (before.event !== after.event) return 'event'
+  return classChanges(before, after) ? 'class' : 'place'
+}
 
 /**
  * One dog's result after a change, by the rule its save uses (`resolveFor`). Only a dog whose round scores
@@ -1050,9 +1058,10 @@ const recomputeFor = (before: DogInTrial, after: DogInTrial, stamp: RecomputeSta
   const recorded = dropped.filter(isRecordedTask)
   return {
     after,
+    cause: recomputeCause(before, after),
     dropped: recorded,
     // What the secretary is told of is exercises: the parts of one exercise count once.
-    droppedExercises: new Set(recorded.map((task) => task.exercise)).size,
+    droppedExercises: [...new Set(recorded.map((task) => task.exercise))].sort((a, b) => a - b),
     eventResult,
     registration: { ...before.registration, eventResult: stored },
   }
@@ -1072,13 +1081,12 @@ const dropKeys = (plan: readonly RecomputedResult[]): string[] =>
  */
 const dropConfirmation = (keys: readonly string[]): string => createHash('sha256').update(keys.join('\n')).digest('hex')
 
-/** A dog as a refusal names it: where it is before the change, and the exercises it would lose scores of. */
-const droppedTasksDog = (registration: JsonRegistration, tasks: number): DroppedTasksDog => {
+/** A dog as the secretary is told of it: where it is before the change. */
+const namedDog = (registration: JsonRegistration): Omit<DroppedTasksDog, 'tasks'> => {
   const number = getRegistrationPlacement(registration)?.number
   return {
     id: registration.id,
     name: registration.dog.name ?? '',
-    tasks,
     ...(registration.class ? { class: registration.class } : {}),
     ...(number === undefined ? {} : { number }),
   }
@@ -1088,7 +1096,7 @@ const droppedTasksBody = (plan: readonly RecomputedResult[]): ResultTasksDropped
   confirmation: dropConfirmation(dropKeys(plan)),
   dogs: plan
     .filter(({ dropped }) => dropped.length > 0)
-    .map(({ droppedExercises, registration }) => droppedTasksDog(registration, droppedExercises)),
+    .map(({ droppedExercises, registration }) => ({ ...namedDog(registration), tasks: droppedExercises.length })),
   error: 'resultTasksDropped',
 })
 
@@ -1113,7 +1121,7 @@ const eventResultPatch = (
  */
 const writeRecomputed = async (
   eventId: string,
-  { after, droppedExercises, eventResult, registration }: RecomputedResult,
+  { after, cause, droppedExercises, eventResult, registration }: RecomputedResult,
   userName: string
 ): Promise<Patch<JsonRegistration>> => {
   if (await isEventLocked(eventId)) throw httpError(423, { error: 'resultsLocked' })
@@ -1130,7 +1138,8 @@ const writeRecomputed = async (
     auditKey: registrationAuditKey({ eventId, id }),
     ...resultRecomputedAudit(
       auditResultText(eventResult, formatTypeOf(after.event), after.registration.class ?? undefined),
-      droppedExercises
+      droppedExercises.length,
+      cause
     ),
     user: userName,
   })
@@ -1182,53 +1191,49 @@ export const recomputeEventResults = async ({
 }
 
 /**
- * Whether the dog leaves the class its result was given in. One that comes back among the participants may
- * have changed class while it was on the reserve list or cancelled, so it is held to its result's code.
- */
-const leavesResultClass = (before: DogInTrial, after: DogInTrial): boolean => {
-  if (classChanges(before, after)) return true
-  const result = before.registration.eventResult?.result
-  return (
-    returns(before, after) &&
-    result !== undefined &&
-    !parseEventResultCode(result, formatTypeOf(after.event), after.registration.class ?? undefined)
-  )
-}
-
-/**
  * What of a stored result belongs to the class it was given in and cannot follow the dog to another
  * (KOE-1705), as the secretary is told of it, or none. This is the one place that says so:
  * - the judge's result of a type judged as a whole: the server does not work out another;
  * - a certificate, where the class the dog comes to awards none (`classAwardsCertificates`).
- * A result scored at posts is worked out again instead (`recomputeFor`), once the dog runs in the class.
+ * A result scored at posts is worked out again instead (`recomputeFor`), so of it only the certificate is
+ * told. It holds for a dog on the reserve list or cancelled too, so one that comes back is in the class its
+ * result was given in.
  */
 const resultOfItsClass = (before: DogInTrial, after: DogInTrial): string | undefined => {
   const stored = before.registration.eventResult
-  if (!stored || !leavesResultClass(before, after)) return undefined
+  if (!stored || !classChanges(before, after)) return undefined
 
   const format = formatTypeOf(after.event)
+  const certificates = [stored.cert && 'SERT', stored.resCert && 'vara-SERT']
   if (scoresAtPosts(format)) {
-    const keeps =
-      !isScorableRegistration(after.registration) || classAwardsCertificates(after.event, after.registration.class)
-    if (keeps || !(stored.cert || stored.resCert)) return undefined
+    if (classAwardsCertificates(after.event, after.registration.class)) return undefined
+    return certificates.filter(Boolean).join(' ') || undefined
   }
-  const parts = [
-    shownEventResult(stored.result, format, before.registration.class ?? undefined),
-    stored.cert && 'SERT',
-    stored.resCert && 'vara-SERT',
-  ]
-  return parts.filter(Boolean).join(' ') || undefined
+  const result = shownEventResult(stored.result, format, before.registration.class ?? undefined)
+  return [result, ...certificates].filter(Boolean).join(' ') || undefined
 }
 
-/** A move that would take something recorded from a dog, or nothing. */
+/**
+ * A dog a move would take something recorded from, or nothing. One that is off the participants' list is
+ * told as such: its number there is a place in a queue, and the results page does not show it.
+ */
 const refusedDog = (
   registration: JsonRegistration,
-  droppedExercises: number,
+  exercises: number[],
   result: string | undefined
-): MoveRefusedDog | undefined =>
-  droppedExercises > 0 || result
-    ? { ...droppedTasksDog(registration, droppedExercises), ...(result ? { result } : {}) }
-    : undefined
+): MoveRefusedDog | undefined => {
+  if (exercises.length === 0 && !result) return undefined
+
+  const { number, ...dog } = namedDog(registration)
+  const participant = isScorableRegistration(registration)
+  return {
+    ...dog,
+    exercises,
+    ...(participant && number !== undefined ? { number } : {}),
+    ...(participant ? {} : { waiting: true }),
+    ...(result ? { result } : {}),
+  }
+}
 
 interface ResultMove {
   /** The trial, which the move leaves as it is. */
@@ -1267,7 +1272,7 @@ export const planMovedResults = async ({
     const from: DogInTrial = { event, registration }
     const to: DogInTrial = { event, registration: moved }
     const recomputed = scoresAtPosts(formatTypeOf(event)) ? recomputeFor(from, to, stamp) : undefined
-    const dog = refusedDog(registration, recomputed?.droppedExercises ?? 0, resultOfItsClass(from, to))
+    const dog = refusedDog(registration, recomputed?.droppedExercises ?? [], resultOfItsClass(from, to))
     if (dog) refused.push(dog)
     if (recomputed) plan.push(recomputed)
   }

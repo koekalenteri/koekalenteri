@@ -366,10 +366,19 @@ export const isResultTasksDroppedBody = (body: unknown): body is ResultTasksDrop
   Array.isArray(body.dogs) &&
   body.dogs.every(isDroppedTasksDog)
 
-/** A dog a move would take something recorded from (KOE-1705). `tasks` is 0 where it loses no scores. */
-export interface MoveRefusedDog extends DroppedTasksDog {
-  /** The result, with its certificate, that belongs to the class the dog would leave. */
+/** A dog a move would take something recorded from (KOE-1705). */
+export interface MoveRefusedDog {
+  id: string
+  name: string
+  class?: string
+  /** The number it runs under; a dog off the participants' list has none. */
+  number?: number
+  /** The exercises it would lose scores of, by their number, in order. */
+  exercises: number[]
+  /** What belongs to the class the dog would leave: the judge's result, a certificate or both. */
   result?: string
+  /** On the reserve list or cancelled, and so not on the results page to have anything removed from. */
+  waiting?: boolean
 }
 
 /**
@@ -382,7 +391,12 @@ export interface ResultMoveRefusedBody {
 }
 
 const isMoveRefusedDog = (value: unknown): value is MoveRefusedDog =>
-  isDroppedTasksDog(value) && (!('result' in value) || typeof value.result === 'string')
+  isObject(value) &&
+  typeof value.id === 'string' &&
+  typeof value.name === 'string' &&
+  Array.isArray(value.exercises) &&
+  value.exercises.every((exercise) => typeof exercise === 'number') &&
+  (value.result === undefined || typeof value.result === 'string')
 
 export const isResultMoveRefusedBody = (body: unknown): body is ResultMoveRefusedBody =>
   isObject(body) && body.error === 'resultMoveRefused' && Array.isArray(body.dogs) && body.dogs.every(isMoveRefusedDog)

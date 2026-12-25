@@ -814,7 +814,14 @@ describe('recordedRound (KOE-1705)', () => {
   })
   const split = [slot(1, 0, 2), slot(1, 1, 2)]
   const judge = { id: 1, name: 'Tuomari' }
-  const score = (part: 0 | 1, points: number | null) => ({ exercise: 1, judge, part, points })
+  const score = (part: 0 | 1, points: number | null, exercise = 1): JsonEventResultTask => ({
+    exercise,
+    judge,
+    part,
+    points,
+    updatedAt: '2030-06-01T10:00:00.000Z',
+    updatedBy: 'Tuomari',
+  })
 
   it('reads an exercise with a second part as split, whatever the new round has', () => {
     const tasks = [score(0, 8), score(1, 9)]
@@ -833,10 +840,25 @@ describe('recordedRound (KOE-1705)', () => {
   it('reads one nothing tells apart as the new round has it', () => {
     const asSplit = [{ exercise: 1, part: 0, parts: 2 }]
     expect(recordedRound(split, { tasks: [score(0, 8)] })).toEqual(asSplit)
-    // A retired dog has a result code without a complete round.
+    // The part's maximum fits the part, and an exercise without points says nothing.
+    expect(recordedRound(split, { tasks: [score(0, 10)] })).toEqual(asSplit)
+    expect(recordedRound(split, { tasks: [score(0, null)] })).toEqual(asSplit)
+    // A retired or eliminated dog has a result code without a complete round.
+    const elimination = { exercise: 1, fault: 'hardMouth' as const }
+    expect(recordedRound(split, { elimination, result: 'ALO0', tasks: [score(0, 8)] })).toEqual(asSplit)
     const retirement = { cause: 'injury' as const }
     expect(recordedRound(split, { result: 'ALO-', retirement, tasks: [score(0, 8)] })).toEqual(asSplit)
     expect(recordedRound([slot(1, 0, 1)], { tasks: [score(0, 8)] })).toEqual([{ exercise: 1, part: 0, parts: 1 }])
+  })
+
+  it('reads each exercise of a mixed round by its own scores and its own slot', () => {
+    const tasks = [score(0, 8), score(1, 9), score(0, 8, 2), score(0, 8, 3)]
+    expect(recordedRound([...split, slot(2, 0, 1), slot(3, 0, 2), slot(3, 1, 2)], { tasks })).toEqual([
+      { exercise: 1, part: 0, parts: 2 },
+      { exercise: 1, part: 1, parts: 2 },
+      { exercise: 2, part: 0, parts: 1 },
+      { exercise: 3, part: 0, parts: 2 },
+    ])
   })
 
   it('reads no round off a result without scores', () => {
@@ -845,7 +867,7 @@ describe('recordedRound (KOE-1705)', () => {
 })
 
 describe('isResultMoveRefusedBody (KOE-1705)', () => {
-  const dog = { class: 'ALO', id: 'dog-a', name: 'Koira A', number: 1, tasks: 0 }
+  const dog = { class: 'ALO', exercises: [5, 6], id: 'dog-a', name: 'Koira A', number: 1 }
 
   it('knows the refusal, with a result and without', () => {
     expect(isResultMoveRefusedBody({ dogs: [dog, { ...dog, result: 'ALO1' }], error: 'resultMoveRefused' })).toBe(true)
@@ -858,6 +880,7 @@ describe('isResultMoveRefusedBody (KOE-1705)', () => {
     { error: 'resultMoveRefused' },
     { dogs: [{ ...dog, result: 1 }], error: 'resultMoveRefused' },
     { dogs: [{ id: 'dog-a' }], error: 'resultMoveRefused' },
+    { dogs: [{ ...dog, exercises: ['5'] }], error: 'resultMoveRefused' },
   ])('knows nothing else as one: %j', (body) => {
     expect(isResultMoveRefusedBody(body)).toBe(false)
   })

@@ -279,7 +279,7 @@ describe('MoveToPositionDialog', () => {
     await user.click(screen.getByRole('button', { name: 'registration.moveToPositionDialog.moveToPosition' }))
     await flushPromises()
 
-    expect(enqueueSnackbar).toHaveBeenCalledWith('Virhe siirrossa', { persist: true, variant: 'error' })
+    expect(enqueueSnackbar).toHaveBeenCalledWith('registration.moveFailed', { persist: true, variant: 'error' })
     expect(onClose).toHaveBeenCalledTimes(0)
     expect(mockConsoleError).toHaveBeenCalled()
   })

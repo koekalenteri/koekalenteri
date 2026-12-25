@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { TestProvider as Provider } from 'test-utils/AtomProvider'
 import { eventWithStations, RESULTS_EVENT_DAY, registrationsToEventWithStations } from '../../__mockData__/resultsEvent'
 import { putEvent, putStartNumbers } from '../../api/event'
+import { APIError } from '../../api/http'
 import { getStartNumberLink } from '../../api/startNumbers'
 import theme from '../../assets/Theme'
 import { locales } from '../../i18n'
@@ -123,6 +124,29 @@ describe('EventStartNumbersPage', () => {
       { eventClass: 'ALO', numbers: [{ id: 'run-1', startNumber: 7 }] },
       TEST_ID_TOKEN
     )
+  })
+
+  it('tells which results keep a number from being saved, and to remove them first (KOE-1705)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(putStartNumbers).mockRejectedValueOnce(
+      new APIError(new Response(null, { status: 409 }), {
+        dogs: [{ class: 'ALO', exercises: [3], id: 'run-1', name: 'Ensimmainen', number: 1 }],
+        error: 'resultMoveRefused',
+      })
+    )
+    const { i18n } = useTranslation()
+    const { user } = await renderPage(i18n.language as Language)
+    await flushPromises()
+
+    await user.type(within(rowFor('Ensimmainen')).getByRole('textbox'), '7')
+    await flushPromises()
+    await user.click(screen.getByRole('button', { name: 'startNumbers.save' }))
+    await flushPromises()
+
+    expect(screen.getByText(/event\.resultMoveRefused\.removeFirst/)).toBeInTheDocument()
+    expect(screen.queryByText(/event\.resultMoveRefused\.askSecretary/)).not.toBeInTheDocument()
+    // The entry stays, so the number can be changed.
+    expect(within(rowFor('Ensimmainen')).getByRole('textbox')).toHaveValue('7')
   })
 
   it('lists a multi-day class one day at a time, and names the day on each row', async () => {

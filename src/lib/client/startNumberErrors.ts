@@ -48,11 +48,21 @@ const refusedStartNumber = (error: unknown): RefusedNumber => {
 }
 
 /**
- * The refusal as the sentence shown over the sheet: over the number, or over the results the numbers would
- * change (KOE-1705). Both entry screens read it through here, so neither can drift into saying less than
- * the server knows.
+ * The refusal as the sentence shown to whoever entered the number: over the number, or over the results it
+ * would change (KOE-1705). Every place that enters numbers reads it through here, so none can drift into
+ * saying less than the server knows.
  */
-export const startNumberRefusal = (error: unknown, t: TFunction): string => {
+export const startNumberRefusal = (error: unknown, t: TFunction, entersResults = true): string => {
   const { key, values } = refusedStartNumber(error)
-  return resultMoveRefusal(error, t) ?? t(key, values)
+  return resultMoveRefusal(error, t, { entersResults }) ?? t(key, values)
+}
+
+/**
+ * The same for a dog that was moved to the day first and then refused its number: the move is saved, so
+ * the message says what is and what is not.
+ */
+export const movedWithoutNumber = (error: unknown, name: string, t: TFunction): string => {
+  const lead = t('startNumbers.movedWithoutNumber', { name })
+  const { key, values } = refusedStartNumber(error)
+  return resultMoveRefusal(error, t, { lead }) ?? `${lead} ${t(key, values)}`
 }

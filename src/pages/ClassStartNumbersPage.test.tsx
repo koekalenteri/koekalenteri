@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router'
 import type { ClassStartNumbers, DayKey } from '../types'
 import { ThemeProvider } from '@mui/material'
 import { cleanup, screen, within } from '@testing-library/react'
+import { APIError } from '../api/http'
 import { getClassStartNumbers, putClassStartNumbers } from '../api/startNumbers'
 import theme from '../assets/Theme'
 import { Path } from '../routeConfig'
@@ -125,6 +126,30 @@ describe('ClassStartNumbersPage', () => {
     await user.type(within(row).getByRole('textbox'), '1')
     await flushPromises()
     expect(within(row).queryByText(/startNumbers.reserved/)).not.toBeInTheDocument()
+  })
+
+  // KOE-1705: a link has no results page, so its reader cannot remove what the number would lose.
+  it("sends the reader to the trial's secretary when a number is refused over a result", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(getClassStartNumbers).mockResolvedValue(entry())
+    vi.mocked(putClassStartNumbers).mockRejectedValueOnce(
+      new APIError(new Response(null, { status: 409 }), {
+        dogs: [{ class: 'ALO', exercises: [3], id: 'alo-1', name: 'Ensimmainen', number: 1 }],
+        error: 'resultMoveRefused',
+      })
+    )
+    const { user } = renderPage()
+    await flushPromises()
+
+    const row = screen.getByText('Ensimmainen').closest('tr')
+    if (!row) throw new Error('row not found')
+    await user.type(within(row).getByRole('textbox'), '2')
+    await flushPromises()
+    await user.click(screen.getByRole('button', { name: /startNumbers.save/ }))
+    await flushPromises()
+
+    expect(screen.getByText(/event\.resultMoveRefused\.askSecretary/)).toBeInTheDocument()
+    expect(screen.queryByText(/event\.resultMoveRefused\.removeFirst/)).not.toBeInTheDocument()
   })
 
   it('reads the same for a wrong, revoked or expired link', async () => {

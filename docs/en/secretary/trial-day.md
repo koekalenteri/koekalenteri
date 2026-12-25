@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: c51776
+sourceHash: c87225
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -195,10 +195,11 @@ trials only pass or fail. Beside it is *{t:results.judge}*, when the class has m
 changes, the result of a trial scored by exercise is worked out again by itself for the new group's
 exercises. The change can also concern dogs whose number shifts with the move. If any dog would lose
 recorded points, because the new group does not have the same exercise or splits it another way, nothing
-of the change is saved. The message names the dogs and says how many exercises each would lose. Clear
+of the change is saved. The message names the dogs and the exercises whose points would go. Clear
 those points on the **{t:results.title}** page then, and make the change again. In other event types the
 result stays when the day changes, but the class cannot be changed until the judge's result has been
-removed, because it was given in the old class. When a dog is moved to the reserve list or to the
+removed, because it was given in the old class. In a trial scored by exercise a certificate (SERT) or
+reserve certificate (vara-SERT) must be removed before a move to a class that does not award them. When a dog is moved to the reserve list or to the
 cancelled, its result stays as it is. If a dog's result keeps it from coming back to the participants on
 another day or in another class, bring it back to the old one first, remove the result, and only then
 move the dog. Once the results have been handed over to the chief judge, a change that would alter the

@@ -1,8 +1,8 @@
 import type { TFunction } from 'i18next'
 import { APIError } from '@/api/http'
-import { startNumberRefusal } from './startNumberErrors'
+import { movedWithoutNumber, startNumberRefusal } from './startNumberErrors'
 
-const translated = (key: string, values: object) => `${key} ${JSON.stringify(values)}`
+const translated = (key: string, values?: object) => (values ? `${key} ${JSON.stringify(values)}` : key)
 // A branded TFunction cannot be satisfied by a plain function; converted at this one boundary.
 const t = translated as unknown as TFunction
 
@@ -41,11 +41,34 @@ describe('startNumberRefusal', () => {
     expect(startNumberRefusal(error, t)).toBe(translated('startNumbers.saveFailed', {}))
   })
 
-  it("tells of the results the numbers would change, naming the class's own dog (KOE-1705)", () => {
-    const dogs = [{ class: 'ALO', id: 'a', name: 'Koira A', number: 1, tasks: 1 }]
+  const refusedDogs = refusal({
+    dogs: [{ class: 'ALO', exercises: [3], id: 'a', name: 'Koira A', number: 1 }],
+    error: 'resultMoveRefused',
+  })
 
-    expect(startNumberRefusal(refusal({ dogs, error: 'resultMoveRefused' }), t)).toMatch(
-      /^event\.resultMoveRefused\.body .*Koira A/
-    )
+  it('tells of the results the numbers would change, and whom to turn to on a link (KOE-1705)', () => {
+    expect(startNumberRefusal(refusedDogs, t)).toMatch(/Koira A.*event\.resultMoveRefused\.removeFirst/)
+    expect(startNumberRefusal(refusedDogs, t, false)).toMatch(/Koira A.*event\.resultMoveRefused\.askSecretary/)
+  })
+})
+
+describe('movedWithoutNumber (KOE-1705)', () => {
+  it.each([
+    [
+      'the results',
+      refusal({
+        dogs: [{ class: 'ALO', exercises: [3], id: 'a', name: 'Koira A', number: 1 }],
+        error: 'resultMoveRefused',
+      }),
+      'event.resultMoveRefused.lost',
+    ],
+    ['the number', refusal({ error: 'startNumberTaken', number: 7 }), 'startNumbers.taken '],
+    ['nothing the server said', new Error('offline'), 'startNumbers.saveFailed'],
+  ])('says the move is saved and the number is not, over %s', (_name, error, reason) => {
+    const text = movedWithoutNumber(error, 'Koira A', t)
+
+    expect(text.startsWith(translated('startNumbers.movedWithoutNumber', { name: 'Koira A' }))).toBe(true)
+    expect(text).toContain(reason)
+    expect(text).not.toContain('event.resultMoveRefused.notSaved')
   })
 })

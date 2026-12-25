@@ -22,7 +22,7 @@ covers:
   - src/pages/admin/StartListPreviewPage.tsx
   - src/pages/admin/startListPage/**
   - src/pages/ClassStartNumbersPage.tsx
-sourceHash: 66d7a5
+sourceHash: 95a885
 ---
 
 Once entry has closed, the secretary's work goes step by step: picking the participants, the
@@ -158,7 +158,8 @@ as rows, and the number each drew is typed in. If the day has morning and aftern
 rows are divided by headings for the two. A number belongs to one dog in the whole trial: in a
 two-day trial, for example, Friday 1–24 and Saturday 25–48, and the same number twice blocks the
 save. So does a change of number that would lose points already recorded for a dog
-([Entering results](/docs/secretary/trial-day)).
+([Entering results](/docs/secretary/trial-day)). A class secretary cannot
+remove points through the link, and asks the trial's secretary to do it.
 
 !shot[StartNumbersEntry/start-numbers-entry-secretary] Entering the start numbers for a day's and class's dogs
 

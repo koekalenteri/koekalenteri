@@ -395,7 +395,7 @@ describe('useAdminRegistrationActions', () => {
 
   // KOE-1705: the move would lose scores, and the message names the dogs.
   it('tells the secretary which results refused a move', async () => {
-    const dogs = [{ class: 'ALO', id: registrationWithStaticDates.id, name: 'Koira A', number: 1, tasks: 1 }]
+    const dogs = [{ class: 'ALO', exercises: [1], id: registrationWithStaticDates.id, name: 'Koira A', number: 1 }]
     vi.spyOn(registrationApi, 'putRegistrationGroups').mockRejectedValueOnce(
       new APIError(new Response(null, { status: 409 }), { dogs, error: 'resultMoveRefused' })
     )
@@ -413,7 +413,7 @@ describe('useAdminRegistrationActions', () => {
 
     expect(saved).toBe(false)
     expect(mockEnqueueSnackbar).toHaveBeenCalledWith(
-      expect.stringContaining('event.resultMoveRefused.body'),
+      expect.stringContaining('event.resultMoveRefused.lost'),
       expect.objectContaining({ persist: true, variant: 'error' })
     )
   })

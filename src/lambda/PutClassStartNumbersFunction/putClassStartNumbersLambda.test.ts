@@ -286,6 +286,9 @@ describe('putClassStartNumbersLambda', () => {
     it("works the result out against the new number's running order, and keeps it from the link's answer", async () => {
       await number(20)
 
+      // The result is written over the one read, so the rows are read as last written.
+      expect(mockReadEventRegistrations).toHaveBeenCalledWith('event-1', true)
+
       const written = expect.objectContaining({ maxPoints: 80, updatedBy: 'Luokkasihteeri (ALO)' })
       expect(mockWriteEventResult).toHaveBeenCalledWith('scored-trial', 'dog-a', written, expect.any(String))
       const startGroup = expect.objectContaining({ number: 20 })

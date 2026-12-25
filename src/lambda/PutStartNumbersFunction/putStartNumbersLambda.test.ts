@@ -3,7 +3,14 @@ import type { JsonRegistration } from '../../types'
 import { vi } from 'vitest'
 import { answerRejections, asJsonConfirmedEvent, constructPartialAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
-import { refusedMove, SCORED_AT, scoredDog, scoredTrial } from '../test-utils/scoredTrial'
+import {
+  participantGroup,
+  refusedMove,
+  SCORED_AT,
+  SCORED_DAYS,
+  scoredDog,
+  scoredTrial,
+} from '../test-utils/scoredTrial'
 
 const mockLambda = vi.fn((_name, fn) => answerRejections(fn, mockResponse))
 const mockResponse = vi.fn()
@@ -507,6 +514,23 @@ describe('putStartNumbersLambda', () => {
       expect(mockWriteEventFields).not.toHaveBeenCalled()
       expect(mockWriteEventResult).not.toHaveBeenCalled()
       expect(mockReleaseLock).toHaveBeenCalledTimes(1)
+    })
+
+    it('holds every dog of the draw to its result, not only the first', async () => {
+      const unscored = scoredDog({ eventResult: undefined, group: participantGroup(SCORED_DAYS.first, 2), id: 'dog-b' })
+      mockGetAuthorizedEvent.mockResolvedValue(scoredTrial())
+      mockGetEvent.mockResolvedValue(scoredTrial())
+      mockReadEventRegistrations.mockResolvedValue([scoredDog(), unscored])
+      const numbers = [
+        { id: 'dog-b', startNumber: 13 },
+        { id: 'dog-a', startNumber: 12 },
+      ]
+
+      await putStartNumbersLambda(apiEvent({ eventClass: 'ALO', numbers }))
+
+      expect(mockResponse).toHaveBeenCalledWith(409, refusedMove, expect.anything())
+      expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
     })
 
     it("works the result out against the new number's running order, written before the number", async () => {

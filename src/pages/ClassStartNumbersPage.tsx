@@ -56,9 +56,10 @@ export function Component() {
       } catch (error) {
         // This sheet is one class of one day, and the number that blocks the save can belong to a dog
         // on none of it. Say which number, and where it is, rather than "check the numbers" over a
-        // sheet where nothing looks wrong (KOE-1267).
+        // sheet where nothing looks wrong (KOE-1267). A link has no results page, so a number refused over
+        // a result sends its reader to the trial's secretary (KOE-1705).
         reportError(error)
-        enqueueSnackbar(startNumberRefusal(error, t), errorSnackbarOptions)
+        enqueueSnackbar(startNumberRefusal(error, t, false), errorSnackbarOptions)
         return false
       }
     },

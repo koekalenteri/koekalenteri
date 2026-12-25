@@ -1518,6 +1518,9 @@ describe('putAdminRegistrationLambda', () => {
       const [resultWrite] = mockWriteEventResult.mock.invocationCallOrder
       const [rowWrite] = mockPatchRegistration.mock.invocationCallOrder
       expect(resultWrite).toBeLessThan(rowWrite)
+      expect(mockWriteAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ messageKey: 'audit.messages.resultRecomputedClass' })
+      )
       expect(JSON.parse(result.body)).toMatchObject({ class: 'VOI', eventResult: { result: 'VOI1' } })
       expect(mockPublishRegistrationPatches).toHaveBeenCalledWith(
         'scored-trial',
@@ -1535,7 +1538,7 @@ describe('putAdminRegistrationLambda', () => {
 
       expect(refused.statusCode).toBe(409)
       expect(JSON.parse(refused.body)).toMatchObject({
-        dogs: [{ id: 'dog-a', result: 'ALO2', tasks: 0 }],
+        dogs: [{ exercises: [], id: 'dog-a', result: 'ALO2' }],
         error: 'resultMoveRefused',
       })
       expect(mockPatchRegistration).not.toHaveBeenCalled()
@@ -1562,8 +1565,41 @@ describe('putAdminRegistrationLambda', () => {
       const result = await save(edited, [{ path: ['cancelled'], type: 'CREATE', value: true }], [...ahead, scored])
 
       expect(result.statusCode).toBe(409)
-      expect(JSON.parse(result.body)).toMatchObject({ dogs: [{ id: 'dog-t', number: 20, tasks: 1 }] })
+      expect(JSON.parse(result.body)).toMatchObject({ dogs: [{ exercises: [3], id: 'dog-t', number: 20 }] })
       expect(mockPatchRegistration).not.toHaveBeenCalled()
+    })
+
+    it('holds the dog to the day it is on under the lock, not to the one the edit was read on', async () => {
+      // Moved to the third day and scored in its four exercises after the edit read it on the first, which has three.
+      const judge = { id: 1000001, name: 'Pääty Tuomari' }
+      const eventResult = {
+        tasks: [1, 2, 3, 4].map((exercise) => ({
+          exercise,
+          judge,
+          part: 0,
+          points: 16,
+          updatedAt: SCORED_AT,
+          updatedBy: 'Tuomari',
+        })),
+        updatedAt: SCORED_AT,
+        updatedBy: 'Tuomari',
+      }
+      const moved = stored({ eventResult, group: participantGroup(SCORED_DAYS.third, 1) })
+      mockGetRegistration.mockResolvedValueOnce(stored())
+      mockGetReadyRegistrationsByEventId.mockResolvedValue([moved])
+
+      const result = await putAdminRegistrationLambda({
+        ...event,
+        body: JSON.stringify({
+          eventId: moved.eventId,
+          id: moved.id,
+          operations: [{ path: ['notes'], type: 'CREATE', value: 'updated notes' }],
+        }),
+        httpMethod: 'PATCH',
+      })
+
+      expect(result.statusCode).toBe(200)
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
     })
 
     it('leaves the result of an edit that moves nothing', async () => {

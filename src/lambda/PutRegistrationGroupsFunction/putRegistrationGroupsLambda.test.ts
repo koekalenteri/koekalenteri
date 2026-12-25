@@ -1,4 +1,5 @@
 import type {
+  DayKey,
   JsonConfirmedEvent,
   JsonRegistration,
   JsonRegistrationGroupInfo,
@@ -1269,7 +1270,7 @@ describe('putRegistrationGroupsLambda', () => {
       group: participantGroup(SCORED_DAYS.first, 2),
       id: 'dog-b',
     })
-    const move = (date: string, dogs = [scoredDog(), other], trial = scoredTrial()) => {
+    const move = (date: DayKey, dogs = [scoredDog(), other], trial = scoredTrial()) => {
       authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
       mockReadEvent.mockResolvedValue(trial)
       mockReadEventRegistrations.mockResolvedValue(dogs)
@@ -1303,7 +1304,7 @@ describe('putRegistrationGroupsLambda', () => {
       expect(steps.indexOf('take lock')).toBeLessThan(steps.indexOf('write event result'))
       expect(steps.indexOf('write event result')).toBeLessThan(steps.indexOf('write registration'))
       expect(mockAudit).toHaveBeenCalledWith(
-        expect.objectContaining({ auditKey: 'scored-trial:dog-a', messageKey: 'audit.messages.resultRecomputed' })
+        expect.objectContaining({ auditKey: 'scored-trial:dog-a', messageKey: 'audit.messages.resultRecomputedPlace' })
       )
 
       // One patch a dog, with the result and the group: the open pages apply the last one of each.

@@ -1,4 +1,4 @@
-import type { EventRotationGroup, EventStation, JsonConfirmedEvent, JsonRegistration } from '../../types'
+import type { DayKey, EventRotationGroup, EventStation, JsonConfirmedEvent, JsonRegistration } from '../../types'
 import { asJsonConfirmedEvent, asJsonRegistration } from './helpers'
 
 /**
@@ -11,7 +11,7 @@ export const SCORED_DAYS = { first: '2030-06-01', second: '2030-06-02', third: '
 
 const judge = { id: 1000001, name: 'Pääty Tuomari' }
 
-const postsOf = (date: string, count: number): EventStation[] =>
+const postsOf = (date: DayKey, count: number): EventStation[] =>
   Array.from({ length: count }, (_, index) => ({
     date,
     id: `${date}/${index + 1}`,
@@ -19,7 +19,7 @@ const postsOf = (date: string, count: number): EventStation[] =>
     number: index + 1,
   }))
 
-const order = (date: string, count: number, group: Omit<EventRotationGroup, 'exercises'>): EventRotationGroup => ({
+const order = (date: DayKey, count: number, group: Omit<EventRotationGroup, 'exercises'>): EventRotationGroup => ({
   ...group,
   exercises: postsOf(date, count).map(({ id }) => ({ stationId: id })),
 })
@@ -56,7 +56,7 @@ export const scoredTrial = (overrides: Partial<JsonConfirmedEvent> = {}): JsonCo
 
 export const SCORED_AT = '2030-06-01T10:00:00.000Z'
 
-export const participantGroup = (date: string, number: number) => ({
+export const participantGroup = (date: DayKey, number: number) => ({
   date,
   key: `${date}-ap`,
   number,
@@ -88,6 +88,6 @@ export const scoredDog = (overrides: Partial<JsonRegistration> = {}): JsonRegist
 
 /** How the refusal names the dog when it would lose one exercise. */
 export const refusedMove = {
-  dogs: [{ class: 'ALO', id: 'dog-a', name: 'Koira A', number: 1, tasks: 1 }],
+  dogs: [{ class: 'ALO', exercises: [3], id: 'dog-a', name: 'Koira A', number: 1 }],
   error: 'resultMoveRefused',
 }

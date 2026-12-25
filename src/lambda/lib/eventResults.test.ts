@@ -1,5 +1,6 @@
 import type { JsonEventResult, JsonRegistration } from '../../types'
 import { vi } from 'vitest'
+import { KC_STATE_HANDED_OVER } from '../../lib/kennelliittoResults'
 import { patchMerge } from '../../lib/utils'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
 import { conditionalCheckFailure, registrationStore } from '../test-utils/registrationStore'
@@ -990,6 +991,18 @@ describe('eventResults', () => {
     }
     const refusal = (dog: object) => ({ body: { dogs: [dog], error: 'resultMoveRefused' }, status: 409 })
     const reserve = { group: { key: 'reserve', number: 1 } }
+    const secondDay = { group: participantGroup(SCORED_DAYS.second, 1) }
+    const scoresOf = (...scores: [exercise: number, points: number | null][]): JsonEventResult => ({
+      tasks: scores.map(([exercise, points]) => ({
+        exercise,
+        part: 0,
+        points,
+        updatedAt: SCORED_AT,
+        updatedBy: 'Tuomari',
+      })),
+      updatedAt: SCORED_AT,
+      updatedBy: 'Tuomari',
+    })
     const thirdDay = { group: participantGroup(SCORED_DAYS.third, 1) }
     const named = { id: 'dog-a', name: 'Koira A', number: 1 }
 
@@ -1006,8 +1019,38 @@ describe('eventResults', () => {
           [gains, scoredDog()],
           [scoredDog({ id: 'dog-b', ...thirdDay }), scoredDog({ group: participantGroup(SCORED_DAYS.second, 2) })]
         )
-      ).rejects.toMatchObject(refusal({ ...named, class: 'ALO', tasks: 1 }))
+      ).rejects.toMatchObject(refusal({ ...named, class: 'ALO', exercises: [3] }))
       expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it('tells that the results are handed over before what the move would lose', async () => {
+      const trial = scoredTrial({ kcState: { code: KC_STATE_HANDED_OVER, name: 'Luovutettu', readAt: SCORED_AT } })
+
+      await expect(plan([scoredDog()], [scoredDog(secondDay)], trial)).rejects.toMatchObject({
+        body: { error: 'resultsLocked' },
+        status: 423,
+      })
+    })
+
+    it('names the exercises in their order, whatever order the scores are stored in', async () => {
+      const eventResult = scoresOf([10, 12], [9, 12], [1, 12], [2, 12])
+
+      await expect(
+        plan([scoredDog({ eventResult })], [scoredDog({ eventResult, ...secondDay })])
+      ).rejects.toHaveProperty('body', {
+        dogs: [{ ...named, class: 'ALO', exercises: [9, 10] }],
+        error: 'resultMoveRefused',
+      })
+    })
+
+    it('lets a dog move away from an exercise that has no points yet', async () => {
+      const eventResult = scoresOf([1, 16], [2, 16], [3, null])
+
+      const write = await plan([scoredDog({ eventResult })], [scoredDog({ eventResult, ...secondDay })])
+
+      expect(await write()).toEqual([
+        expect.objectContaining({ eventResult: expect.objectContaining({ maxPoints: 40 }), id: 'dog-a' }),
+      ])
     })
 
     it('has nothing left to write when a move stopped halfway is made again', async () => {
@@ -1044,9 +1087,11 @@ describe('eventResults', () => {
     it('holds a dog that comes back from the reserve list to the scores it has', async () => {
       const waiting = scoredDog(reserve)
 
-      await expect(
-        plan([waiting], [scoredDog({ group: participantGroup(SCORED_DAYS.second, 1) })])
-      ).rejects.toMatchObject(refusal({ ...named, class: 'ALO', tasks: 1 }))
+      // Its number on the list is a place in the queue, so the refusal leaves it out.
+      await expect(plan([waiting], [scoredDog(secondDay)])).rejects.toHaveProperty('body', {
+        dogs: [{ class: 'ALO', exercises: [3], id: 'dog-a', name: 'Koira A', waiting: true }],
+        error: 'resultMoveRefused',
+      })
 
       const same = await plan([waiting], [scoredDog()])
       expect(await same()).toEqual([])
@@ -1065,7 +1110,25 @@ describe('eventResults', () => {
 
       await expect(
         plan([scoredDog({ class: 'VOI', eventResult })], [scoredDog({ eventResult })])
-      ).rejects.toMatchObject(refusal({ ...named, class: 'VOI', result: expect.stringContaining('SERT'), tasks: 0 }))
+      ).rejects.toMatchObject(refusal({ ...named, class: 'VOI', exercises: [], result: 'SERT' }))
+
+      // On the reserve list too: come back to ALO, nothing would tell the certificate is another class's.
+      await expect(
+        plan([scoredDog({ class: 'VOI', eventResult, ...reserve })], [scoredDog({ eventResult, ...reserve })])
+      ).rejects.toMatchObject({ body: { dogs: [{ result: 'SERT', waiting: true }] }, status: 409 })
+    })
+
+    it('refuses it over a reserve certificate alone', async () => {
+      const eventResult = { ...scoresOf([1, 16], [2, 16], [3, 16]), resCert: true, result: 'VOI1' }
+      // Without running orders every class does the same round, so only the certificate is at stake.
+      const trial = scoredTrial({ rotations: undefined })
+
+      await expect(
+        plan([scoredDog({ class: 'VOI', eventResult })], [scoredDog({ class: 'AVO', eventResult })], trial)
+      ).rejects.toHaveProperty('body', {
+        dogs: [{ ...named, class: 'VOI', exercises: [], result: 'vara-SERT' }],
+        error: 'resultMoveRefused',
+      })
     })
 
     describe('of a type judged as a whole', () => {
@@ -1073,7 +1136,7 @@ describe('eventResults', () => {
       const eventResult: JsonEventResult = { result: 'ALO1', updatedAt: SCORED_AT, updatedBy: 'Tulossihteeri' }
       const dog = (overrides: Partial<JsonRegistration> = {}) =>
         scoredDog({ eventResult, eventType: 'NOME-B', ...overrides })
-      const refusedResult = refusal(expect.objectContaining({ id: 'dog-a', result: 'ALO1', tasks: 0 }))
+      const refusedResult = refusal(expect.objectContaining({ exercises: [], id: 'dog-a', result: 'ALO1' }))
 
       it('keeps the result through a move of day', async () => {
         const write = await plan([dog()], [dog(thirdDay)], judged)
@@ -1081,14 +1144,23 @@ describe('eventResults', () => {
         expect(await write()).toEqual([])
       })
 
-      it('refuses another class, on the reserve list too, and a return in another class', async () => {
+      it.each([
+        ['cert', 'VOI1 SERT'],
+        ['resCert', 'VOI1 vara-SERT'],
+      ])('names the certificate with the result: %s', async (field, result) => {
+        const certified = dog({ class: 'VOI', eventResult: { ...eventResult, [field]: true, result: 'VOI1' } })
+
+        await expect(plan([certified], [{ ...certified, class: 'AVO' }], judged)).rejects.toHaveProperty('body', {
+          dogs: [{ ...named, class: 'VOI', exercises: [], result }],
+          error: 'resultMoveRefused',
+        })
+      })
+
+      it('refuses another class, on the reserve list too', async () => {
         await expect(plan([dog()], [dog({ class: 'AVO' })], judged)).rejects.toMatchObject(refusedResult)
         await expect(plan([dog(reserve)], [dog({ class: 'AVO', ...reserve })], judged)).rejects.toMatchObject(
           refusedResult
         )
-        await expect(plan([dog({ class: 'AVO', ...reserve })], [dog({ class: 'AVO' })], judged)).rejects.toMatchObject({
-          status: 409,
-        })
       })
     })
   })

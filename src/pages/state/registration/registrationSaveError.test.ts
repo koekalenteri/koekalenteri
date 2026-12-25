@@ -104,8 +104,8 @@ describe('showRegistrationSaveConflict', () => {
   it.each([
     [
       409,
-      { dogs: [{ class: 'ALO', id: 'a', name: 'Test Dog', number: 1, tasks: 1 }], error: 'resultMoveRefused' },
-      'event.resultMoveRefused.body',
+      { dogs: [{ class: 'ALO', exercises: [1], id: 'a', name: 'Test Dog', number: 1 }], error: 'resultMoveRefused' },
+      'event.resultMoveRefused.lost',
     ],
     [423, { error: 'resultsLocked' }, 'event.resultsLocked'],
   ])('tells why the results refuse the save (%i)', (status, body, key) => {
