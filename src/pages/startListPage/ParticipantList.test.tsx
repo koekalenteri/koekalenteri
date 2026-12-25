@@ -412,6 +412,25 @@ describe('ParticipantList', () => {
     expect(screen.getByText('VOI unpublished')).toBeInTheDocument()
   })
 
+  it('notes and copies unpublished numbers of a classless event from the event in preview mode', async () => {
+    const user = userEvent.setup()
+    mockClipboard()
+    const participant = { ...createMockRegistration('', 'Dog 1', 1, '2023-01-01', 'ap'), class: undefined }
+
+    render(
+      <ParticipantList
+        participants={[participant]}
+        event={{ ...mockEvent, classes: [], startListPublished: true, startNumbersPublished: false, state: 'invited' }}
+        preview
+        showExportActions
+      />
+    )
+    await user.click(screen.getByRole('button', { name: 'copyStartList' }))
+
+    expect(screen.getByTestId('class-header')).toHaveTextContent('numbers-unpublished')
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('(startNumbersNotPublished)'))
+  })
+
   // The rows arrive in version order, the event patches in arrival order: a heading above rows is
   // read from the rows, which the server leaves out until they are published (KOE-1520).
   describe('when the event contradicts the rows', () => {
@@ -965,6 +984,17 @@ describe('ParticipantList', () => {
         render(<ParticipantList participants={teamParticipants()} event={undrawn} />)
 
         expect(screen.queryByText(/startNumbersNotPublished/)).not.toBeInTheDocument()
+      })
+
+      it('notes and copies it from the event in the preview, whose rows carry provisional numbers', async () => {
+        const user = userEvent.setup()
+        mockClipboard()
+        render(<ParticipantList participants={teamParticipants()} event={undrawn} preview showExportActions />)
+
+        await user.click(screen.getByRole('button', { name: /copyStartList/ }))
+
+        expect(screen.getAllByText('AVO (startNumbersNotPublished)')).toHaveLength(2)
+        expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^[^\n]+\nAVO \(startNumbersNotPublished\)\n/))
       })
 
       it('copies the note', async () => {

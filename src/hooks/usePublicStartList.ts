@@ -1,4 +1,5 @@
-import type { PublicRegistration, PublicStartList } from '../types'
+import type { PublicStartList } from '../types'
+import type { PublicStartListListener } from './useWebSocket'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getStartList } from '../api/registration'
 import { isStartListUpToDate, newestStartListVersion } from '../lib/startList'
@@ -100,26 +101,21 @@ export function usePublicStartList(eventId: string | undefined, loaded: PublicSt
     [offer]
   )
 
-  const handleLiveParticipants = useCallback(
-    (
-      fresh: PublicRegistration[] | undefined,
-      version: number | undefined,
-      messageEventId: string,
-      available?: boolean
-    ) => {
+  const handleLiveList = useCallback<PublicStartListListener>(
+    (fresh, version, messageEventId) => {
       // The handler is replaced on render but the subscription only on the next effect, so in between
       // a message for the event the page has left can reach the next event's handler (KOE-1516).
       if (messageEventId !== eventIdRef.current) return
       const shownVersion = shownRef.current.version
       if (fresh && (version !== undefined || shownVersion === undefined)) {
-        offer(messageEventId, { available, participants: fresh, version })
+        offer(messageEventId, { ...fresh, version })
         return
       }
       refetch(messageEventId, newestStartListVersion(version, shownVersion))
     },
     [offer, refetch]
   )
-  usePublicStartListSubscription(eventId, handleLiveParticipants)
+  usePublicStartListSubscription(eventId, handleLiveList)
 
   // Until the loader's rows for a new event are taken in, the previous event's must not show.
   return shown.eventId === eventId ? shown : loaded

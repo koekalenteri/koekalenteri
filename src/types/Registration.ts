@@ -730,10 +730,10 @@ export interface PublicRegistration extends Omit<JsonPublicRegistration, 'dog' |
  * does not send one yet.
  *
  * `available` is whether the event has a published list at all, as the server read it with the rows
- * (KOE-1520). Missing in a message from a Lambda of the previous deploy: the event is asked then.
+ * (KOE-1520).
  */
 export interface PublicStartList {
-  available?: boolean
+  available: boolean
   participants: PublicRegistration[]
   version?: number
 }

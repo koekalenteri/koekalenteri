@@ -30,7 +30,7 @@ const readBroadcastList = async (eventId: string) => {
 /**
  * `available` says whether the event has a published list at all, read with the rows and so ordered by
  * the same version: a page must not work it out from the event, whose patches come in any order
- * (KOE-1520).
+ * (KOE-1520). The stale form leaves it out: the fetch it asks for says it by its status.
  */
 export const buildPublicStartListPayload = (
   eventId: string,
@@ -39,7 +39,7 @@ export const buildPublicStartListPayload = (
   const payload = { available, eventId, participants, scope: PUBLIC_START_LIST_SCOPE, version }
   if (Buffer.byteLength(JSON.stringify(payload)) <= MAX_MESSAGE_BYTES) return payload
 
-  return { available, eventId, scope: PUBLIC_START_LIST_SCOPE, stale: true, version }
+  return { eventId, scope: PUBLIC_START_LIST_SCOPE, stale: true, version }
 }
 
 /**

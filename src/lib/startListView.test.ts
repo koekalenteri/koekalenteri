@@ -223,6 +223,12 @@ describe('teamDayNoteLines', () => {
     expect(teamDayNoteLines(event, day, false, t)).toEqual(['VOI (starttijärjestystä ei ole vielä vahvistettu)'])
   })
 
+  it('reads the event in the preview, whose rows carry provisional numbers (KOE-1520)', () => {
+    const [day] = startListTeamDays([row('Bella', DAY_1, { class: 'VOI', group: numbered })])
+
+    expect(teamDayNoteLines(event, day, true, t)).toEqual(['VOI (starttijärjestystä ei ole vielä vahvistettu)'])
+  })
+
   it('notes a classless day without a class', () => {
     const classless = { ...event, classes: [], startNumbersPublished: false }
     const [day] = startListTeamDays([row('Aapo', DAY_1, { class: undefined, team: { code: '1A', number: 1 } })])

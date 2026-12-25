@@ -7,7 +7,6 @@ import { useTranslation } from 'react-i18next'
 import { useLoaderData, useParams } from 'react-router'
 import { getStartList } from '../api/registration'
 import { usePublicStartList } from '../hooks/usePublicStartList'
-import { isStartListAvailable } from '../lib/event'
 import { liveViewEnabled } from '../lib/features'
 import LoadingIndicator from './components/LoadingIndicator'
 import { EventHeader } from './startListPage/EventHeader'
@@ -18,7 +17,7 @@ import { useConfirmedEvent, userAtom } from './state'
 const userValueAtom = unwrap(userAtom)
 
 export const startListLoader = async ({ params }: { params: Params<string> }): Promise<PublicStartList> =>
-  params.id ? getStartList(params.id) : { participants: [] }
+  params.id ? getStartList(params.id) : { available: false, participants: [] }
 
 export const StartListPage = () => {
   const { t } = useTranslation()
@@ -28,7 +27,7 @@ export const StartListPage = () => {
   const loaded: PublicStartList = useLoaderData()
   // The rows arrive over the socket as the server composes them, so publishing the numbers, hiding
   // them again or cancelling a dog reaches an open page without fetching anything (KOE-1358).
-  const startList = usePublicStartList(id, loaded)
+  const { available, participants } = usePublicStartList(id, loaded)
 
   const now = new Date()
 
@@ -41,8 +40,7 @@ export const StartListPage = () => {
   }
 
   // The list itself says whether it is available: it is ordered by version, while the event's patches
-  // are taken as they arrive (KOE-1520). Only a Lambda of the previous deploy leaves it out.
-  const { available = isStartListAvailable(event), participants } = startList
+  // are taken as they arrive (KOE-1520).
   if (!available) {
     return <>{t('error.startListNotAvailable')}</>
   }

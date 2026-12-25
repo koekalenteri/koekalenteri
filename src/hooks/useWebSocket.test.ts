@@ -565,20 +565,23 @@ describe('useWebSocket', () => {
 
     // The version goes with the rows: the page orders them against its fetches by it (KOE-1516).
     expect(listener).toHaveBeenCalledWith(
-      [
-        {
-          class: 'ALO',
-          dog: { name: 'Aapo', regNo: 'REG1' },
-          group: { date: '2026-09-12', key: 'ALO', number: 1 },
-        },
-      ],
+      {
+        available: true,
+        participants: [
+          {
+            class: 'ALO',
+            dog: { name: 'Aapo', regNo: 'REG1' },
+            group: { date: '2026-09-12', key: 'ALO', number: 1 },
+          },
+        ],
+      },
       200,
-      'event-1',
-      true
+      'event-1'
     )
   })
 
-  it('passes on a message from a backend that sends no version and no availability without them', () => {
+  // A Lambda of the previous deploy: the event's patches must not answer for it (KOE-1520).
+  it('passes on rows that do not say whether the list is available as nothing to apply', () => {
     mockWebSocketInstance.readyState = WebSocket.OPEN
     const listener = vi.fn()
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken(undefined) })
@@ -586,11 +589,32 @@ describe('useWebSocket', () => {
     act(() => {
       result.current.subscribePublicStartList('event-1', listener)
       mockWebSocketInstance.onmessage?.({
-        data: JSON.stringify({ eventId: 'event-1', participants: [], scope: 'public:start-list', version: 'soon' }),
+        data: JSON.stringify({ eventId: 'event-1', participants: [], scope: 'public:start-list', version: 300 }),
       })
     })
 
-    expect(listener).toHaveBeenCalledWith([], undefined, 'event-1', undefined)
+    expect(listener).toHaveBeenCalledWith(undefined, 300, 'event-1')
+  })
+
+  it('passes on a message without a usable version as unversioned', () => {
+    mockWebSocketInstance.readyState = WebSocket.OPEN
+    const listener = vi.fn()
+    const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken(undefined) })
+
+    act(() => {
+      result.current.subscribePublicStartList('event-1', listener)
+      mockWebSocketInstance.onmessage?.({
+        data: JSON.stringify({
+          available: false,
+          eventId: 'event-1',
+          participants: [],
+          scope: 'public:start-list',
+          version: 'soon',
+        }),
+      })
+    })
+
+    expect(listener).toHaveBeenCalledWith({ available: false, participants: [] }, undefined, 'event-1')
   })
 
   it('passes on a start list that did not fit in one message as nothing to apply', () => {

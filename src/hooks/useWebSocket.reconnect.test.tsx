@@ -471,7 +471,7 @@ describe('useWebSocket after the connection comes back', () => {
       handler: 'Ohjaaja',
       owner: 'Omistaja',
     })
-    const loaded = { participants: [row('loaded')], version: 100 }
+    const loaded = { available: true, participants: [row('loaded')], version: 100 }
 
     const openStartList = () => {
       const wrapper = ({ children }: { readonly children: ReactNode }) =>
@@ -485,13 +485,13 @@ describe('useWebSocket after the connection comes back', () => {
     const ack = (socket: FakeSocket) => act(async () => socket.receive({ eventId: EVENT_ID, subscribed: true }))
 
     it('takes the list in when the subscription is acknowledged, on the first connection and after an outage', async () => {
-      vi.mocked(getStartList).mockResolvedValue({ participants: [row('first')], version: 200 })
+      vi.mocked(getStartList).mockResolvedValue({ available: true, participants: [row('first')], version: 200 })
       const shown = openStartList()
 
       await ack(FakeSocket.latest())
       await vi.waitFor(() => expect(shown()).toEqual(['first']))
 
-      vi.mocked(getStartList).mockResolvedValue({ participants: [row('during')], version: 300 })
+      vi.mocked(getStartList).mockResolvedValue({ available: true, participants: [row('during')], version: 300 })
       const socket = await reconnect()
       act(() => socket.open())
       await ack(socket)
@@ -500,13 +500,13 @@ describe('useWebSocket after the connection comes back', () => {
     }, 10_000)
 
     it('fetches after a wake finds the socket dead', async () => {
-      vi.mocked(getStartList).mockResolvedValue({ participants: [row('first')], version: 200 })
+      vi.mocked(getStartList).mockResolvedValue({ available: true, participants: [row('first')], version: 200 })
       const shown = openStartList()
       const dead = FakeSocket.latest()
       await ack(dead)
       await vi.waitFor(() => expect(shown()).toEqual(['first']))
 
-      vi.mocked(getStartList).mockResolvedValue({ participants: [row('during')], version: 300 })
+      vi.mocked(getStartList).mockResolvedValue({ available: true, participants: [row('during')], version: 300 })
       wakeWithFakeClock(() => {
         wake()
         act(() => vi.advanceTimersByTime(WAKE_PROBE_TIMEOUT))

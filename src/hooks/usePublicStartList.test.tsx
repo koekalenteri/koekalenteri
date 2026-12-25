@@ -16,7 +16,8 @@ vi.mock('notistack', async (importOriginal) => ({
 
 // The hook is driven through the subscription's own contract: the rows the server composed, or
 // nothing when they did not fit in one message, the server time they were read, the event the message
-// was addressed to (by default the one subscribed to), and whether the list is available.
+// was addressed to (by default the one subscribed to), and with rows whether the list is available (by
+// default it is).
 let liveListener:
   | ((
       participants: PublicRegistration[] | undefined,
@@ -27,8 +28,8 @@ let liveListener:
   | undefined
 vi.mock('./usePublicStartListSubscription', () => ({
   usePublicStartListSubscription: (eventId: string | undefined, listener: PublicStartListListener) => {
-    liveListener = (participants, version, messageEventId = eventId ?? '', available) =>
-      listener(participants, version, messageEventId, available)
+    liveListener = (participants, version, messageEventId = eventId ?? '', available = true) =>
+      listener(participants && { available, participants }, version, messageEventId)
   },
 }))
 
@@ -49,7 +50,9 @@ interface Props {
   loaded: PublicStartList
 }
 
-const renderStartList = (initialProps: Props = { eventId: 'event-1', loaded: { participants: rows(1) } }) => {
+const renderStartList = (
+  initialProps: Props = { eventId: 'event-1', loaded: { available: true, participants: rows(1) } }
+) => {
   const rendered = renderHook(({ eventId, loaded }: Props) => usePublicStartList(eventId, loaded), { initialProps })
   const shows = (count: number) => expect(rendered.result.current.participants).toHaveLength(count)
   const available = () => rendered.result.current.available
@@ -73,12 +76,17 @@ describe('usePublicStartList (KOE-1516)', () => {
         renders.push(shown.participants.map((row) => row.dog.name))
         return shown
       },
-      { initialProps: { eventId: 'event-1', loaded: { participants: [participant('Aapo')], version: 1 } } }
+      {
+        initialProps: {
+          eventId: 'event-1',
+          loaded: { available: true, participants: [participant('Aapo')], version: 1 },
+        },
+      }
     )
     expect(renders.at(-1)).toEqual(['Aapo'])
     renders.length = 0
 
-    rerender({ eventId: 'event-2', loaded: { participants: [participant('Bertta')], version: 1 } })
+    rerender({ eventId: 'event-2', loaded: { available: true, participants: [participant('Bertta')], version: 1 } })
 
     expect(renders.length).toBeGreaterThan(0)
     expect(renders).not.toContainEqual(['Aapo'])
@@ -109,7 +117,7 @@ describe('usePublicStartList (KOE-1516)', () => {
     })
 
     it('fetches the list when the rows did not fit in one message', async () => {
-      vi.mocked(getStartList).mockResolvedValueOnce({ participants: rows(2), version: 210 })
+      vi.mocked(getStartList).mockResolvedValueOnce({ available: true, participants: rows(2), version: 210 })
       const { shows } = renderStartList()
 
       act(() => liveListener?.(undefined, 200))
@@ -121,7 +129,7 @@ describe('usePublicStartList (KOE-1516)', () => {
     it("drops a message for the event the page just left that reaches the next event's handler", async () => {
       const { rerender, shows } = renderStartList()
 
-      rerender({ eventId: 'event-2', loaded: { participants: rows(3), version: 50 } })
+      rerender({ eventId: 'event-2', loaded: { available: true, participants: rows(3), version: 50 } })
       await waitFor(() => shows(3))
 
       // Between the render for event-2 and the resubscribe, the socket still delivers event-1's
@@ -138,18 +146,18 @@ describe('usePublicStartList (KOE-1516)', () => {
     it('does not let a loader result older than the live rows on screen overwrite them', async () => {
       const { rerender, shows } = renderStartList({
         eventId: 'event-1',
-        loaded: { participants: rows(1), version: 100 },
+        loaded: { available: true, participants: rows(1), version: 100 },
       })
 
       act(() => liveListener?.(rows(2), 200))
       await waitFor(() => shows(2))
 
-      rerender({ eventId: 'event-1', loaded: { participants: rows(3), version: 150 } })
+      rerender({ eventId: 'event-1', loaded: { available: true, participants: rows(3), version: 150 } })
       await flushPromises(false)
       shows(2)
 
       // A newer one does.
-      rerender({ eventId: 'event-1', loaded: { participants: rows(4), version: 250 } })
+      rerender({ eventId: 'event-1', loaded: { available: true, participants: rows(4), version: 250 } })
       await waitFor(() => shows(4))
     })
 
@@ -166,7 +174,7 @@ describe('usePublicStartList (KOE-1516)', () => {
       act(() => liveListener?.(rows(3), 300))
       await waitFor(() => shows(3))
 
-      await act(async () => resolveFetch({ participants: rows(2), version: 250 }))
+      await act(async () => resolveFetch({ available: true, participants: rows(2), version: 250 }))
 
       shows(3)
     })
@@ -177,7 +185,7 @@ describe('usePublicStartList (KOE-1516)', () => {
       act(() => liveListener?.(rows(2), 200))
       await waitFor(() => shows(2))
 
-      rerender({ eventId: 'event-2', loaded: { participants: rows(3), version: 50 } })
+      rerender({ eventId: 'event-2', loaded: { available: true, participants: rows(3), version: 50 } })
 
       await waitFor(() => shows(3))
     })
@@ -201,7 +209,7 @@ describe('usePublicStartList (KOE-1516)', () => {
       act(() => liveListener?.(undefined, 200))
       act(() => liveListener?.(undefined, 210))
 
-      rerender({ eventId: 'event-2', loaded: { participants: rows(3), version: 50 } })
+      rerender({ eventId: 'event-2', loaded: { available: true, participants: rows(3), version: 50 } })
       await waitFor(() => shows(3))
       // Both of the event's fetches are cancelled, not only the latest.
       expect(signals).toHaveLength(2)
@@ -210,14 +218,14 @@ describe('usePublicStartList (KOE-1516)', () => {
       act(() => liveListener?.(rows(4), 400))
       await waitFor(() => shows(4))
 
-      await act(async () => releaseFirst({ participants: rows(1), version: 300 }))
+      await act(async () => releaseFirst({ available: true, participants: rows(1), version: 300 }))
       await flushPromises(false)
 
       shows(4)
     })
 
     it('ignores a live update while the address names no event', async () => {
-      const { shows } = renderStartList({ eventId: undefined, loaded: { participants: rows(1) } })
+      const { shows } = renderStartList({ eventId: undefined, loaded: { available: true, participants: rows(1) } })
 
       act(() => liveListener?.(undefined, 300, 'event-1'))
       act(() => liveListener?.(rows(2), 300, 'event-1'))
@@ -255,12 +263,24 @@ describe('usePublicStartList (KOE-1516)', () => {
       expect(available()).toBe(false)
     })
 
-    it('is unknown once a newer message does not say, rather than what an older one said', () => {
-      const { available } = renderStartList(published)
+    it("is the new event's own from the first render after the page moves on", async () => {
+      const renders: boolean[] = []
+      const { rerender } = renderHook(
+        ({ eventId, loaded }: Props) => {
+          const shown = usePublicStartList(eventId, loaded)
+          renders.push(shown.available)
+          return shown
+        },
+        { initialProps: published }
+      )
+      expect(renders.at(-1)).toBe(true)
+      renders.length = 0
 
-      act(() => liveListener?.(rows(2), 200))
+      rerender({ eventId: 'event-2', loaded: { available: false, participants: [], version: 50 } })
+      await flushPromises(false)
 
-      expect(available()).toBeUndefined()
+      expect(renders).not.toHaveLength(0)
+      expect(renders).not.toContain(true)
     })
 
     it('comes from the fetch that answers a message without rows', async () => {
@@ -337,7 +357,7 @@ describe('usePublicStartList (KOE-1516)', () => {
       fetchMock.mockResponseOnce(() => Promise.resolve(answer(4, 250)))
       const renders: number[] = []
       // The loader's answer is one object for as long as the route shows it.
-      const loaded = { participants: rows(1) }
+      const loaded = { available: true, participants: rows(1) }
       const { result } = renderHook(() => {
         const shown = usePublicStartList('event-1', loaded)
         renders.push(shown.participants.length)
@@ -413,7 +433,10 @@ describe('usePublicStartList (KOE-1516)', () => {
 
     it('ranks the fetch at the stale message version, so an older message cannot follow it', async () => {
       fetchMock.mockResponseOnce(() => Promise.resolve(answer(3, 290)))
-      const { shows } = renderStartList({ eventId: 'event-1', loaded: { participants: rows(1), version: 200 } })
+      const { shows } = renderStartList({
+        eventId: 'event-1',
+        loaded: { available: true, participants: rows(1), version: 200 },
+      })
 
       act(() => liveListener?.(undefined, 300))
       await waitFor(() => shows(3))

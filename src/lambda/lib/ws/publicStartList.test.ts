@@ -194,7 +194,6 @@ describe('ws/publicStartList', () => {
     }))
 
     expect(buildPublicStartListPayload('event-1', { available: true, participants: rows, version: 1234 })).toEqual({
-      available: true,
       eventId: 'event-1',
       scope: 'public:start-list',
       stale: true,

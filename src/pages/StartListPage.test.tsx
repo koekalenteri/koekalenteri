@@ -1,5 +1,5 @@
 import type { PublicConfirmedEvent } from '../types/Event'
-import type { PublicRegistration } from '../types/Registration'
+import type { PublicRegistration, PublicStartList } from '../types/Registration'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import * as jotai from 'jotai'
 import * as router from 'react-router'
@@ -12,17 +12,17 @@ vi.mock('../api/registration')
 // The ordering rules are usePublicStartList's and tested there; the page is tested for handing the
 // loader's rows and the live ones on to the list, through the subscription's own contract.
 type LiveListener = (
-  participants: PublicRegistration[] | undefined,
+  list: Omit<PublicStartList, 'version'> | undefined,
   version: number | undefined,
-  eventId: string,
-  available?: boolean
+  eventId: string
 ) => void
 let liveListener:
   | ((participants: PublicRegistration[] | undefined, version?: number, available?: boolean) => void)
   | undefined
 vi.mock('../hooks/usePublicStartListSubscription', () => ({
   usePublicStartListSubscription: (eventId: string | undefined, listener: LiveListener) => {
-    liveListener = (participants, version, available) => listener(participants, version, eventId ?? '', available)
+    liveListener = (participants, version, available = true) =>
+      listener(participants && { available, participants }, version, eventId ?? '')
   },
 }))
 
@@ -135,7 +135,7 @@ describe('StartListPage', () => {
     liveListener = undefined
     vi.mocked(getStartList).mockClear()
     mockUseParams.mockReturnValue({ id: 'event-1' })
-    mockUseLoaderData.mockReturnValue({ participants: mockParticipants })
+    mockUseLoaderData.mockReturnValue({ available: true, participants: mockParticipants })
     mockUseAtomValue.mockReturnValue(null)
     ;(pageState.useConfirmedEvent as import('vitest').Mock).mockReturnValue(mockEvent)
   })
@@ -198,18 +198,6 @@ describe('StartListPage', () => {
       shows(1)
     })
 
-    it('reads the event where the list does not say, as from a Lambda of the previous deploy', () => {
-      mockUseLoaderData.mockReturnValue({ available: true, participants: mockParticipants, version: 100 })
-      const { rerender } = render(<StartListPage />)
-
-      act(() => liveListener?.(mockParticipants, 200))
-      shows(1)
-
-      receivesEvent(false)
-      rerender(<StartListPage />)
-      expect(screen.getByText('error.startListNotAvailable')).toBeInTheDocument()
-    })
-
     it('shows a list that is available without any rows yet', () => {
       mockUseLoaderData.mockReturnValue({ available: true, participants: [], version: 100 })
       receivesEvent(false)
@@ -221,13 +209,14 @@ describe('StartListPage', () => {
   })
 
   it('loads the list of the event in the address, and nothing without one', async () => {
-    vi.mocked(getStartList).mockResolvedValueOnce({ participants: mockParticipants, version: 5 })
+    vi.mocked(getStartList).mockResolvedValueOnce({ available: true, participants: mockParticipants, version: 5 })
 
     await expect(startListLoader({ params: { id: 'event-1' } })).resolves.toEqual({
+      available: true,
       participants: mockParticipants,
       version: 5,
     })
-    await expect(startListLoader({ params: {} })).resolves.toEqual({ participants: [] })
+    await expect(startListLoader({ params: {} })).resolves.toEqual({ available: false, participants: [] })
     expect(getStartList).toHaveBeenCalledTimes(1)
   })
 
@@ -271,77 +260,5 @@ describe('StartListPage', () => {
 
     expect(screen.getByRole('progressbar')).toBeInTheDocument()
     expect(screen.queryByText('error.eventNotFound')).not.toBeInTheDocument()
-  })
-
-  it('shows error message when participants list is empty', () => {
-    mockUseLoaderData.mockReturnValue({ participants: [] })
-    ;(pageState.useConfirmedEvent as import('vitest').Mock).mockReturnValue({
-      ...mockEvent,
-      classes: [],
-      startListPublished: false,
-    })
-    render(<StartListPage />)
-
-    // Check that error message is rendered
-    expect(screen.getByText('error.startListNotAvailable')).toBeInTheDocument()
-  })
-
-  it('renders the list when participants are empty but the event has published classes', () => {
-    mockUseLoaderData.mockReturnValue({ participants: [] })
-    ;(pageState.useConfirmedEvent as import('vitest').Mock).mockReturnValue({
-      ...mockEvent,
-      classes: [{ class: 'AVO', date: '2023-01-01' }],
-      startListPublished: { AVO: true },
-    })
-
-    render(<StartListPage />)
-
-    expect(screen.getByTestId('participant-list')).toHaveTextContent('Participants: 0, Event: Test Name')
-  })
-
-  it('shows error message when participants are empty and no class is published', () => {
-    mockUseLoaderData.mockReturnValue({ participants: [] })
-    ;(pageState.useConfirmedEvent as import('vitest').Mock).mockReturnValue({
-      ...mockEvent,
-      classes: [{ class: 'AVO', date: '2023-01-01' }],
-      startListPublished: { AVO: false },
-    })
-
-    render(<StartListPage />)
-
-    expect(screen.getByText('error.startListNotAvailable')).toBeInTheDocument()
-  })
-
-  it('renders the list when at least one class is published and another is unpublished', () => {
-    mockUseLoaderData.mockReturnValue({ participants: [] })
-    ;(pageState.useConfirmedEvent as import('vitest').Mock).mockReturnValue({
-      ...mockEvent,
-      classes: [
-        { class: 'AVO', date: '2023-01-01' },
-        { class: 'VOI', date: '2023-01-01' },
-      ],
-      startListPublished: { AVO: true, VOI: false },
-    })
-
-    render(<StartListPage />)
-
-    expect(screen.getByTestId('participant-list')).toHaveTextContent('Participants: 0, Event: Test Name')
-  })
-
-  it('renders the list when a class is invited and published even if the event is only confirmed', () => {
-    mockUseLoaderData.mockReturnValue({ participants: [] })
-    ;(pageState.useConfirmedEvent as import('vitest').Mock).mockReturnValue({
-      ...mockEvent,
-      classes: [
-        { class: 'AVO', date: '2023-01-01', state: 'invited' },
-        { class: 'VOI', date: '2023-01-01', state: 'picked' },
-      ],
-      startListPublished: { AVO: true, VOI: true },
-      state: 'confirmed',
-    })
-
-    render(<StartListPage />)
-
-    expect(screen.getByTestId('participant-list')).toHaveTextContent('Participants: 0, Event: Test Name')
   })
 })
