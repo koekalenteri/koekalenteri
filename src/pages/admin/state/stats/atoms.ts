@@ -1,9 +1,8 @@
-import { atomWithLazy } from 'jotai/utils'
-import { currentYear, TIME_ZONE } from '@/lib/day'
+import { atom } from 'jotai'
 import { atomWithLocalStorage } from '@/pages/state/storage'
 
-/** This year, read when the atom is first used rather than when the module loads. */
-export const adminStatsYearAtom = atomWithLazy<number>(() => currentYear(TIME_ZONE))
+/** The year the user picked; undefined until they pick one, and the page then shows the current year. */
+export const adminStatsYearAtom = atom<number | undefined>(undefined)
 
 /** Empty string means "all organizations the user has access to". */
 export const adminStatsOrganizerIdAtom = atomWithLocalStorage<string>('adminStatsOrganizerId', '')

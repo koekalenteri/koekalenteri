@@ -33,7 +33,8 @@ export default function EventBreakdownPage() {
   const allStats = useAtomValue(allYearlyStatsAtom)
   const organizers = useAtomValue(adminOrganizersAtom)
   const thisYear = currentYear(TIME_ZONE)
-  const [year, setYear] = useState(thisYear)
+  const [pickedYear, setPickedYear] = useState<number>()
+  const year = pickedYear ?? thisYear
   const [loadingClassStats, setLoadingClassStats] = useState(false)
 
   const years = allStats.years.includes(thisYear) ? allStats.years : [...allStats.years, thisYear]
@@ -93,7 +94,7 @@ export default function EventBreakdownPage() {
           gap: 2,
         }}
       >
-        <YearSelector years={years} value={year} onChange={setYear} />
+        <YearSelector years={years} value={year} onChange={setPickedYear} />
         <Button
           disabled={rows.length === 0}
           onClick={() => {
