@@ -747,8 +747,22 @@ describe('eventResults', () => {
         ['set', { cert: true, notes: 'x', resCert: true }],
         ['none', {}],
       ])("stores none from a post's save of a dog without them (%s)", async (_name, sent) => {
-        await save(nowt, dog('AVO'), { ...sent, tasks: [task(1, 15)] }, { stationId: 'post-1' })
+        const stored = dog('AVO')
+        const eventResult = { ...sent, tasks: [task(1, 15)] }
 
+        await save(nowt, stored, eventResult, { stationId: 'post-1' })
+        for (const field of ['cert', 'notes', 'resCert']) expect(savedResult()).not.toHaveProperty(field)
+
+        // The secretary's view of the post names it in the submission.
+        registrations.store([stored])
+        await processResultSubmissions(
+          'event-1',
+          nowt,
+          [stored],
+          [{ basedOn: 't0', eventResult, id: 'reg-1', stationId: 'post-1' }],
+          'Sihteeri'
+        )
+        expect(mockWriteEventResult).toHaveBeenCalledTimes(2)
         for (const field of ['cert', 'notes', 'resCert']) expect(savedResult()).not.toHaveProperty(field)
       })
 
@@ -814,6 +828,15 @@ describe('eventResults', () => {
 
         expect(mockWriteEventResult).not.toHaveBeenCalled()
         expect(mockAudit).not.toHaveBeenCalled()
+      })
+
+      it.each<[string, ReturnType<typeof trial>, JsonRegistration['class'], object]>([
+        ['NOWT ALO', nowt, 'ALO', { tasks: tasksOf(17) }],
+        ['NOU', trial('NOU'), undefined, { resultCode: '1' }],
+      ])('names %s in the refusal', async (name, event, eventClass, eventResult) => {
+        await expect(save(event, dog(eventClass), { ...eventResult, cert: true })).rejects.toMatchObject({
+          message: expect.stringMatching(new RegExp(`A certificate is not awarded in ${name}$`)),
+        })
       })
 
       it('leaves one stored where none is awarded: sent back, left out or cleared, but not changed to the other', async () => {

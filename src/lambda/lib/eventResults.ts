@@ -734,10 +734,10 @@ const unofferedCertificate = (
  * The first value a submission brings that no entry screen offers (KOE-1708), or none: a retirement the
  * format does not have, a withheld laatuarvostelu but on a NOME-A judge's stop, an outcome at an exercise the
  * dog's round lacks, a certificate the dog cannot have (`unofferedCertificate`), a zero's reason on other
- * points, a recall outside ALO. The rules are in `src/lib`, where the screens read the same ones; the recall's
- * is the server's alone, since no screen offers a recall. A value already stored is not brought: the screens
- * send the whole edit, so a row from before a rule, or from before a change of the posts,
- * stands while it is sent back unchanged.
+ * points, a recall outside ALO. The rules are in `src/lib`, where the screens read the same ones; two are the
+ * server's alone: the recall's, since no screen offers one, and one certificate per dog. A value already
+ * stored is not brought: the screens send the whole edit, so a row from before a rule, or from before a
+ * change of the posts, stands while it is sent back unchanged.
  */
 const unofferedValue = (
   confirmedEvent: JsonConfirmedEvent,
