@@ -26,7 +26,7 @@ const middayOf = (day: string) => {
  *
  * A component that reads the clock when its own module loads (a constant at module scope, an atom
  * whose initial value is computed from `new Date()`) has read it before any `beforeAll`, so this hook
- * is too late for it: freeze it with {@link freezeClockNow} instead, or read the clock lazily.
+ * is too late for it: read the clock when the component renders instead.
  *
  * @param day the frozen day as `yyyy-MM-dd`
  * @returns the frozen instant in milliseconds, for fixtures that count back from "now".
@@ -50,31 +50,3 @@ export const freezeClockAt = (day: string) => {
  * (`vi.useFakeTimers({ now: frozenInstant(day) })`) and needs the same instant.
  */
 export const frozenInstant = (day: string) => middayOf(day)
-
-/**
- * Freezes the clock at once; see {@link freezeClockAt} for when. Call it from `vi.hoisted`, which runs
- * before the file's imports are evaluated; the helper comes in through a dynamic import there:
- *
- *     await vi.hoisted(async () => {
- *       const { freezeClockNow } = await import('../test-utils/freezeClock')
- *       freezeClockNow('2026-10-07')
- *     })
- *
- * The visual setup file has already loaded `@date-fns/tz` with the real `Date` by then, so TZDate
- * keeps formatting in Helsinki under the fake. Assert something the frozen day decides (the selected
- * year) before the capture, so a wrong day fails the test rather than slipping under the screenshot
- * tolerance.
- *
- * @param day the frozen day as `yyyy-MM-dd`
- * @returns the frozen instant in milliseconds.
- */
-export const freezeClockNow = (day: string) => {
-  const frozen = middayOf(day)
-  vi.useFakeTimers({ now: frozen, toFake: ['Date'] })
-
-  afterAll(() => {
-    vi.useRealTimers()
-  })
-
-  return frozen
-}

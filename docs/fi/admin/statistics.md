@@ -18,8 +18,8 @@ laskettu ja mitä siitä on jätetty pois.
 
 Ylläpidon valikon **{t:stats.admin.overviewTitle}** näyttää sen yhdistyksen luvut, johon sinulla
 on oikeus; jos yhdistyksiä on useita, ne valitaan kohdasta *{t:organization}*. *{t:stats.year}*
-rajaa kaaviot yhteen vuoteen, ja valittavissa ovat vain ne vuodet, joina yhdistyksellä on ollut
-kokeita.
+rajaa kaaviot yhteen vuoteen. Valittavissa ovat kuluva vuosi, joka on valmiina valittuna, ja ne
+vuodet, joina yhdistyksellä on ollut kokeita.
 
 Luvut päivittyvät öisin, joten tänään tehty ilmoittautuminen, maksu tai palautus näkyy niissä
 huomenna. Vain valmis ilmoittautuminen lasketaan: maksuvaiheeseen jäänyt ei näy luvuissa, eikä

@@ -1,6 +1,6 @@
 import type { TestStore } from 'test-utils/AtomProvider'
 import { ThemeProvider } from '@mui/material'
-import { act, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { Suspense } from 'react'
 import { MemoryRouter } from 'react-router'
 import { TestProvider as Provider } from 'test-utils/AtomProvider'
@@ -279,5 +279,67 @@ describe('OrganizerStatsPage', () => {
     expect(screen.getByText('stats.admin.cancellationRateTitle – Järjestäjä 1 – NOME-B – ALO')).toBeInTheDocument()
     // Classes come from the data, sorted, and the selection falls back to the first one.
     expect(screen.getByDisplayValue('ALO')).toBeInTheDocument()
+  })
+
+  describe('over the turn of the year', () => {
+    const lastDay = frozenInstant('2025-12-31')
+    const firstDay = frozenInstant('2026-01-01')
+
+    afterEach(() => vi.setSystemTime(FROZEN))
+
+    const page = (shown: boolean) => (
+      <ThemeProvider theme={theme}>
+        <Provider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
+          <MemoryRouter>
+            <Suspense fallback={<div>loading...</div>}>{shown ? <OrganizerStatsPage /> : null}</Suspense>
+          </MemoryRouter>
+        </Provider>
+      </ThemeProvider>
+    )
+
+    it('opens on the new year when the page was last seen in the old one', async () => {
+      vi.setSystemTime(lastDay)
+      const { rerender } = await renderSuspended(page(true))
+      await flushPromises()
+      expect(screen.getByRole('button', { name: '2025' })).toHaveAttribute('aria-pressed', 'true')
+
+      rerender(page(false))
+      vi.setSystemTime(firstDay)
+      rerender(page(true))
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('keeps the year the user picked when they leave and return', async () => {
+      vi.mocked(getOrganizerEventStats).mockResolvedValue([
+        { date: '2024-03-11', organizerId: '1', PK: 'ORG#1', SK: '2024-03-11#b' },
+      ])
+      vi.setSystemTime(lastDay)
+      const { rerender } = await renderSuspended(page(true))
+      await flushPromises()
+      fireEvent.click(screen.getByRole('button', { name: '2024' }))
+      await flushPromises()
+
+      rerender(page(false))
+      vi.setSystemTime(firstDay)
+      rerender(page(true))
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: '2024' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it('offers and shows the new year when the page stays open over midnight', async () => {
+      vi.setSystemTime(lastDay)
+      const { rerender } = await renderSuspended(page(true))
+      await flushPromises()
+
+      vi.setSystemTime(firstDay)
+      rerender(page(true))
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true')
+    })
   })
 })

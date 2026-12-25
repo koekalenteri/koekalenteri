@@ -8,16 +8,13 @@ import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import theme from '../assets/Theme'
 import { TestProvider } from '../test-utils/AtomProvider'
+import { freezeClockAt } from '../test-utils/freezeClock'
 import { DataMemoryRouter, TEST_ID_TOKEN } from '../test-utils/utils'
 import { Component as StatsPage } from './StatsPage'
 import { idTokenAtom } from './state'
 
-// The page's default year is this year, read when it renders; the clock is frozen ahead of the imports so
-// the fixtures and the page agree on what that is.
-await vi.hoisted(async () => {
-  const { freezeClockNow } = await import('../test-utils/freezeClock')
-  freezeClockNow('2026-10-07')
-})
+// The page's default year is the current one.
+freezeClockAt('2026-10-07')
 
 // The header is the app's, with its own tests; this one is about the page under it.
 vi.mock('./components/Header', () => ({ default: () => null }))

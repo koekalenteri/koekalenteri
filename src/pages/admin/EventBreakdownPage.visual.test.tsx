@@ -8,17 +8,14 @@ import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import theme from '../../assets/Theme'
 import { TestProvider } from '../../test-utils/AtomProvider'
+import { freezeClockAt } from '../../test-utils/freezeClock'
 import { TEST_ID_TOKEN } from '../../test-utils/utils'
 import { ALL_EVENT_TYPES_FOR_CAPACITY, ALL_ORGANIZERS_FOR_EVENTS } from '../../types/Stats'
 import { idTokenAtom } from '../state'
 import EventBreakdownPage from './EventBreakdownPage'
 
-// The page reads the year when its module loads; see freezeClockNow for why the clock is frozen here,
-// ahead of the imports.
-await vi.hoisted(async () => {
-  const { freezeClockNow } = await import('../../test-utils/freezeClock')
-  freezeClockNow('2026-10-07')
-})
+// The page's default year is the current one.
+freezeClockAt('2026-10-07')
 
 const YEAR = 2026
 

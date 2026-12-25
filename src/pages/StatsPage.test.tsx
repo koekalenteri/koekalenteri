@@ -8,6 +8,7 @@ import { MOCK_NO_ROLE_USER } from '../api/__mocks__/user'
 import { getAllYearlyStats } from '../api/stats'
 import { getUser } from '../api/user'
 import theme from '../assets/Theme'
+import { frozenInstant } from '../test-utils/freezeClock'
 import { flushPromises, renderSuspended, TEST_ID_TOKEN } from '../test-utils/utils'
 import { Component as StatsPage } from './StatsPage'
 import { idTokenAtom } from './state'
@@ -104,6 +105,21 @@ describe('StatsPage', () => {
 
     await screen.findByText('stats.title', { exact: false })
     expect(screen.queryByText('stats.retentionTitle')).not.toBeInTheDocument()
+  })
+
+  it('opens on the new year after the turn of the year, without a reload (KOE-1518)', async () => {
+    vi.mocked(getAllYearlyStats).mockResolvedValue(payload())
+    vi.setSystemTime(frozenInstant('2025-12-31'))
+    const { unmount } = await renderPage()
+    await flushPromises()
+    expect(screen.getByRole('button', { name: '2025' })).toHaveAttribute('aria-pressed', 'true')
+    unmount()
+
+    vi.setSystemTime(frozenInstant('2026-01-01'))
+    await renderPage()
+    await flushPromises()
+
+    expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   // A signed-in user without a role was sent to /login, which only sent them back (KOE-1734).

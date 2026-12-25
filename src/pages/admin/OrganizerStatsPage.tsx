@@ -29,7 +29,9 @@ import {
 
 export default function OrganizerStatsPage() {
   const { t, i18n } = useTranslation()
-  const [year, setYear] = useAtom(adminStatsYearAtom)
+  const thisYear = currentYear(TIME_ZONE)
+  const [pickedYear, setPickedYear] = useAtom(adminStatsYearAtom)
+  const year = pickedYear ?? thisYear
   const [organizerId, setOrganizerId] = useAtom(adminStatsOrganizerIdAtom)
   const orgs = useAtomValue(adminStatsOrganizersAtom)
   const options = useMemo(() => [{ id: '', name: t('all') }, ...orgs], [orgs, t])
@@ -55,9 +57,9 @@ export default function OrganizerStatsPage() {
         return itemYear === undefined ? [] : [itemYear]
       })
     )
-    found.add(currentYear(TIME_ZONE))
+    found.add(thisYear)
     return [...found].sort((a, b) => a - b)
-  }, [allOrganizerStats])
+  }, [allOrganizerStats, thisYear])
 
   // Fetched once, unfiltered — the year/organizer pickers just filter this in memory.
   const organizerStats = useMemo(
@@ -128,7 +130,7 @@ export default function OrganizerStatsPage() {
         sx={{ maxWidth: 300 }}
       />
 
-      <YearSelector years={years} value={year} onChange={setYear} />
+      <YearSelector years={years} value={year} onChange={setPickedYear} />
 
       <OrganizerFinanceChart items={organizerStats} filters={yearFilters} />
 

@@ -1,7 +1,7 @@
 import type { AllYearlyStatsResponse } from '../../api/stats'
 import type { EventBreakdownEntry, EventClassStatsRow } from '../../types/Stats'
 import { ThemeProvider } from '@mui/material'
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -44,20 +44,21 @@ const payload = (eventBreakdown?: EventBreakdownEntry[]): AllYearlyStatsResponse
   years: [YEAR],
 })
 
-const renderAsAdmin = () =>
-  renderSuspended(
-    <ThemeProvider theme={theme}>
-      <Provider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
-        <MemoryRouter>
-          <AppSnackbarProvider>
-            <Suspense fallback={<div>loading...</div>}>
-              <EventBreakdownPage />
-            </Suspense>
-          </AppSnackbarProvider>
-        </MemoryRouter>
-      </Provider>
-    </ThemeProvider>
-  )
+const pageAsAdmin = () => (
+  <ThemeProvider theme={theme}>
+    <Provider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
+      <MemoryRouter>
+        <AppSnackbarProvider>
+          <Suspense fallback={<div>loading...</div>}>
+            <EventBreakdownPage />
+          </Suspense>
+        </AppSnackbarProvider>
+      </MemoryRouter>
+    </Provider>
+  </ThemeProvider>
+)
+
+const renderAsAdmin = () => renderSuspended(pageAsAdmin())
 
 describe('EventBreakdownPage', () => {
   beforeAll(() => vi.useFakeTimers({ now: FROZEN }))
@@ -313,5 +314,50 @@ describe('EventBreakdownPage', () => {
     expect(await screen.findByText('stats.admin.eventClassStatsFailed')).toBeInTheDocument()
     expect(downloadXlsx).not.toHaveBeenCalled()
     expect(button).toBeEnabled()
+  })
+
+  describe('over the turn of the year (KOE-1518)', () => {
+    beforeEach(() => {
+      vi.mocked(getAllYearlyStats).mockResolvedValue({ stats: [], years: [2024, 2025] })
+      vi.setSystemTime(frozenInstant('2025-12-31'))
+    })
+    afterEach(() => vi.setSystemTime(FROZEN))
+
+    it('opens on the new year without a reload', async () => {
+      const { unmount } = await renderAsAdmin()
+      await flushPromises()
+      expect(screen.getByRole('button', { name: '2025' })).toHaveAttribute('aria-pressed', 'true')
+      unmount()
+
+      vi.setSystemTime(frozenInstant('2026-01-01'))
+      await renderAsAdmin()
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('shows the new year when the page stays open over midnight', async () => {
+      const { rerender } = await renderAsAdmin()
+      await flushPromises()
+
+      vi.setSystemTime(frozenInstant('2026-01-01'))
+      rerender(pageAsAdmin())
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('keeps the year the user picked when the page stays open over midnight', async () => {
+      const { rerender } = await renderAsAdmin()
+      await flushPromises()
+      fireEvent.click(screen.getByRole('button', { name: '2024' }))
+
+      vi.setSystemTime(frozenInstant('2026-01-01'))
+      rerender(pageAsAdmin())
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: '2024' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'false')
+    })
   })
 })

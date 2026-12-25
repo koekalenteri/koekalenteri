@@ -369,7 +369,9 @@ graph LR
 ## Stats
 
 The admin statistics page. `adminStatsYearAtom`, `adminStatsOrganizerIdAtom` and `adminCapacityStatsEventTypeAtom` are
-its pickers. `adminOrganizerEventStatsAtom` fetches every organizer's event stats once and the page filters them;
+its pickers. `adminStatsYearAtom` holds only a year the user picked: while it is undefined the page shows the current
+year, which it reads as it renders, so the turn of the year needs no reload (KOE-1518).
+`adminOrganizerEventStatsAtom` fetches every organizer's event stats once and the page filters them;
 `adminCapacityStatsAtom` is keyed by `eventType|organizerId` and `adminJudgeWorkloadAtom` by `year|organizerId`, so a
 change of either picker fetches again. With the event type `ALL`, `adminCapacityStatsAtom` fetches every active event
 type and merges them.
