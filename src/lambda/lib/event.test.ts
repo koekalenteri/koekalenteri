@@ -1226,6 +1226,36 @@ describe('lib/event', () => {
       expect(change?.startList).toBe(true)
     })
 
+    // The days alone carry a trial whose stored state never moved to where its list and its results may
+    // show, or back from it (KOE-1525).
+    it.each([
+      ['both days', { endDate: '2026-06-01', startDate: '2026-06-01' }],
+      ['the first day', { startDate: '2026-06-01' }],
+      ['the last day', { endDate: '2026-06-08' }],
+    ] as const)('reports the start list when only %s of a classless trial moved', async (_what, days) => {
+      const existing = storedEvent({
+        classes: [],
+        endDate: '2026-06-07',
+        eventType: 'NOU',
+        id: 'e-moved',
+        organizer: { id: 'org-1', name: 'Org' },
+        startDate: '2026-06-07',
+        startListPublished: true,
+        state: 'confirmed',
+      })
+      const next = storedEvent({ ...existing, ...days })
+      mockReadEvent.mockResolvedValueOnce(next)
+
+      const { change } = await patchEvent(existing.id, existing, next)
+
+      expect(change).toEqual({
+        audience: 'public',
+        organizerId: 'org-1',
+        patch: { eventId: existing.id, ...days },
+        startList: true,
+      })
+    })
+
     it('leaves the start list out of a change no reader of it can see', async () => {
       const existing = storedEvent({
         id: 'e-renamed',
