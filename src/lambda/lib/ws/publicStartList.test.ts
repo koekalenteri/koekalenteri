@@ -78,6 +78,7 @@ describe('ws/publicStartList', () => {
 
     expect(mockReadEventRegistrations).toHaveBeenCalledWith('event-1', true)
     expect(sentPayload).toEqual({
+      available: true,
       eventId: 'event-1',
       participants: [
         expect.objectContaining({
@@ -102,6 +103,7 @@ describe('ws/publicStartList', () => {
     expect(mockGetLiveEvent).toHaveBeenCalledWith('event-1', true)
     expect(mockReadEventRegistrations).not.toHaveBeenCalled()
     expect(sentPayload).toEqual({
+      available: false,
       eventId: 'event-1',
       participants: [],
       scope: 'public:start-list',
@@ -165,11 +167,20 @@ describe('ws/publicStartList', () => {
     await sendPublicStartList('event-1')
 
     expect(sentPayload).toEqual({
+      available: false,
       eventId: 'event-1',
       participants: [],
       scope: 'public:start-list',
       version: Date.parse('2025-01-01T10:00:00.000Z'),
     })
+  })
+
+  it('says a published list without rows is available (KOE-1520)', async () => {
+    mockReadEventRegistrations.mockResolvedValueOnce([])
+
+    await sendPublicStartList('event-1')
+
+    expect(sentPayload).toEqual(expect.objectContaining({ available: true, participants: [] }))
   })
 
   it('asks for a fetch instead when the rows do not fit in one message', () => {
@@ -182,7 +193,7 @@ describe('ws/publicStartList', () => {
       owner: 'Omistaja',
     }))
 
-    expect(buildPublicStartListPayload('event-1', rows, 1234)).toEqual({
+    expect(buildPublicStartListPayload('event-1', { available: true, participants: rows, version: 1234 })).toEqual({
       eventId: 'event-1',
       scope: 'public:start-list',
       stale: true,

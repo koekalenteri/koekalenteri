@@ -314,13 +314,27 @@ describe('getStartList', () => {
   it('returns the rows with the version their header carries (KOE-1516)', async () => {
     fetchMock.mockResponseOnce(JSON.stringify([]), { headers: { 'X-Start-List-Version': '1234' } })
 
-    await expect(getStartList('test-id')).resolves.toEqual({ participants: [], version: 1234 })
+    await expect(getStartList('test-id')).resolves.toEqual({ available: true, participants: [], version: 1234 })
+  })
+
+  it('answers a list that is not available as no rows, with the version the answer carries (KOE-1520)', async () => {
+    expectConsoleOutput(/reportError/)
+    fetchMock.mockResponseOnce(JSON.stringify([]), { headers: { 'X-Start-List-Version': '1234' }, status: 404 })
+
+    await expect(getStartList('test-id')).resolves.toEqual({ available: false, participants: [], version: 1234 })
+  })
+
+  it('rejects on any other failure', async () => {
+    expectConsoleOutput(/reportError/)
+    fetchMock.mockResponseOnce(JSON.stringify({}), { status: 500 })
+
+    await expect(getStartList('test-id')).rejects.toMatchObject({ status: 500 })
   })
 
   it('returns no version when the backend sends none', async () => {
     fetchMock.mockResponseOnce(JSON.stringify([]))
 
-    await expect(getStartList('test-id')).resolves.toEqual({ participants: [], version: undefined })
+    await expect(getStartList('test-id')).resolves.toEqual({ available: true, participants: [], version: undefined })
   })
 
   it('should call authenticated preview endpoint', async () => {

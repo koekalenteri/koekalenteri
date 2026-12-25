@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import type { PublicRegistration } from '../types'
 import type { PublicStartListListener } from './useWebSocket'
 import { renderHook } from '@testing-library/react'
 import { usePublicStartListSubscription } from './usePublicStartListSubscription'
@@ -55,7 +54,7 @@ describe('usePublicStartListSubscription', () => {
   it('calls the latest listener rather than the one it subscribed with', () => {
     const first = vi.fn()
     const latest = vi.fn()
-    const rows: PublicRegistration[] = []
+    const list = { available: true, participants: [] }
 
     const { rerender } = renderHook(
       ({ listener }: { listener: PublicStartListListener }) => usePublicStartListSubscription('event-1', listener),
@@ -67,8 +66,8 @@ describe('usePublicStartListSubscription', () => {
     // A listener that closes over page state changes on every render; resubscribing for that would
     // send a message per render.
     expect(subscribePublicStartList).toHaveBeenCalledTimes(1)
-    capturedListener?.(rows, 1234, 'event-1')
-    expect(latest).toHaveBeenCalledWith(rows, 1234, 'event-1')
+    capturedListener?.(list, 1234, 'event-1')
+    expect(latest).toHaveBeenCalledWith(list, 1234, 'event-1')
     expect(first).not.toHaveBeenCalled()
   })
 })

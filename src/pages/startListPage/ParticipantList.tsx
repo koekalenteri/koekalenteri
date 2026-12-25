@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import type React from 'react'
-import type { PublicationNote, StartListTeamDay } from '../../lib/startListView'
+import type { PublicationNote, RowPublication, StartListTeamDay } from '../../lib/startListView'
 import type { Language } from '../../types'
 import type { DayKey } from '../../types/Day'
 import type { EventClass, PublicConfirmedEvent } from '../../types/Event'
@@ -25,9 +25,7 @@ import {
   classOrder,
   eventRegistrationDateKey,
   isStartListAvailableForClass,
-  isStartListAvailableForRegistration,
   isStartNumbersAvailableForClass,
-  isStartNumbersAvailableForRegistration,
 } from '../../lib/event'
 import { startListFileName } from '../../lib/fileName'
 import { judgeName } from '../../lib/judge'
@@ -37,6 +35,7 @@ import {
   formatTeamStanding,
   publicationNote,
   publicationNoteLine,
+  rowPublication,
   rowPublicationNote,
   startListTeamDays,
   teamDayNoteLines,
@@ -56,7 +55,8 @@ import { TimeHeader } from './TimeHeader'
 interface ParticipantListProps {
   participants: PublicRegistration[]
   event: PublicConfirmedEvent
-  includeUnpublished?: boolean
+  /** The organizer's preview: the rows may be unpublished, so the headings say what the event does. */
+  preview?: boolean
   showExportActions?: boolean
 }
 
@@ -72,7 +72,7 @@ const isRegistrationItem = (item: StartListItem): item is RegistrationItem => it
 export const ParticipantList = ({
   participants,
   event,
-  includeUnpublished = false,
+  preview = false,
   showExportActions = false,
 }: ParticipantListProps) => {
   const { t } = useTranslation()
@@ -80,15 +80,11 @@ export const ParticipantList = ({
   const [copied, setCopied] = useState(false)
   // A team competition opens by team (KOE-1715); the running order is the other view, not remembered.
   const [view, setView] = useState<StartListView>('team')
-  const visibleParticipants = useMemo(
-    () => getVisibleStartListParticipants(participants, event, includeUnpublished),
-    [event, includeUnpublished, participants]
-  )
   const spreadsheetRows = useMemo(
-    () => startListSpreadsheetRows(visibleParticipants, event, t, language),
-    [event, language, t, visibleParticipants]
+    () => startListSpreadsheetRows(participants, event, t, language),
+    [event, language, participants, t]
   )
-  const startListItems = useMemo(() => getStartListItems(visibleParticipants, event), [event, visibleParticipants])
+  const startListItems = useMemo(() => getStartListItems(participants, event), [event, participants])
   // The team view reads the running order's rows as they are sorted, so both list a day's dogs alike.
   const teamDays = useMemo(
     () => startListTeamDays(startListItems.filter(isRegistrationItem), event),
@@ -100,9 +96,9 @@ export const ParticipantList = ({
   const copyText = useMemo(
     () =>
       byTeam
-        ? formatTeamStartList(teamDays, event, t, language)
-        : formatStartList(visibleParticipants, event, t, language),
-    [byTeam, event, language, t, teamDays, visibleParticipants]
+        ? formatTeamStartList(teamDays, event, preview, t, language)
+        : formatStartList(participants, event, preview, t, language),
+    [byTeam, event, language, participants, preview, t, teamDays]
   )
   // Preview only (KOE-1218): where a class+day has drawn numbers, an undrawn dog's working-order
   // number can collide with a drawn one — those rows get a warning marker.
@@ -177,7 +173,7 @@ export const ParticipantList = ({
       <Table size="small">
         <TableBody>
           {byTeam ? (
-            <TeamStartList days={teamDays} event={event} warnNumberPending={warnNumberPending} />
+            <TeamStartList days={teamDays} event={event} preview={preview} warnNumberPending={warnNumberPending} />
           ) : (
             startListItems.map((item) => {
               const result: React.JSX.Element[] = []
@@ -185,7 +181,7 @@ export const ParticipantList = ({
 
               // Add date header if date changed
               if (startListDateKey(date) !== startListDateKey(lastDate)) {
-                result.push(<DateHeader key={date} date={date} />, ...classlessDayNoteRows(event, item))
+                result.push(<DateHeader key={date} date={date} />, ...classlessDayNoteRows(event, item, preview))
                 lastDate = date
                 lastClass = undefined
                 lastGroup = undefined
@@ -214,21 +210,22 @@ export const ParticipantList = ({
               // Add class header if class changed
               if (lastClass !== reg.class) {
                 if (reg.class) {
+                  const { numbersPublished, published } = rowPublication(event, reg, preview)
                   result.push(
                     <ClassHeader
                       key={`${reg.class}-${date}`}
                       classValue={reg.class}
                       event={event}
                       lastDate={lastDate}
-                      published={isStartListAvailableForRegistration(event, reg)}
-                      numbersPublished={isStartNumbersAvailableForRegistration(event, reg)}
+                      published={published}
+                      numbersPublished={numbersPublished}
                     />,
                     <RotationHeader
                       classValue={reg.class}
                       date={date}
                       event={event}
                       key={`rotation-${reg.class}-${date}`}
-                      numbersPublished={isStartNumbersAvailableForRegistration(event, reg)}
+                      numbersPublished={numbersPublished}
                     />
                   )
                 }
@@ -279,27 +276,28 @@ export const ParticipantList = ({
 }
 
 /** A classless day's publication: what the heading is told and the note it makes of it. */
-interface DayPublication {
+interface DayPublication extends RowPublication {
   note: PublicationNote
-  numbersPublished: boolean
-  published: boolean
 }
 
 /**
  * A classless event has no class heading, so its day carries the note, read from the day's first row.
  * Nothing for a day of classes or one whose list and numbers are out.
  */
-function classlessDayNote(event: PublicConfirmedEvent, item: StartListItem): DayPublication | undefined {
+function classlessDayNote(
+  event: PublicConfirmedEvent,
+  item: StartListItem,
+  preview: boolean
+): DayPublication | undefined {
   if (!isRegistrationItem(item) || item.registration.class) return undefined
-  const published = isStartListAvailableForRegistration(event, item.registration)
-  const numbersPublished = isStartNumbersAvailableForRegistration(event, item.registration)
-  const note = publicationNote(published, numbersPublished)
-  return note && { note, numbersPublished, published }
+  const publication = rowPublication(event, item.registration, preview)
+  const note = publicationNote(publication.published, publication.numbersPublished)
+  return note && { ...publication, note }
 }
 
 /** The classless day's note as a row under the date, or nothing. */
-function classlessDayNoteRows(event: PublicConfirmedEvent, item: StartListItem): React.JSX.Element[] {
-  const day = classlessDayNote(event, item)
+function classlessDayNoteRows(event: PublicConfirmedEvent, item: StartListItem, preview: boolean): React.JSX.Element[] {
+  const day = classlessDayNote(event, item, preview)
   if (!day) return []
   return [
     <ClassHeader
@@ -321,6 +319,7 @@ function classLine(classValue: string, judges: string, note: PublicationNote | u
 function formatStartList(
   participants: PublicRegistration[],
   event: PublicConfirmedEvent,
+  preview: boolean,
   t: TFunction,
   language: Language
 ) {
@@ -337,7 +336,7 @@ function formatStartList(
       if (lines.length) lines.push('')
       lines.push(`${t('dateFormat.weekday', { date })} ${t('dateFormat.date', { date })}`)
       // The classless event's notes, mirroring the on-screen list's date-level placement.
-      const dayNote = classlessDayNote(event, item)
+      const dayNote = classlessDayNote(event, item, preview)
       if (dayNote) lines.push(publicationNoteLine('', dayNote.note, t))
       lastDate = date
       lastClass = undefined
@@ -362,7 +361,12 @@ function formatStartList(
     if (lastClass !== reg.class) {
       if (reg.class) {
         lines.push(
-          classLine(label(reg.class), formatClassJudges(event, reg.class, date, t), rowPublicationNote(event, reg), t)
+          classLine(
+            label(reg.class),
+            formatClassJudges(event, reg.class, date, t),
+            rowPublicationNote(event, reg, preview),
+            t
+          )
         )
       }
       lastClass = reg.class
@@ -395,7 +399,7 @@ function getStartListItems(participants: PublicRegistration[], event: PublicConf
     const date = eventClass.date ?? event.startDate
     const key = classDateKey(eventClass.class, date)
     // Keep unpublished classes visible as headers on a partially published public start list.
-    // Their registrations are filtered out above, so no groups or participant details are shown.
+    // The server sends none of their rows, so no groups or participant details are shown.
     if (includedClasses.has(key) || participantClassDates.has(key)) {
       return []
     }
@@ -418,15 +422,6 @@ function getStartListItems(participants: PublicRegistration[], event: PublicConf
     const numberDiff = startListItemNumber(a) - startListItemNumber(b)
     return numberDiff || a.order - b.order
   })
-}
-
-function getVisibleStartListParticipants(
-  participants: PublicRegistration[],
-  event: PublicConfirmedEvent,
-  includeUnpublished: boolean
-): PublicRegistration[] {
-  if (includeUnpublished) return participants
-  return participants.filter((registration) => isStartListAvailableForRegistration(event, registration))
 }
 
 function startListItemClass(item: StartListItem): string {
@@ -467,6 +462,7 @@ function formatClassJudges(event: PublicConfirmedEvent, eventClass: string, date
 function formatTeamStartList(
   days: readonly StartListTeamDay[],
   event: PublicConfirmedEvent,
+  preview: boolean,
   t: TFunction,
   language: Language
 ) {
@@ -485,7 +481,7 @@ function formatTeamStartList(
     if (lines.length) lines.push('')
     lines.push(
       `${t('dateFormat.weekday', { date })} ${t('dateFormat.date', { date })}`,
-      ...teamDayNoteLines(event, day, t)
+      ...teamDayNoteLines(event, day, preview, t)
     )
     teams.forEach((team, index) => {
       if (team.seriesId && team.seriesId !== teams[index - 1]?.seriesId) {

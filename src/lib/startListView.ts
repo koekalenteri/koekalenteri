@@ -24,12 +24,36 @@ export const publicationNote = (published: boolean, numbersPublished: boolean): 
   return undefined
 }
 
+/** What of a class is out on a day: its list, and its start numbers. */
+export interface RowPublication {
+  numbersPublished: boolean
+  published: boolean
+}
+
+/**
+ * What is out of the class and day a row is listed under. On the public list the row itself tells: it
+ * is there only once its list is published, and it carries a number only once the numbers are, a
+ * withdrawn dog's row included. The event is not asked, since its patches reach an open page in any
+ * order and would contradict newer rows (KOE-1520). The organizer's preview also has the rows that are
+ * not published, with a provisional number, so there the event tells.
+ */
+export const rowPublication = (
+  event: PublicConfirmedEvent,
+  registration: PublicRegistration,
+  preview: boolean
+): RowPublication =>
+  preview
+    ? {
+        numbersPublished: isStartNumbersAvailableForRegistration(event, registration),
+        published: isStartListAvailableForRegistration(event, registration),
+      }
+    : { numbersPublished: registration.group.number != null, published: true }
+
 /** The note for the class and day a row is listed under. */
-export const rowPublicationNote = (event: PublicConfirmedEvent, registration: PublicRegistration) =>
-  publicationNote(
-    isStartListAvailableForRegistration(event, registration),
-    isStartNumbersAvailableForRegistration(event, registration)
-  )
+export const rowPublicationNote = (event: PublicConfirmedEvent, registration: PublicRegistration, preview: boolean) => {
+  const { numbersPublished, published } = rowPublication(event, registration, preview)
+  return publicationNote(published, numbersPublished)
+}
 
 /** A note as a line of its own: the class it is about, if any, and the note in brackets. */
 export const publicationNoteLine = (classValue: string | null | undefined, note: PublicationNote, t: TFunction) =>
@@ -39,9 +63,14 @@ export const publicationNoteLine = (classValue: string | null | undefined, note:
  * The notes of a day of the team view (KOE-1715), which has no class headings to carry them: one line
  * for each class the day shows whose list or numbers are not out yet, by the same rule as a heading.
  */
-export const teamDayNoteLines = (event: PublicConfirmedEvent, day: StartListTeamDay, t: TFunction): string[] =>
+export const teamDayNoteLines = (
+  event: PublicConfirmedEvent,
+  day: StartListTeamDay,
+  preview: boolean,
+  t: TFunction
+): string[] =>
   day.classRows.flatMap((row) => {
-    const note = rowPublicationNote(event, row)
+    const note = rowPublicationNote(event, row, preview)
     return note ? [publicationNoteLine(row.class, note, t)] : []
   })
 

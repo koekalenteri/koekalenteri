@@ -9,7 +9,7 @@ import type {
   JsonRegistration,
   Patch,
   PublicDogEvent,
-  PublicRegistration,
+  PublicStartList,
   Registration,
 } from '../types'
 import { isValid } from 'date-fns/isValid'
@@ -292,15 +292,17 @@ export const applyViewers = (current: EventViewer[], next: EventViewer[]) => {
 // ── Context ──────────────────────────────────────────────────────────────────
 
 /**
- * Receives the published start list of the subscribed event, or `undefined` when it has to be fetched
- * instead: the rows did not fit in one message, or the subscription was just acknowledged, so a read
- * started now misses nothing sent before it and anything later arrives here. `version` is the server time the rows were read
- * (KOE-1516), `undefined` from a backend that sends none. `eventId` is the event the message was
- * addressed to, which a listener replaced on render may no longer be watching. Ordering is the
- * listener's job, since it also orders its own fetches against the messages.
+ * Receives the published start list of the subscribed event, its rows with whether the event has a
+ * published list at all (KOE-1520), or `undefined` when it has to be fetched instead: the rows did not
+ * fit in one message, the message came from a backend that does not say whether the list is available,
+ * or the subscription was just acknowledged, so a read started now misses nothing sent before it and
+ * anything later arrives here. `version` is the server time the rows were read (KOE-1516), `undefined`
+ * from a backend that sends none. `eventId` is the event the message was addressed to, which a
+ * listener replaced on render may no longer be watching. Ordering is the listener's job, since it also
+ * orders its own fetches against the messages.
  */
 export type PublicStartListListener = (
-  participants: PublicRegistration[] | undefined,
+  list: Omit<PublicStartList, 'version'> | undefined,
   version: number | undefined,
   eventId: string
 ) => void
@@ -715,12 +717,15 @@ export const useWebSocket = () => {
     if (data.scope !== 'public:start-list') return false
 
     // The rows were composed and sanitized by the server; the typed boundary makes their dates Dates,
-    // as for an event patch. `stale` means they did not fit in one message.
+    // as for an event patch. `stale` means they did not fit in one message; rows without `available`
+    // are from a Lambda of the previous deploy, and a fetch says by its status what they do not.
     const version = typeof data.version === 'number' ? data.version : undefined
-    if (Array.isArray(data.participants)) {
+    const hasRows = Array.isArray(data.participants)
+    if (hasRows && typeof data.available === 'boolean') {
       const participants: JsonPublicRegistration[] = data.participants
-      subscription.listener(participants.map(toPublicRegistration), version, subscription.eventId)
-    } else if (data.stale === true) {
+      const list = { available: data.available, participants: participants.map(toPublicRegistration) }
+      subscription.listener(list, version, subscription.eventId)
+    } else if (hasRows || data.stale === true) {
       subscription.listener(undefined, version, subscription.eventId)
     }
 

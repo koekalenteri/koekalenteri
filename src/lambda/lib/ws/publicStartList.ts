@@ -1,4 +1,3 @@
-import type { JsonPublicRegistration } from '../../../types'
 import { LambdaError } from '../lambda'
 import { readPublishedStartList } from '../startList'
 import { broadcast } from './broadcast'
@@ -28,12 +27,16 @@ const readBroadcastList = async (eventId: string) => {
   }
 }
 
+/**
+ * `available` says whether the event has a published list at all, read with the rows and so ordered by
+ * the same version: a page must not work it out from the event, whose patches come in any order
+ * (KOE-1520). The stale form leaves it out: the fetch it asks for says it by its status.
+ */
 export const buildPublicStartListPayload = (
   eventId: string,
-  participants: JsonPublicRegistration[],
-  version: number
+  { available, participants, version }: Awaited<ReturnType<typeof readPublishedStartList>>
 ) => {
-  const payload = { eventId, participants, scope: PUBLIC_START_LIST_SCOPE, version }
+  const payload = { available, eventId, participants, scope: PUBLIC_START_LIST_SCOPE, version }
   if (Buffer.byteLength(JSON.stringify(payload)) <= MAX_MESSAGE_BYTES) return payload
 
   return { eventId, scope: PUBLIC_START_LIST_SCOPE, stale: true, version }
@@ -65,8 +68,7 @@ export const sendPublicStartList = async (eventId: string) => {
   const list = await readBroadcastList(eventId)
   if (!list) return NOTHING_SENT
 
-  const { participants, version } = list
-  const payload = buildPublicStartListPayload(eventId, participants, version)
+  const payload = buildPublicStartListPayload(eventId, list)
 
   return broadcast({
     audience: () => Promise.resolve(audience),

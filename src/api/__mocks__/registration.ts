@@ -200,7 +200,10 @@ const getMockStartList = (eventId: string): Promise<Registration[]> =>
   })
 
 export const getStartList = vi.fn(
-  async (_eventId: string, _token?: string, _signal?: AbortSignal): Promise<PublicStartList> => ({ participants: [] })
+  async (_eventId: string, _token?: string, _signal?: AbortSignal): Promise<PublicStartList> => ({
+    available: true,
+    participants: [],
+  })
 )
 
 export const getStartListPreview = vi.fn(

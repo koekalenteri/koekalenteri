@@ -61,7 +61,7 @@ function StartListPreview() {
       }}
     >
       <EventHeader event={event} now={new Date()} />
-      <ParticipantList participants={participants} event={event} includeUnpublished showExportActions />
+      <ParticipantList participants={participants} event={event} preview showExportActions />
     </Box>
   )
 }

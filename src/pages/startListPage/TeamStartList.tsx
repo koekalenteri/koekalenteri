@@ -65,6 +65,8 @@ const TeamRows = ({ date, rows, prefix, warnNumberPending }: TeamRowsProps) =>
 interface TeamStartListProps {
   readonly days: readonly StartListTeamDay[]
   readonly event: PublicConfirmedEvent
+  /** The organizer's preview, whose rows may be unpublished (`rowPublication`). */
+  readonly preview: boolean
   readonly warnNumberPending: (registration: PublicRegistration, date: DayKey) => boolean
 }
 
@@ -76,13 +78,13 @@ interface TeamStartListProps {
  * the teams in no series first (KOE-1720). The rows are the running order's own, the code in front of
  * the number.
  */
-export const TeamStartList = ({ days, event, warnNumberPending }: TeamStartListProps) => {
+export const TeamStartList = ({ days, event, preview, warnNumberPending }: TeamStartListProps) => {
   const { t } = useTranslation()
   const language = useAtomValue(languageAtom)
 
   return days.map((day) => [
     <DateHeader key={day.date} date={day.date} />,
-    ...teamDayNoteLines(event, day, t).map((line) => (
+    ...teamDayNoteLines(event, day, preview, t).map((line) => (
       <StyledTableRow key={`note-${day.date}-${line}`}>
         <TableCell colSpan={6} sx={{ fontWeight: 'bold' }}>
           {line}

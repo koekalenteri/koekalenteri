@@ -36,7 +36,7 @@ import {
   toRegistration,
   toTransaction,
 } from '../lib/wire'
-import http, { withRegistrationAuth, withToken, withUserRouteFallback } from './http'
+import http, { APIError, withRegistrationAuth, withToken, withUserRouteFallback } from './http'
 
 export async function getRegistrations(eventId: string, token: string, signal?: AbortSignal): Promise<Registration[]>
 export async function getRegistrations(
@@ -212,12 +212,23 @@ export async function putRegistrationGroups(
   )
 }
 
+/**
+ * The published start list. Not available (404) is an answer, not a failure: nothing is published, which
+ * a live message sends as no rows, with the version the answer carries (KOE-1520).
+ */
 export async function getStartList(eventId: string, token?: string, signal?: AbortSignal): Promise<PublicStartList> {
-  const { data, headers } = await http.getWithHeaders<JsonPublicRegistration[]>(
-    `/startlist/${eventId}`,
-    withToken({ signal }, token)
-  )
-  return { participants: data.map(toPublicRegistration), version: startListVersionOf(headers) }
+  try {
+    const { data, headers } = await http.getWithHeaders<JsonPublicRegistration[]>(
+      `/startlist/${eventId}`,
+      withToken({ signal }, token)
+    )
+    return { available: true, participants: data.map(toPublicRegistration), version: startListVersionOf(headers) }
+  } catch (error) {
+    if (error instanceof APIError && error.status === 404) {
+      return { available: false, participants: [], version: startListVersionOf(error.headers) }
+    }
+    throw error
+  }
 }
 
 export async function getStartListPreview(
