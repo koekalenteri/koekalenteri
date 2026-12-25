@@ -296,9 +296,9 @@ export default function EventResultsPage() {
   )
 
   // Takes the dogs whose save is settled off the screen, and tells the secretary of a score that stayed behind
-  // (`useResultDrafts`). Answers whether a settled dog stayed.
+  // (`useResultDrafts`). `settled` is their results as the answer has them. Answers whether a settled dog stayed.
   const settleEdits = useCallback(
-    (settled: (id: string) => boolean) => {
+    (settled: readonly StoredEventResult[]) => {
       const held = settleDrafts(
         settled,
         (id) => conflicts.some((conflict) => conflict.id === id) && choices[id] !== 'mine'
@@ -312,9 +312,9 @@ export default function EventResultsPage() {
   // Every dog of the save is settled. Nothing saved and nothing disputed or held means it was all already stored,
   // the answer a retry over a bad connection gets, and worth saying plainly rather than implying a write happened.
   const finishSave = useCallback(
-    (savedCount: number) => {
-      const held = settleEdits(() => true)
-      if (savedCount) enqueueSnackbar(t('results.saved'), { variant: 'success' })
+    ({ saved, unchanged }: EventResultsResponse) => {
+      const held = settleEdits([...saved, ...unchanged])
+      if (saved.length) enqueueSnackbar(t('results.saved'), { variant: 'success' })
       else if (!held) enqueueSnackbar(t('results.alreadySaved'), { variant: 'success' })
     },
     [settleEdits, t]
@@ -333,7 +333,7 @@ export default function EventResultsPage() {
       const done = savedOf(body)
       try {
         await storeResults(done)
-        settleEdits((id) => done.some((item) => item.id === id))
+        settleEdits(done)
       } catch (storeError) {
         // The state still has to be read, or the page stays open to a trial that is not.
         reportError(storeError)
@@ -358,8 +358,9 @@ export default function EventResultsPage() {
   // Whatever did not conflict is already written and settled; the disputed dogs stay on screen.
   const settleConflict = useCallback(
     async (body: EventResultsResponse) => {
-      await storeResults([...body.saved, ...body.unchanged])
-      settleEdits((id) => !body.conflicts.some((conflict) => conflict.id === id))
+      const done = [...body.saved, ...body.unchanged]
+      await storeResults(done)
+      settleEdits(done)
       setConflicts(body.conflicts)
       setChoices({})
     },
@@ -401,7 +402,7 @@ export default function EventResultsPage() {
     try {
       // Stored is stored: the action folds what came back into the rows, so the result stays on screen.
       const response = await saveResults(submissions)
-      finishSave(response.saved.length)
+      finishSave(response)
     } catch (error) {
       await settleFailedSave(error)
     } finally {
@@ -420,7 +421,7 @@ export default function EventResultsPage() {
       if (leftAsStored.length) {
         const beaten = leftAsStored.map(({ id, stored }) => ({ eventResult: stored, id }))
         await storeResults(beaten, { unlessLater: true })
-        settleEdits((id) => leftAsStored.some((conflict) => conflict.id === id))
+        settleEdits(beaten)
         setConflicts(mine)
       }
 
@@ -429,7 +430,7 @@ export default function EventResultsPage() {
       const submissions = mine.map((conflict) => submissionFor(conflict.id, conflict.stored))
       if (submissions.length) {
         const response = await saveResults(submissions)
-        finishSave(response.saved.length)
+        finishSave(response)
       }
 
       setConflicts([])

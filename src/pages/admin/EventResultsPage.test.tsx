@@ -1295,18 +1295,62 @@ describe('EventResultsPage', () => {
         expectLeftOut(19)
       })
 
-      it("is stated again while the dog's edit stays open for a score of another post", async () => {
-        const user = await render()
+      describe("while the dog's edit stays open for a score of another post", () => {
+        const typedAtPost2 = async () => {
+          const user = await render()
+          await score(user, inputsOfDog()[1], '8')
+          await pickScope(user, 'event.station 1')
+          await chooseOutcome(user, 'results.retirement.injury')
+          return user
+        }
+        const saveInjury = async () => {
+          const user = await typedAtPost2()
+          await saveAndStore(user, { ...stored, ...injured, updatedAt: later })
+          expect(screen.getByText('results.heldScores')).toBeInTheDocument()
+          return user
+        }
 
-        await score(user, inputsOfDog()[1], '8')
-        await pickScope(user, 'event.station 1')
-        await chooseOutcome(user, 'results.retirement.injury')
-        await saveAndStore(user, { ...stored, ...injured, updatedAt: later })
-        await retype(user, inputsOfDog()[0], '19')
-        await save(user)
+        // Stated again it would go on the outcome before the secretary's own save, over what another writer made of it.
+        it('is left out of the next save once a save has stored it', async () => {
+          const user = await saveInjury()
 
-        expect(lastSubmission()?.eventResult.retirement).toMatchObject({ cause: 'injury' })
-        expect(lastSubmission()?.outcomeBasedOn).toEqual({})
+          await retype(user, inputsOfDog()[0], '19')
+          await save(user)
+
+          expectLeftOut(19)
+        })
+
+        it('goes, changed again, with the one the save stored as what it was changed from', async () => {
+          const user = await saveInjury()
+
+          await clearOutcome(user)
+          await save(user)
+
+          expectCleared(injured)
+        })
+
+        it('stands with the held score in a save of the whole round', async () => {
+          const user = await saveInjury()
+
+          await pickScope(user, 'results.scopeAll')
+          await save(user)
+
+          expect(lastSubmission()?.eventResult.retirement).toEqual(injured.retirement)
+          expect(lastPoints(2)).toBe(8)
+          expect(lastSubmission()?.basedOn).toEqual(later)
+        })
+
+        it('is stated again where the save did not take it', async () => {
+          expectConsoleOutput(/reportError .*connection lost/)
+          const user = await typedAtPost2()
+          vi.mocked(putEventResults).mockRejectedValueOnce(new Error('connection lost'))
+          await save(user)
+
+          await clearOutcome(user)
+          await save(user)
+
+          expectCleared({})
+        })
       })
 
       it('names the one the edit started from, where another post has changed it since', async () => {
@@ -1936,6 +1980,114 @@ describe('EventResultsPage', () => {
       await user.click(screen.getAllByRole('button', { name: /dateFormat\.wdshort/ })[1])
       await flushPromises()
       expect(within(rowFor('Toinen')).getAllByRole('textbox')[0]).toHaveValue('17')
+    })
+
+    describe('held after a save of the post on view that nothing disputed', () => {
+      const atStart = new Date('2021-02-10T10:00:00Z')
+      const ownSave = new Date('2021-02-10T10:05:00Z')
+      const afterThat = new Date('2021-02-10T10:10:00Z')
+      const task = (exercise: number, points: number, updatedAt: Date, part = 0) => ({
+        exercise,
+        part,
+        points,
+        updatedAt,
+        updatedBy: 'Sihteeri',
+      })
+      const result = (updatedAt: Date, ...tasks: ReturnType<typeof task>[]): EventResult => ({
+        tasks,
+        updatedAt,
+        updatedBy: 'Sihteeri',
+      })
+      const withResult = (eventResult: EventResult): Registration[] =>
+        registrationsToEventWithStations.map((reg) => (reg.id === 'run-1' ? { ...reg, eventResult } : reg))
+      const boxes = () => within(rowFor('Ensimmainen')).getAllByRole('textbox')
+      const retype = async (user: UserEvent, input: HTMLElement, points: string) => {
+        await user.clear(input)
+        await score(user, input, points)
+      }
+      const lastSubmission = () => vi.mocked(putEventResults).mock.lastCall?.[1][0]
+
+      /** 9 typed over 5 at post 2 and 17 over 15 at post 1, where the save took the 17. */
+      const heldAtPost2 = async (answer = result(ownSave, task(1, 17, ownSave), task(2, 5, atStart))) => {
+        const stored = result(atStart, task(1, 15, atStart), task(2, 5, atStart))
+        const { user } = await renderScoringPage('fi', withResult(stored))
+        await flushPromises()
+        await retype(user, boxes()[1], '9')
+        await pickScope(user, 'event.station 1')
+        await retype(user, boxes()[0], '17')
+        vi.mocked(putEventResults).mockResolvedValueOnce({
+          conflicts: [],
+          saved: [{ eventResult: answer, id: 'run-1' }],
+          unchanged: [],
+        })
+        await save(user)
+        expect(screen.getByText('results.heldScores')).toBeInTheDocument()
+        return user
+      }
+
+      it("sends the next score of the post on the version of the secretary's own save", async () => {
+        const user = await heldAtPost2()
+
+        await retype(user, boxes()[0], '19')
+        await save(user)
+
+        expect(lastSubmission()).toMatchObject({
+          basedOn: ownSave,
+          eventResult: { tasks: [{ exercise: 1, points: 19 }] },
+          stationId: 'post-1',
+        })
+      })
+
+      it('goes on the current version with the whole round where nobody else changed it', async () => {
+        const user = await heldAtPost2()
+
+        await pickScope(user, 'results.scopeAll')
+        expect(boxes()[0]).toHaveValue('17')
+        expect(boxes()[1]).toHaveValue('9')
+        await save(user)
+
+        expect(lastSubmission()?.basedOn).toEqual(ownSave)
+        expect(lastSubmission()?.eventResult.tasks).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ exercise: 1, points: 17 }),
+            expect.objectContaining({ exercise: 2, points: 9 }),
+          ])
+        )
+      })
+
+      describe.each([
+        ['the whole round', 'results.scopeAll'],
+        ['its own post', 'event.station 2'],
+      ])('goes on the version it was typed on from %s', (_name, scope) => {
+        // The other writer scored the other half of the exercise too, later than the disputed one.
+        const changed = (updatedAt: Date) =>
+          result(
+            updatedAt,
+            task(1, 17, ownSave),
+            task(2, 7, new Date('2021-02-10T10:03:00Z')),
+            task(2, 6, updatedAt, 1)
+          )
+        const saveFrom = async (user: UserEvent) => {
+          await pickScope(user, scope)
+          await save(user)
+        }
+
+        it('where another writer changed it after the save', async () => {
+          const user = await heldAtPost2()
+          const latest = withResult(changed(afterThat))
+          await act(() => scoringStore?.set(adminEventRegistrationsAtom(eventWithStations.id), latest))
+          await saveFrom(user)
+
+          expect(lastSubmission()?.basedOn).toEqual(atStart)
+        })
+
+        it("where another writer had changed it by the save, so that the save's answer has the change", async () => {
+          const user = await heldAtPost2(changed(ownSave))
+          await saveFrom(user)
+
+          expect(lastSubmission()?.basedOn).toEqual(atStart)
+        })
+      })
     })
 
     it('keeps the held score of a dog a conflict did not dispute', async () => {

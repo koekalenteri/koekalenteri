@@ -12,8 +12,11 @@ import { outcomeOf, sameResultEdit, seededResultEdit } from '../../components/st
  */
 export interface ResultDraft {
   edit: ResultEdit
-  version?: EventResult
+  version?: DraftVersion
 }
+
+/** A stored result an edit started from. One with no `updatedAt` stands for a dog that had none (`heldDraft`). */
+type DraftVersion = Omit<EventResult, 'updatedAt'> & Partial<Pick<EventResult, 'updatedAt'>>
 
 /** A draft to rebase, with what is known of its outcome beside it. */
 export interface TouchedDraft extends ResultDraft {
@@ -70,6 +73,30 @@ export const rebaseResultEdit = (
     collidedExercises: collided,
     edit: { ...outcomeOf(untouched ? now : edit), tasks },
     outcomeCollided: !untouched && outcomeDiffers(now, start) && outcomeDiffers(now, edit),
+  }
+}
+
+/**
+ * What stays of a dog's edit when a save has settled only a part of it: the result as the save stored it, with
+ * what the save could not take kept as the edit has it. What stays is measured from its own start, and saved on
+ * the version it was made on, so that another writer's change to it is asked about. The rest is measured from
+ * what is stored now, so that the next edit is no dispute with the secretary's own save.
+ * `holds` tells the exercises that stay.
+ */
+export const heldDraft = (
+  { edit, version }: ResultDraft,
+  stored: EventResult,
+  holds: (exercise: number) => boolean,
+  { eventClass, eventType }: ResultReading
+): ResultDraft => {
+  const start = seededResultEdit(stored, eventType, eventClass)
+  const merged = <T extends { exercise: number }>(own: readonly T[] = [], settled: readonly T[] = []): T[] => [
+    ...own.filter((task) => holds(task.exercise)),
+    ...settled.filter((task) => !holds(task.exercise)),
+  ]
+  return {
+    edit: { ...start, tasks: merged(edit.tasks, start.tasks) },
+    version: { ...stored, tasks: merged(version?.tasks, stored.tasks), updatedAt: version?.updatedAt },
   }
 }
 
