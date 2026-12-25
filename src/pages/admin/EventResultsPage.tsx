@@ -259,7 +259,6 @@ export default function EventResultsPage() {
   } = useResultDrafts(registrations, formatOwner, scoped ? exercisesHere : undefined)
   // What to check of the certificates as saving now would leave them, another writer's among them, over every dog
   // of the trial: the other day of a two-day NOME-A counts too. Nothing is worked out while no dog has one.
-  // A row whose field still shows another certificate than its save would leave says nothing of the one unseen.
   const warnings = useMemo(() => {
     const dogs = scorable.map((registration) => {
       const { edit } = rebasedEdit(registration.id, registration.eventResult)
@@ -279,16 +278,11 @@ export default function EventResultsPage() {
       scored.map(({ ranked }) => ranked),
       formatOwner
     )
-    const found = certificateWarnings(
+    return certificateWarnings(
       scored.map((dog) => ({ ...dog, placement: ranks.get(dog.registration.id) })),
       formatOwner
     )
-    for (const { certificate, registration } of dogs) {
-      const shown = edits[registration.id]
-      if (shown && shown.certificate !== certificate) found.delete(registration.id)
-    }
-    return found
-  }, [edits, formatOwner, formatType, fullRoundFor, rebasedEdit, scorable])
+  }, [formatOwner, formatType, fullRoundFor, rebasedEdit, scorable])
   // A whole round's scores can ride on these edits; one stray swipe must not discard them (KOE-1283).
   useUnsavedChangesWarning(Object.keys(edits).length > 0)
 

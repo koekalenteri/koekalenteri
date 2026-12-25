@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 04b864
+sourceHash: d831cf
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -260,7 +260,7 @@ leave the page without saving, the page asks first: **{t:unsavedChanges.stay}** 
 **{t:unsavedChanges.leave}** discards the changes. Closing or reloading the tab gets the browser's own
 warning.
 
-Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, your save changes only what you changed: the other writer's scores and interruption stay, under their name, and so does the certificate. An interruption someone else records shows on the row at once, unless you have changed it yourself. The scores stay as you have them, and the ones someone else saved show after your save. If the same exercise, interruption or certificate you changed has meanwhile been recorded differently elsewhere, the save stops at
+Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, your save changes only what you changed: the other writer's scores and interruption stay, under their name, and so does the certificate. An interruption or a certificate someone else records shows on the row at once, unless you have changed it yourself. The scores stay as you have them, and the ones someone else saved show after your save. If the same exercise, interruption or certificate you changed has meanwhile been recorded differently elsewhere, the save stops at
 the dialog **{t:results.conflictTitle}**, which shows both versions and asks which one stands;
 **{t:results.conflictResolve}** saves the choices. The dialog says who saved the result last, and shows
 each version's result and points and the exercises whose score, reason for a zero or judge differs. It also

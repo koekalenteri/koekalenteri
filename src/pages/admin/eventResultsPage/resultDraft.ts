@@ -17,7 +17,7 @@ export interface ResultDraft {
 }
 
 /** A stored result an edit started from. One with no `updatedAt` stands for a dog that had none (`heldDraft`). */
-type DraftVersion = Omit<EventResult, 'updatedAt'> & Partial<Pick<EventResult, 'updatedAt'>>
+type DraftVersion = Omit<EventResult, 'updatedAt' | 'updatedBy'> & Partial<Pick<EventResult, 'updatedAt' | 'updatedBy'>>
 
 /** A draft to rebase, with what is known of its outcome beside it. */
 export interface TouchedDraft extends ResultDraft {
@@ -87,25 +87,32 @@ export const rebaseResultEdit = (
 }
 
 /**
- * A draft as its row shows it (KOE-1775). How the round ended follows what is stored for as long as the secretary
- * has not changed it, as a save takes it (`rebaseResultEdit`), and is then measured from that: clearing one that
- * came from another writer is the secretary's own change. The scores stay as the edit has them until it is saved.
+ * A draft as its row shows it (KOE-1775). How the round ended and the certificate follow what is stored for as long
+ * as the secretary has not changed them, as a save takes them (`rebaseResultEdit`), and are then measured from that:
+ * clearing one that came from another writer is the secretary's own change. The scores, and a qualitative type's
+ * whole result, stay as the edit has them until it is saved.
  */
 export const shownDraft = (
   { edit, outcomeTouched, version }: TouchedDraft,
   current: EventResult | undefined,
   { eventType }: ResultReading
 ): ResultDraft => {
-  const draft = { edit, version }
-  if (!current || !scoresAtPosts(eventType) || !outcomeDiffers(current, version)) return draft
-  const changed = outcomeTouched || outcomeDiffers(edit, version)
-  if (changed && outcomeDiffers(edit, current)) return draft
+  const start = certificateOf(version)
+  const now = certificateOf(current)
+  const takesCertificate = start !== now && (edit.certificate === start || edit.certificate === now)
+  const changedOutcome = outcomeTouched || outcomeDiffers(edit, version)
+  const takesOutcome =
+    scoresAtPosts(eventType) && outcomeDiffers(current, version) && (!changedOutcome || !outcomeDiffers(edit, current))
 
-  const { elimination, retirement } = current
-  const { elimination: _elimination, retirement: _retirement, ...rest } = edit
+  const { elimination, retirement, ...rest } = edit
+  const outcome = takesOutcome ? (current ?? {}) : { elimination, retirement }
   return {
-    edit: { ...rest, ...outcomeOf(current) },
-    version: { ...(version ?? { updatedBy: current.updatedBy }), elimination, retirement },
+    edit: withCertificate({ ...rest, ...outcomeOf(outcome) }, takesCertificate ? now : edit.certificate),
+    version: {
+      ...version,
+      ...(takesOutcome ? { elimination: current?.elimination, retirement: current?.retirement } : {}),
+      ...(takesCertificate ? { cert: current?.cert, resCert: current?.resCert } : {}),
+    },
   }
 }
 

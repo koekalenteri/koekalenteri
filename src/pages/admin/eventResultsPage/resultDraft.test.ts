@@ -63,7 +63,15 @@ describe('shownDraft (KOE-1775)', () => {
     const whole: ResultEdit = { resultCode: '1', tasks: [] }
     const stopped = storedResult([], { result: 'NOME-A0', retirement: { cause: 'judgeStopped' } })
 
-    expect(shownDraft({ edit: whole }, stopped, { eventType: 'NOME-A' })).toEqual({ edit: whole })
+    expect(shownDraft({ edit: whole }, stopped, { eventType: 'NOME-A' })).toEqual({ edit: whole, version: {} })
+  })
+
+  it("measures the secretary's own certificate from the stored one once it is stored, so it can be cleared", () => {
+    const awarded = storedResult([task(1, 15)], { cert: true, updatedAt: later })
+    const draft = shownDraft({ edit: { ...edit, certificate: 'cert' }, version }, awarded, nowt)
+
+    expect(draft.edit.certificate).toBe('cert')
+    expect(rebaseResultEdit({ ...draft, edit }, awarded, nowt).edit.certificate).toBeUndefined()
   })
 })
 
