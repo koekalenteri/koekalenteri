@@ -15,9 +15,9 @@ vi.mock('@/lib/features', async (importOriginal) => ({
 const judge = { id: 224, name: 'Tuomari 3' }
 const tasks = [{ exercise: 1, part: 1, points: 15 }]
 
-const renderOutcome = (value: ResultEdit, eventType = 'NOWT') => {
+const renderOutcome = (value: ResultEdit, eventType = 'NOWT', disabled = false) => {
   const onChange = vi.fn()
-  render(<RoundOutcome event={{ eventType }} onChange={onChange} stations={[]} value={value} />)
+  render(<RoundOutcome disabled={disabled} event={{ eventType }} onChange={onChange} stations={[]} value={value} />)
   return onChange
 }
 
@@ -64,6 +64,64 @@ describe('RoundOutcome', () => {
       await choose('results.notInterrupted')
 
       expect(onChange).toHaveBeenCalledWith({ judge, resultCode: '0', tasks: [] })
+    })
+  })
+
+  // §3.4: a NOME-A stop is the dash where the laatuarvostelu was withheld (KOE-1692).
+  describe('a withheld laatuarvostelu', () => {
+    const stopped = { cause: 'judgeStopped' as const, stationId: '1' }
+    const withheld = { ...stopped, assessmentWithheld: true }
+    const box = () => screen.queryByRole('checkbox', { name: 'results.assessmentWithheld' })
+
+    it.each([
+      ['ticking', stopped, '0', withheld, '-'],
+      ['clearing', withheld, '-', stopped, '0'],
+    ] as const)('%s it moves the result with it, and nothing else', async (_name, before, code, after, nextCode) => {
+      const user = userEvent.setup()
+      const onChange = renderOutcome({ judge, resultCode: code, retirement: before, tasks: [] }, 'NOME-A')
+
+      await user.click(screen.getByRole('checkbox', { name: 'results.assessmentWithheld' }))
+
+      expect(onChange).toHaveBeenCalledWith({ judge, resultCode: nextCode, retirement: after, tasks: [] })
+    })
+
+    it('is asked only of a stop, and only in a format that has it', () => {
+      renderOutcome({ resultCode: '-', tasks: [] }, 'NOME-A')
+      expect(box()).not.toBeInTheDocument()
+    })
+
+    it.each(['NOME-B', 'NKM', 'NOWT'])('is not asked of a stop in a %s', (eventType) => {
+      renderOutcome({ retirement: stopped, tasks: [] }, eventType)
+      expect(box()).not.toBeInTheDocument()
+    })
+
+    it.each(['NOME-A', 'NOME-A SM'])('is asked of a stop in a %s, unticked where nothing says so', (eventType) => {
+      renderOutcome({ resultCode: '0', retirement: stopped, tasks: [] }, eventType)
+      expect(box()).not.toBeChecked()
+    })
+
+    it.each([true, false])('is disabled with the outcome: %s', (disabled) => {
+      renderOutcome({ resultCode: '0', retirement: stopped, tasks: [] }, 'NOME-A', disabled)
+
+      expect(screen.getByRole<HTMLInputElement>('checkbox').disabled).toBe(disabled)
+    })
+
+    it('is set by a stop chosen beside a dash already entered, which stays', async () => {
+      const onChange = renderOutcome({ judge, resultCode: '-', tasks: [] }, 'NOME-A')
+
+      await choose('results.retirement.judgeStopped')
+
+      expect(onChange).toHaveBeenCalledWith({
+        judge,
+        resultCode: '-',
+        retirement: { assessmentWithheld: true, cause: 'judgeStopped' },
+        tasks: [],
+      })
+    })
+
+    it('leaves a stop locked beside a dash in a NOME-B', () => {
+      renderOutcome({ judge, resultCode: '-', tasks: [] }, 'NOME-B')
+      expect(screen.getByRole('combobox')).toHaveAttribute('aria-disabled', 'true')
     })
   })
 

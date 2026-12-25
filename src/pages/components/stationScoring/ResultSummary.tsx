@@ -62,6 +62,7 @@ export const ResultSummary = ({ round, edit, stored, event, eventClass, disabled
             onChange(
               withResultCode(
                 edit,
+                eventType,
                 codes.find((code) => code === change.target.value)
               )
             )

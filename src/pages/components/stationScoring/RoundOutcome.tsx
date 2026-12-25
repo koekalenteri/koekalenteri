@@ -14,8 +14,17 @@ import { useTranslation } from 'react-i18next'
 import { formatTypeOf } from '@/lib/event'
 import { outcomeReasonEnabled } from '@/lib/features'
 import { scoresAtPosts } from '@/lib/liveFormat'
-import { canBeStopped, eliminatingFaults, hasJudgeStop, retirementCauses, STOPPED_RESULT_CODE } from '@/lib/results'
+import {
+  canBeStopped,
+  eliminatingFaults,
+  hasJudgeStop,
+  mayWithholdAssessment,
+  retirementCauses,
+  STOPPED_RESULT_CODE,
+  stoppedResultCode,
+} from '@/lib/results'
 import { endedAtExercise, exercisePostsOf } from '@/lib/resultTasks'
+import { withResultCode } from './types'
 
 /**
  * What the control is asking, which narrows with it while the reason list waits on KOE-1299: with only
@@ -151,15 +160,15 @@ export const RoundOutcome = ({
     if (places) return place ? { exercise: place.exercise } : {}
     return where ? { stationId: where } : {}
   }, [place, places, where])
-  // A qualitative type collects its result rather than deriving one, so a stop fills its nought in here
-  // — the secretary records the stop, not the stop and then the code it is published as. Nothing is
+  // A qualitative type collects its result rather than deriving one, so a stop fills its code in here:
+  // the secretary records the stop, not the stop and then the code it is published as. Nothing is
   // filled in for a post-scored round, where the code is derived from the scores.
-  const stopped = eventType && !scoresAtPosts(eventType) ? STOPPED_RESULT_CODE : undefined
+  const collectsResult = Boolean(eventType) && !scoresAtPosts(eventType)
   // A prize already entered cannot take a stop beside it (`canBeStopped`): a `1` with "Kesk." under it
   // would say two things at once, which is what Minsu found the screen allowing. Picking the nought, or
-  // clearing the result, opens the choice again — and picking a prize over a recorded stop takes the
+  // clearing the result, opens the choice again, and picking a prize over a recorded stop takes the
   // stop away (`withResultCode`), so the control is never greyed out while showing one.
-  const stopLocked = stopped !== undefined && !canBeStopped(value.resultCode)
+  const stopLocked = collectsResult && !canBeStopped(eventType, value.resultCode)
   const offersStop = hasJudgeStop(eventType) || carriesStop
   // Why the round ended, where that is asked at all: each format's own hylkäävät virheet, where they are
   // switched on, then the retirements that are not the judge's stop. A round scored at posts asks for
@@ -199,18 +208,18 @@ export const RoundOutcome = ({
 
       if (next === SCORED) return onChange(kept)
       if (next === JUDGE_STOPPED) {
-        return onChange({
-          ...kept,
-          ...(stopped ? { resultCode: stopped } : {}),
-          retirement: { cause: 'judgeStopped', ...at },
-        })
+        const stopped: ResultEdit = { ...kept, retirement: { cause: 'judgeStopped', ...at } }
+        // A dash already entered in NOME-A stays: it says the laatuarvostelu was withheld (KOE-1692).
+        return onChange(
+          collectsResult ? withResultCode(stopped, eventType, kept.resultCode ?? STOPPED_RESULT_CODE) : stopped
+        )
       }
       const cause = retirementsOf(eventType).find((item) => item === next)
       if (cause) return onChange({ retirement: { cause, ...at }, ...kept })
 
       return onChange({ elimination: { fault: next as EliminatingFault, ...at }, ...kept })
     },
-    [at, eventType, onChange, stopped, value]
+    [at, collectsResult, eventType, onChange, value]
   )
 
   const handleWhere = useCallback(
@@ -237,6 +246,12 @@ export const RoundOutcome = ({
         retirement: { cause: 'handlerChoice', couldStillHavePlaced: checked, ...at },
       }),
     [at, onChange, value]
+  )
+
+  const handleWithheld = useCallback(
+    (_event: React.ChangeEvent<HTMLInputElement>, assessmentWithheld: boolean) =>
+      onChange(withResultCode(value, eventType, stoppedResultCode(eventType, { assessmentWithheld }))),
+    [eventType, onChange, value]
   )
 
   if (!asksOutcome(eventType, carriesStop)) return null
@@ -302,6 +317,21 @@ export const RoundOutcome = ({
             />
           }
           label={t('results.couldStillHavePlaced')}
+        />
+      )}
+
+      {/* NOME-A §3.4: a stop with the laatuarvostelu withheld is the dash, any other the nought (KOE-1692). */}
+      {outcome === JUDGE_STOPPED && mayWithholdAssessment(eventType) && (
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={Boolean(value.retirement?.assessmentWithheld)}
+              disabled={disabled}
+              onChange={handleWithheld}
+              size="small"
+            />
+          }
+          label={t('results.assessmentWithheld')}
         />
       )}
     </Stack>

@@ -21,6 +21,7 @@ import {
   isOfficialFormatLocked,
   kcFormatOfEventType,
   mayBeRecalled,
+  mayWithholdAssessment,
   nowtTotals,
   nowtZeroFaults,
   parseEventResultCode,
@@ -33,6 +34,7 @@ import {
   sameEventResult,
   shownEventResult,
   stationDogsInOrder,
+  stoppedResultCode,
   takesZeroFault,
   taskEntryCeiling,
   withStoredTotals,
@@ -347,16 +349,43 @@ describe('availableResultCodes', () => {
   })
 })
 
+/** The formats whose laatuarvostelu the judges may withhold (NOME-A §3.4), and all the others. */
+const WITHHOLDING = ['NOME-A', 'NOME-A SM']
+const NOT_WITHHOLDING = ['NOME-B', 'NOME-B SM', 'NOWT', 'NOWT SM', 'NKM', 'NOU', undefined]
+
 describe('canBeStopped', () => {
-  it("lets the nought, and nothing entered yet, carry a judge's stop", () => {
-    expect(canBeStopped(STOPPED_RESULT_CODE)).toBe(true)
-    expect(canBeStopped(undefined)).toBe(true)
+  it.each([...WITHHOLDING, ...NOT_WITHHOLDING])(
+    "lets the nought, and nothing entered yet, carry a judge's stop in %s, and no prize",
+    (eventType) => {
+      expect(canBeStopped(eventType, STOPPED_RESULT_CODE)).toBe(true)
+      expect(canBeStopped(eventType, undefined)).toBe(true)
+      for (const code of ['1', '2', '3'] as const) expect(canBeStopped(eventType, code)).toBe(false)
+    }
+  )
+
+  it.each(WITHHOLDING)('lets the dash of a withheld laatuarvostelu carry a stop in %s (KOE-1692)', (eventType) => {
+    expect(canBeStopped(eventType, '-')).toBe(true)
   })
 
-  it('refuses a prize or a dash, which would say two things beside the mark', () => {
-    for (const code of ['1', '2', '3', '-'] as const) {
-      expect(canBeStopped(code)).toBe(false)
-    }
+  it.each(NOT_WITHHOLDING)('lets no dash carry a stop in %s', (eventType) => {
+    expect(canBeStopped(eventType, '-')).toBe(false)
+  })
+})
+
+describe('stoppedResultCode', () => {
+  it.each(WITHHOLDING)('is the dash in %s where the laatuarvostelu was withheld (KOE-1692)', (eventType) => {
+    expect(mayWithholdAssessment(eventType)).toBe(true)
+    expect(stoppedResultCode(eventType, { assessmentWithheld: true })).toBe('-')
+  })
+
+  it.each(NOT_WITHHOLDING)('is the nought in %s whatever the stop says of the laatuarvostelu', (eventType) => {
+    expect(mayWithholdAssessment(eventType)).toBe(false)
+    expect(stoppedResultCode(eventType, { assessmentWithheld: true })).toBe('0')
+  })
+
+  it.each([...WITHHOLDING, ...NOT_WITHHOLDING])('is the nought in %s where nothing was withheld', (eventType) => {
+    expect(stoppedResultCode(eventType, {})).toBe('0')
+    expect(stoppedResultCode(eventType, { assessmentWithheld: false })).toBe('0')
   })
 })
 
@@ -648,7 +677,7 @@ describe('resolveEventResult', () => {
 
   it('publishes a stopped trial as the nought whatever code came in with it', () => {
     // The entry screen no longer lets a prize and a stop be recorded together (KOE-1300), and a client
-    // that still does is not let through here either: the rules give the stop the nought and nothing else.
+    // that still does is not let through here either: only the stop itself says the laatuarvostelu was withheld.
     const result = resolveEventResult(
       { resultCode: '-', retirement: { cause: 'judgeStopped' } },
       { eventClass: 'AVO', eventType: 'NOME-A' }
@@ -656,6 +685,18 @@ describe('resolveEventResult', () => {
 
     expect(result.result).toBe('AVO0')
   })
+
+  it.each(['0', '1', '-', undefined] as const)(
+    'publishes a NOME-A stop with the laatuarvostelu withheld as the dash, whatever code came with it: %s (KOE-1692)',
+    (resultCode) => {
+      const retirement = { assessmentWithheld: true, cause: 'judgeStopped' as const }
+
+      expect(resolveEventResult({ resultCode, retirement }, { eventType: 'NOME-A' })).toEqual({
+        result: 'NOME-A-',
+        retirement,
+      })
+    }
+  )
 
   it("scores a split task against the dog's own round, its parts adding up to 20", () => {
     const result = resolveEventResult(

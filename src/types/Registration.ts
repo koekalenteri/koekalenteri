@@ -132,8 +132,9 @@ export interface EventResultRetirement {
    * `judgeStopped` is the judge ending the dog's trial — in NOME-A on two serious faults, where an
    * eye-wipe or a first dog down does it alone (§3.3.3), and in NOME-B on the keskeytyssyyt of §4.3.3.
    * It is deliberately not an `EventResultElimination`: a stop is not itself a hylkäävä virhe, and
-   * §4.3.3 asks for who stopped the trial as well as why. `judgeStopped` alone publishes as a nought;
-   * it carries a `ResultMark` (KOE-1300), and the reason is KOE-1299's to record.
+   * §4.3.3 asks for who stopped the trial as well as why. `judgeStopped` publishes as a nought, or in
+   * NOME-A as a dash where `assessmentWithheld` says so; it carries a `ResultMark` (KOE-1300), and the
+   * reason is KOE-1299's to record.
    *
    * `injury` and `illness` are the judge's stop of NOWT §1.8, kept apart for statistics: both publish as
    * a dash with the same mark (§5.4.1). `handlerChoice` is the handler's own withdrawal, which carries no
@@ -145,6 +146,11 @@ export interface EventResultRetirement {
    * have placed, and a zero otherwise. An injured or ill dog always takes the dash.
    */
   couldStillHavePlaced?: boolean
+  /**
+   * The judges withheld the laatuarvostelu, asked only for `judgeStopped` in NOME-A: §3.4 then gives the
+   * dash, and otherwise the nought (`stoppedResultCode`, KOE-1692). Stored only when true.
+   */
+  assessmentWithheld?: boolean
   /**
    * Where it happened, for a type judged as a whole at posts. An injury in particular is worth locating,
    * not just counting. A round scored by exercise stores the exercise instead.
@@ -161,10 +167,10 @@ export interface EventResultRetirement {
  * A note published beside the result rather than in place of it — Koiranet's "Lisämerkinnät" (KOE-1300).
  *
  * The result line says how the dog placed, and a stopped trial takes the code the rules give it: the
- * nought for the judge's stop, the dash for an injury or an illness. A dog that went unplaced or was
- * withdrawn by its handler takes the same codes. The mark is what tells the stop apart, which is why it
- * rides alongside instead of replacing the code. Stored as a code, never as a label: the
- * Finnish wording is an i18n key.
+ * nought for the judge's stop, the dash for an injury or an illness and for NOME-A's withheld
+ * laatuarvostelu. A dog that went unplaced or was withdrawn by its handler takes the same codes. The mark
+ * is what tells the stop apart, which is why it rides alongside instead of replacing the code. Stored as a
+ * code, never as a label: the Finnish wording is an i18n key.
  *
  * Derived from what is recorded, never entered: see `resultMarks` in `lib/results.ts`.
  */

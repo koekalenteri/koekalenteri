@@ -204,7 +204,7 @@ describe('eventResults', () => {
     type Submitted = Submission['eventResult']
 
     const stations = [1, 2, 3, 4].map((number) => ({ date: '2026-09-12' as const, id: `post-${number}`, number }))
-    const trial = (eventType: string, officialFormat?: 'NOU' | 'NOWT') =>
+    const trial = (eventType: string, officialFormat?: 'NOME-A' | 'NOU' | 'NOWT') =>
       asJsonConfirmedEvent({
         classes: [],
         eventType,
@@ -350,6 +350,93 @@ describe('eventResults', () => {
 
       expect(answer.saved).toHaveLength(1)
       expect(savedResult()).toMatchObject(eventResult.retirement ? { retirement: eventResult.retirement } : {})
+    })
+
+    // §3.3.3 and §3.4: a judge's stop in NOME-A is the dash where the laatuarvostelu was withheld.
+    describe('a withheld laatuarvostelu (KOE-1692)', () => {
+      const withheld = { ...stop, assessmentWithheld: true }
+      const nomeA = trial('NOME-A')
+
+      it.each<[string, ReturnType<typeof trial>, Submitted, string]>([
+        ['the dash', nomeA, { resultCode: '-', retirement: withheld }, 'NOME-A-'],
+        ['the dash though a nought came along', nomeA, { resultCode: '0', retirement: withheld }, 'NOME-A-'],
+        ['the dash though a prize came along', nomeA, { resultCode: '1', retirement: withheld }, 'NOME-A-'],
+        ['the dash in a championship', trial('NOME-A SM'), { retirement: withheld }, 'NOME-A SM-'],
+        [
+          'the dash in an unofficial trial that follows NOME-A',
+          trial('Epävirallinen', 'NOME-A'),
+          { retirement: withheld },
+          'NOME-A-',
+        ],
+        ['the nought without it', nomeA, { resultCode: '0', retirement: stop }, 'NOME-A0'],
+        ['the nought without it though a dash came along', nomeA, { resultCode: '-', retirement: stop }, 'NOME-A0'],
+      ])('saves a stop as %s', async (_name, event, eventResult, result) => {
+        await save(event, dog(undefined), eventResult)
+
+        expect(savedResult()).toMatchObject({ result, retirement: eventResult.retirement })
+      })
+
+      it.each<[string, ReturnType<typeof trial>, JsonRegistration['class'], Submitted['retirement']]>([
+        ['in a NOME-B', trial('NOME-B'), 'ALO', withheld],
+        ['in an NKM', trial('NKM'), undefined, withheld],
+        ['in a NOWT', trial('NOWT'), 'AVO', withheld],
+        ["beside the handler's withdrawal", nomeA, undefined, { ...withdrawal, assessmentWithheld: true }],
+      ])('refuses one %s, and writes nothing', async (_name, event, eventClass, retirement) => {
+        await expect(save(event, dog(eventClass), { retirement })).rejects.toMatchObject({ status: 422 })
+
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+
+      it('refuses the stored one moved to another cause', async () => {
+        const stored = dog(undefined, { result: 'NOME-A-', retirement: withheld })
+
+        await expect(
+          save(nomeA, stored, { resultCode: '0', retirement: { ...withdrawal, assessmentWithheld: true } })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
+      it('refuses one brought to a stop already stored in a NOME-B', async () => {
+        const stored = dog('ALO', { result: 'ALO0', retirement: stop })
+
+        await expect(save(trial('NOME-B'), stored, { resultCode: '0', retirement: withheld })).rejects.toMatchObject({
+          status: 422,
+        })
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+
+      it('takes it off the row when it is unticked, the result back to the nought', async () => {
+        const stored = dog(undefined, { result: 'NOME-A-', retirement: withheld })
+
+        await save(nomeA, stored, { resultCode: '0', retirement: stop })
+
+        expect(savedResult()).toMatchObject({ result: 'NOME-A0' })
+        expect(savedResult().retirement).toEqual(stop)
+      })
+
+      it('lets one already stored where the format has none be saved again, the result a nought', async () => {
+        const judge = { id: 1, name: 'Tuomari' }
+        const stored = dog('ALO', { result: 'ALO0', retirement: withheld })
+
+        await save(trial('NOME-B'), stored, { judge, resultCode: '0', retirement: withheld })
+
+        expect(savedResult()).toMatchObject({ judge, result: 'ALO0', retirement: withheld })
+      })
+
+      it("keeps it on a save from a post's link", async () => {
+        await save(nomeA, dog(undefined), { retirement: withheld }, { stationId: '1' })
+
+        expect(savedResult()).toMatchObject({ result: 'NOME-A-', retirement: { ...withheld, stationId: '1' } })
+      })
+
+      it('is read back from the audit trail', async () => {
+        await save(nomeA, dog(undefined), { retirement: withheld })
+
+        expect(mockAudit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            messageParams: { result: 'A-, tuomari keskeytti kokeen, laatuarvostelu jätetty antamatta' },
+          })
+        )
+      })
     })
 
     describe('a value stored before', () => {

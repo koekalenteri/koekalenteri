@@ -254,7 +254,7 @@ describe('EventResultsPage', () => {
     expect(screen.getByRole('button', { name: 'results.save' })).toBeDisabled()
   })
 
-  it("lets a judge's stop be recorded only beside the nought", async () => {
+  it("never lets a judge's stop be recorded beside a prize", async () => {
     const { i18n } = useTranslation()
     // NOME-A has a stop; a taipumuskoe has none (KOE-1643).
     const nomeA: ConfirmedEvent = { ...eventWithStaticDates, eventType: 'NOME-A' }
@@ -290,6 +290,51 @@ describe('EventResultsPage', () => {
         'aria-disabled',
         'true'
       )
+    } finally {
+      features.outcomeReasonEnabled = true
+    }
+  })
+
+  it('keeps the result and the withheld laatuarvostelu of a NOME-A stop in step (KOE-1692)', async () => {
+    const { i18n } = useTranslation()
+    const nomeA: ConfirmedEvent = { ...eventWithStaticDates, eventType: 'NOME-A' }
+    features.outcomeReasonEnabled = false
+    try {
+      const { user } = await renderQualitativePage(i18n.language as Language, {}, nomeA)
+      await flushPromises()
+      const row = () => within(rowFor('Ensimmainen'))
+      const result = () => row().getByLabelText('results.column.result')
+      const box = () => row().getByRole('checkbox', { name: 'results.assessmentWithheld' })
+      const pick = async (field: HTMLElement, name: string) => {
+        await user.click(field)
+        await user.click(screen.getByRole('option', { name }))
+        await flushPromises()
+      }
+
+      // A dash entered first does not lock the stop: it says the laatuarvostelu was withheld.
+      await pick(result(), 'A-')
+      await pick(row().getByLabelText('results.interruption'), 'results.retirement.judgeStopped')
+      expect(result()).toHaveTextContent('A-')
+      expect(box()).toBeChecked()
+      expect(row().getByText('results.marks.interrupted')).toBeInTheDocument()
+
+      await user.click(box())
+      expect(result()).toHaveTextContent('A0')
+
+      await pick(result(), 'A-')
+      expect(box()).toBeChecked()
+
+      // Clearing the result says nothing of the stop, so what the stop says stays.
+      await pick(result(), 'results.resultNone')
+      expect(box()).toBeChecked()
+
+      await pick(result(), 'A0')
+      expect(box()).not.toBeChecked()
+
+      // A prize still takes the stop away, and the question with it.
+      await pick(result(), 'A2')
+      expect(row().queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(row().queryByText('results.marks.interrupted')).not.toBeInTheDocument()
     } finally {
       features.outcomeReasonEnabled = true
     }

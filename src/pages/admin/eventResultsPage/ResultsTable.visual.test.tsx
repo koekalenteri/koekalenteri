@@ -433,6 +433,48 @@ it('shows a NOME-A result as Kennelliitto lists it (KOE-1592)', async () => {
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('results-entry-nome-a')
 })
 
+// Both of the ways a judge's stop ends in NOME-A (§3.4): the dash where the laatuarvostelu was withheld,
+// the nought otherwise, each with Kesk. beside it (KOE-1692).
+const nomeAStops: Record<string, ResultEdit> = {
+  'run-1': {
+    judge: nouJudges[0],
+    resultCode: '-',
+    retirement: { assessmentWithheld: true, cause: 'judgeStopped' },
+    tasks: [],
+  },
+  'run-2': { judge: nouJudges[0], resultCode: '0', retirement: { cause: 'judgeStopped' }, tasks: [] },
+}
+
+it.each([
+  ['a table', 'results-entry-nome-a-stopped', false, undefined],
+  ['cards on a phone', 'results-entry-nome-a-stopped-phone', true, PHONE],
+] as const)('shows the two stops of a NOME-A trial as %s', async (_name, capture, compact, width) => {
+  const screen = await render(
+    <Frame width={width}>
+      <ResultsTable
+        compact={compact}
+        defaultJudges={{}}
+        edits={nomeAStops}
+        eventClass="NOME-A"
+        event={{ eventType: 'NOME-A' }}
+        judges={nouJudges}
+        judgesFor={() => []}
+        onChange={noop}
+        onJudgeChange={noop}
+        registrations={nomeARegistrations}
+        round={[]}
+        roundFor={() => []}
+        wholeRoundFor={() => []}
+        stations={[]}
+      />
+    </Frame>
+  )
+
+  await expect.element(screen.getByText('A-', { exact: true })).toBeVisible()
+  await expect.element(screen.getByRole('checkbox', { name: 'Laatuarvostelu jätetty antamatta' }).first()).toBeChecked()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot(capture)
+})
+
 // The guide's English page shows both sheets in English (KOE-1437).
 describeInLanguage('en', () => {
   it('shows a working test round as the secretary scores it', async () => {
