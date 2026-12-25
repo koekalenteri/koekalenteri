@@ -1,5 +1,6 @@
 import type { JsonEventResult, JsonRegistration } from '../../types'
 import { vi } from 'vitest'
+import { patchMerge } from '../../lib/utils'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
 import { conditionalCheckFailure, registrationStore } from '../test-utils/registrationStore'
 
@@ -437,6 +438,39 @@ describe('eventResults', () => {
           })
         )
       })
+    })
+
+    // An open page merges the patch into its row (`patchMerge`), so what the patch does not name stays there.
+    it.each<[string, ReturnType<typeof trial>, JsonRegistration, Submitted]>([
+      [
+        'a withheld laatuarvostelu',
+        trial('NOME-A'),
+        dog(undefined, { result: 'NOME-A-', retirement: { ...stop, assessmentWithheld: true } }),
+        { resultCode: '0', retirement: stop },
+      ],
+      [
+        'the exercise of a retirement',
+        trial('NOWT'),
+        dog('AVO', { retirement: { ...injury, exercise: 1 }, tasks: [] }),
+        { retirement: injury, tasks: [task(1, 15)] },
+      ],
+      [
+        'the exercise of an elimination',
+        trial('NOWT'),
+        dog('AVO', { elimination: { exercise: 1, fault: 'hardMouth' }, tasks: [] }),
+        { elimination: { fault: 'hardMouth' }, tasks: [] },
+      ],
+      [
+        'a whole outcome and a score',
+        trial('NOWT'),
+        dog('AVO', { retirement: injury, tasks: [1, 2].map((exercise) => ({ ...task(exercise, 9), ...version })) }),
+        { tasks: [task(1, 9)] },
+      ],
+    ])('brings an open page to the saved row where a save takes off %s', async (_name, event, stored, eventResult) => {
+      const { patches } = await save(event, stored, eventResult)
+
+      const received: (typeof patches)[number] = JSON.parse(JSON.stringify(patches[0]))
+      expect(patchMerge(stored, received)).toEqual(await registrations.readRegistration('event-1', 'reg-1'))
     })
 
     describe('a value stored before', () => {

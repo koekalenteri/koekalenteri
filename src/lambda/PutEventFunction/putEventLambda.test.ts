@@ -3772,6 +3772,27 @@ describe('putEventLambda', () => {
       )
     })
 
+    it('brings an open page to the stored row, a retirement at an exercise the change took away included', async () => {
+      await record(nowtEvent, { 'dog-a': scores([10, 12], 0).slice(0, 2) })
+      const recorded = eventResultOf('dog-a')
+      if (!recorded) throw new Error('no result recorded')
+      const before: JsonRegistration = {
+        ...dogAt('dog-a', 1),
+        eventResult: { ...recorded, result: 'ALO-', retirement: { cause: 'injury', exercise: 3 } },
+      }
+      storedRegistrations.set('dog-a', before)
+      let sent: Patch<JsonRegistration>[] = []
+      mockPublishRegistrationPatches.mockImplementationOnce(async (_eventId, patches: Patch<JsonRegistration>[]) => {
+        sent = patches
+      })
+
+      const res = await patchRotations(firstOnly)
+
+      expect(res.statusCode).toEqual(200)
+      expect(eventResultOf('dog-a')).toMatchObject({ maxPoints: 40, retirement: { cause: 'injury', exercise: 3 } })
+      expect(patchMerge(before, sent[0])).toEqual(storedRegistrations.get('dog-a'))
+    })
+
     it('asks again when the confirmation is not of the drops the change makes now', async () => {
       await record(nowtEvent, { 'dog-a': scores([10, 20], 10) })
 

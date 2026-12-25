@@ -52,7 +52,7 @@ import {
   stationExercises,
 } from '../../lib/resultTasks'
 import { rotationDogOf, roundInputsOf } from '../../lib/rotation'
-import { mapWithConcurrency } from '../../lib/utils'
+import { isObject, mapWithConcurrency, patchTo } from '../../lib/utils'
 import { isConditionalCheckFailure } from './api-gw'
 import { audit, registrationAuditKey } from './audit'
 import { RESULTS_WRITE_ATTEMPTS, retryOnConditionFailure } from './conditionalWrite'
@@ -951,8 +951,7 @@ export const processResultSubmissions = async (
       user: userName,
     })
 
-    const before = registration.eventResult
-    patches.push({ eventResult: before ? eventResultPatch(before, eventResult) : eventResult, id: submission.id })
+    patches.push({ eventResult: eventResultPatch(registration.eventResult, eventResult), id: submission.id })
     saved.push({ eventResult, id: submission.id })
   })
 
@@ -1064,13 +1063,17 @@ const droppedTasksBody = (plan: readonly RecomputedResult[]): ResultTasksDropped
 })
 
 /**
- * What a patch must say for the open pages to arrive at the stored result: a key the save or the recompute
- * left out (a certificate or an outcome cleared, a prize the round no longer supports, the totals of a
- * round now incomplete) goes as `null`, which is how a patch deletes, or the pages would go on showing it.
+ * What a patch must say for the open pages to arrive at the result as written: a key the save or the
+ * recompute left out goes as `null`, inside the outcome too, or the pages would go on showing it and send
+ * it back with their next edit (`patchTo`). A dog with nothing stored gets the whole result.
  */
-const eventResultPatch = (stored: JsonEventResult, eventResult: JsonEventResult): Patch<JsonEventResult> => {
-  const removed = Object.keys(stored).filter((key) => !Object.hasOwn(eventResult, key))
-  return { ...eventResult, ...Object.fromEntries(removed.map((key) => [key, null])) }
+const eventResultPatch = (
+  stored: JsonEventResult | undefined,
+  eventResult: JsonEventResult
+): Patch<JsonEventResult> => {
+  const patch = patchTo(stored, eventResult)
+  // Always an object, as the result is; `patchTo` takes any value and so answers an unknown.
+  return isObject(patch) ? patch : eventResult
 }
 
 /**
