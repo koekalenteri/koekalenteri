@@ -52,12 +52,16 @@ import {
 import { readEventRegistrations, writeRegistrationFields } from './repositories/registrationRepository'
 
 /**
- * Event fields the published start list is derived from. Every other event change reaches an open
- * reader as the broadcast public event patch and needs no rebuilt list.
+ * Event fields the published start list is derived from. The days count: they alone can carry a trial
+ * to where its list and its results may show, whatever its stored state (KOE-1525). A change of the
+ * teams or of the results is sent by the save that makes it (PutEvent), and every other event change
+ * reaches an open reader as the broadcast public event patch and needs no rebuilt list.
  */
 const START_LIST_EVENT_FIELDS = [
   'classes',
+  'endDate',
   'resultsPublished',
+  'startDate',
   'startListPublished',
   'startNumbersPublished',
   'state',
