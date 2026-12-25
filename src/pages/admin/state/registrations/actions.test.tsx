@@ -533,12 +533,20 @@ describe('useStoreEventResults', () => {
     updatedBy: 'Sihteeri',
   })
 
-  it.each<[string, EventResult | undefined, string]>([
-    ['replaces a row without a result', undefined, 'ALO2'],
-    ['replaces a result written before it', written('09:59:00', 'ALO1'), 'ALO2'],
-    ['replaces a result written at the same moment', written('10:00:00', 'ALO1'), 'ALO2'],
-    ['keeps a result written after it (KOE-1707)', written('10:01:00', 'ALO1'), 'ALO1'],
-  ])('%s', async (_what, onRow, expected) => {
+  const beatASave = { unlessLater: true }
+
+  it.each<[string, EventResult | undefined, string, { unlessLater: boolean } | undefined]>([
+    ['replaces a row without a result', undefined, 'ALO2', beatASave],
+    ['replaces a result written before it', written('09:59:00', 'ALO1'), 'ALO2', beatASave],
+    ['replaces a result written at the same moment', written('10:00:00', 'ALO1'), 'ALO2', beatASave],
+    [
+      'keeps a result written after a version that beat a save (KOE-1707)',
+      written('10:01:00', 'ALO1'),
+      'ALO1',
+      beatASave,
+    ],
+    ["replaces a result stamped after the server's own answer", written('10:01:00', 'ALO1'), 'ALO2', undefined],
+  ])('%s', async (_what, onRow, expected, options) => {
     const eventId = eventWithStaticDates.id
     const { result } = renderHook(
       () => ({
@@ -551,7 +559,7 @@ describe('useStoreEventResults', () => {
     act(() => result.current.setRegistrations([{ ...registrationWithStaticDates, eventResult: onRow }]))
 
     await act(() =>
-      result.current.store([{ eventResult: written('10:00:00', 'ALO2'), id: registrationWithStaticDates.id }])
+      result.current.store([{ eventResult: written('10:00:00', 'ALO2'), id: registrationWithStaticDates.id }], options)
     )
 
     expect(result.current.registrations[0].eventResult?.result).toBe(expected)

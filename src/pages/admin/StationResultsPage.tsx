@@ -76,7 +76,7 @@ export default function StationResultsPage() {
   // The secretary left the other writer's version standing: the conflict's whole round is now this dog's row.
   const handleStored = useCallback(
     (stored: { id: string; eventResult: EventResultVersion }) => {
-      storeResults([stored].filter(isStoredEventResult)).catch(reportError)
+      storeResults([stored].filter(isStoredEventResult), { unlessLater: true }).catch(reportError)
     },
     [storeResults]
   )

@@ -418,7 +418,8 @@ export default function EventResultsPage() {
       // A version left to stand is settled whatever becomes of the save below: it goes on the row at once, so the
       // next save is based on it, and the dialog keeps only the dogs still to be saved (KOE-1707).
       if (leftAsStored.length) {
-        await storeResults(leftAsStored.map(({ id, stored }) => ({ eventResult: stored, id })))
+        const beaten = leftAsStored.map(({ id, stored }) => ({ eventResult: stored, id }))
+        await storeResults(beaten, { unlessLater: true })
         settleEdits((id) => leftAsStored.some((conflict) => conflict.id === id))
         setConflicts(mine)
       }
