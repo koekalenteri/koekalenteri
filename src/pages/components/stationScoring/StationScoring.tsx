@@ -48,6 +48,7 @@ import {
   exercisesAtPost,
   holdsScore,
   outcomeHeldElsewhere,
+  statedOutcome,
   visitSlots,
 } from '@/lib/resultTasks'
 import { openTurn } from '@/lib/stationTurns'
@@ -59,7 +60,7 @@ import { ResultSummary } from './ResultSummary'
 import { RoundOutcome } from './RoundOutcome'
 import { StationTurnControls } from './StationTurnControls'
 import { TaskScore } from './TaskScore'
-import { emptyEdit, seededResultEdit } from './types'
+import { emptyEdit, outcomeOf, seededResultEdit } from './types'
 
 /**
  * A dog as this screen needs it. Structural on purpose: the event secretary's view has the whole
@@ -229,6 +230,10 @@ export function StationScoring({
   // What the edit was seeded from, whose version its save is based on: a row the socket or a read moves while
   // the form is open must not make the save look current, or it overwrites what the post never saw (KOE-1701).
   const [editBase, setEditBase] = useState(initial?.eventResult)
+  // Whether the post has touched the outcome since the edit was seeded: only then does its save state one
+  // (KOE-1491). Not read off a difference from the base: after a save whose answer was lost, an outcome taken
+  // back looks like the base while the server holds the one saved.
+  const [outcomeTouched, setOutcomeTouched] = useState(false)
   const [lastJudge, setLastJudge] = useState<PublicJudge | undefined>()
   const [pending, setPending] = useState<PendingConflict>()
   const [choices, setChoices] = useState<Record<string, ConflictChoice>>({})
@@ -306,14 +311,28 @@ export function StationScoring({
     [dogs, isScored]
   )
 
-  const select = useCallback(
+  /** Starts the edit from what is stored for the dog. */
+  const seed = useCallback(
     (dog: StationScoringDog) => {
-      setSelectedKey(entryKey(dog))
       setEdit(seededEdit(dog, station.id, event))
       setEditBase(dog.eventResult)
+      setOutcomeTouched(false)
     },
     [event, station.id]
   )
+
+  const select = useCallback(
+    (dog: StationScoringDog) => {
+      setSelectedKey(entryKey(dog))
+      seed(dog)
+    },
+    [seed]
+  )
+
+  const changeOutcome = useCallback((next: ResultEdit) => {
+    setEdit(next)
+    setOutcomeTouched(true)
+  }, [])
 
   /**
    * Which of a dog's scores its version is made of: this post's, or where nothing is scored here the whole
@@ -392,23 +411,28 @@ export function StationScoring({
 
     // A qualitative result is attributed to whoever is judging, as a task's score is at a post.
     const judge = qualitative ? (edit.judge ?? lastJudge ?? judges[0]) : undefined
+    // A qualitative result is saved whole. A post of a round says how it ended only where that was changed here,
+    // and what it was changed from, so another writer's outcome is neither undone nor overwritten unasked.
+    const statesOutcome = !qualitative && outcomeTouched
     await submit(
       {
         // Where the post is the whole trial, the version is the whole result's, as on the results page.
         basedOn: editVersion(editBase, versionExercises(selected)),
         eventResult: {
-          elimination: edit.elimination,
-          retirement: edit.retirement,
+          ...(qualitative
+            ? { elimination: edit.elimination, resultCode: edit.resultCode, retirement: edit.retirement }
+            : {}),
+          ...(statesOutcome ? statedOutcome(edit) : {}),
           tasks: edit.tasks,
-          ...(qualitative ? { resultCode: edit.resultCode } : {}),
           ...(judge ? { judge } : {}),
         },
         id: selected.id,
+        ...(statesOutcome ? { outcomeBasedOn: outcomeOf(editBase ?? {}) } : {}),
         stationId: station.id,
       },
       selected
     )
-  }, [edit, editBase, judges, lastJudge, qualitative, selected, station.id, submit, versionExercises])
+  }, [edit, editBase, judges, lastJudge, outcomeTouched, qualitative, selected, station.id, submit, versionExercises])
 
   /**
    * The post decided. "Mine" sends the same save again based on the version that beat it. "Stored" lets that
@@ -418,16 +442,22 @@ export function StationScoring({
   const handleResolve = useCallback(
     async ({ conflicts: [conflict], dog, submission }: PendingConflict) => {
       if (choices[conflict.id] === 'mine') {
-        await submit({ ...submission, basedOn: editVersion(conflict.stored, versionExercises(dog)) }, dog)
+        await submit(
+          {
+            ...submission,
+            basedOn: editVersion(conflict.stored, versionExercises(dog)),
+            ...(submission.outcomeBasedOn ? { outcomeBasedOn: outcomeOf(conflict.stored) } : {}),
+          },
+          dog
+        )
         return
       }
 
-      setEdit(seededEdit({ ...dog, eventResult: conflict.stored }, station.id, event))
-      setEditBase(conflict.stored)
+      seed({ ...dog, eventResult: conflict.stored })
       onStored?.({ eventResult: conflict.stored, id: conflict.id })
       setPending(undefined)
     },
-    [choices, event, onStored, station.id, submit, versionExercises]
+    [choices, onStored, seed, submit, versionExercises]
   )
 
   const chipLabel = (dog: StationScoringDog) => {
@@ -560,7 +590,7 @@ export function StationScoring({
           <RoundOutcome
             disabled={ownOutcomeOnly && !qualitative && outcomeHeldElsewhere(edit, exercisesHere(selected, station.id))}
             event={event}
-            onChange={setEdit}
+            onChange={changeOutcome}
             places={visit ? [{ exercise: visit.exercise, stationId: station.id }] : undefined}
             stationId={station.id}
             stations={[]}

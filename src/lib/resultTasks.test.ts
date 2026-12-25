@@ -17,15 +17,40 @@ import {
   rebaseTasks,
   reconcileRoundTasks,
   repeatedAddress,
+  resolveOutcome,
   roundColumns,
   roundsDiffer,
   sameStationTasks,
   stampTasks,
+  statedOutcome,
   stationVersion,
   stationWriter,
   toScoredTasks,
   visitSlots,
 } from './resultTasks'
+
+describe('the outcome of a save (KOE-1491)', () => {
+  const retirement = { cause: 'injury' as const, exercise: 2 }
+  const elimination = { exercise: 1, fault: 'hardMouth' as const }
+
+  it.each([
+    ['keeps the unstated one where neither half is sent', {}, { retirement }],
+    ['has none where both halves are null', { elimination: null, retirement: null }, {}],
+    ['takes a lone null as none, too', { retirement: null }, {}],
+    ['takes one half without the other as the whole pair', { elimination }, { elimination }],
+    ['replaces one kind with the other', statedOutcome({ elimination }), { elimination }],
+  ])('%s', (_name, submitted, left) => {
+    expect(resolveOutcome(submitted, { retirement })).toEqual(left)
+  })
+
+  it('reads the same after a trip through JSON, whatever the order of its keys or the form of an empty half', () => {
+    const sent = JSON.parse(JSON.stringify({ elimination: null, retirement: { cause: 'injury', exercise: 2 } }))
+
+    expect(outcomeDiffers({ elimination: undefined, retirement }, sent)).toBe(false)
+    expect(outcomeDiffers({}, { elimination: null, retirement: null })).toBe(false)
+    expect(outcomeDiffers({ retirement }, { retirement: { ...retirement, exercise: 3 } })).toBe(true)
+  })
+})
 
 /**
  * The slots of `tasks` exercises a group does at one post, numbered after `tasksBefore` exercises

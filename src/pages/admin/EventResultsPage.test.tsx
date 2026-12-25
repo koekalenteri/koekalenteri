@@ -1145,6 +1145,64 @@ describe('EventResultsPage', () => {
       expect(lastSubmission()?.basedOn).toEqual(atStart)
     })
 
+    describe("the outcome in a post's own view (KOE-1491)", () => {
+      const injured = { retirement: { cause: 'injury' as const, exercise: 2 } }
+      const clearOutcome = async (user: UserEvent) => {
+        await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.outcome'))
+        await user.click(screen.getByRole('option', { name: 'results.outcomeNone' }))
+        await flushPromises()
+      }
+
+      it('is left out of a save where the secretary did not change it, so one saved meanwhile stays', async () => {
+        const user = await render({ ...stored, ...injured })
+
+        await pickScope(user, 'event.station 1')
+        await retype(user, inputsOfDog()[0], '19')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult).toEqual({ tasks: [expect.objectContaining({ exercise: 1, points: 19 })] })
+      })
+
+      it('goes as cleared, with the one it was cleared from, where the secretary cleared it', async () => {
+        const user = await render({ ...stored, ...injured })
+
+        await pickScope(user, 'event.station 1')
+        await clearOutcome(user)
+        await save(user)
+
+        expect(lastSubmission()).toMatchObject({
+          eventResult: { elimination: null, retirement: null },
+          outcomeBasedOn: injured,
+        })
+      })
+
+      it('is left out where another post has recorded one since and the secretary changed only a score', async () => {
+        const user = await render()
+
+        await pickScope(user, 'event.station 1')
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, ...injured, updatedAt: later })
+        await save(user)
+
+        expect(lastSubmission()?.eventResult).toEqual({ tasks: [expect.objectContaining({ exercise: 1, points: 19 })] })
+        expect(lastSubmission()).not.toHaveProperty('outcomeBasedOn')
+      })
+
+      it('names the one the edit started from, where another post has changed it since', async () => {
+        const user = await render({ ...stored, ...injured })
+
+        await pickScope(user, 'event.station 1')
+        await clearOutcome(user)
+        await savedElsewhere({ ...stored, retirement: { cause: 'illness', exercise: 2 }, updatedAt: later })
+        await save(user)
+
+        expect(lastSubmission()).toMatchObject({
+          eventResult: { elimination: null, retirement: null },
+          outcomeBasedOn: injured,
+        })
+      })
+    })
+
     it("does not make a post's own view ask about a score of another post", async () => {
       const both = (points: number, at: Date): EventResult => ({
         tasks: [task(1, points, at), task(2, 8, atStart, 'Suorituspaikka 2')],

@@ -114,6 +114,26 @@ describeWithTranslations('fi', () => {
       expect(screen.getByLabelText('Sinun: Rasti 1: 15 p · Riistan vahingoittaminen')).toBeInTheDocument()
     })
 
+    it.each([
+      [
+        "names nobody for a disputed outcome of another post, which the post's writer did not record",
+        {},
+        'Tallennettu',
+      ],
+      [
+        "names the writer of the post's scores where both versions have the other post's outcome",
+        { retirement: { cause: 'injury' as const, exercise: 3 } },
+        'Tallennettu (Paikka 1)',
+      ],
+    ])('%s (KOE-1491)', (_name, mine, label) => {
+      renderAtPost(
+        version({ retirement: { cause: 'injury', exercise: 3 }, tasks: [task(1, 15, { updatedBy: 'Paikka 1' })] }),
+        version({ ...mine, tasks: [task(1, 18)] })
+      )
+
+      expect(screen.getByLabelText(`${label}: Rasti 1: 15 p · Koira loukkaantui`)).toBeInTheDocument()
+    })
+
     it('says so of a version that holds nothing, as a post that cleared its score sends', () => {
       renderAtPost(version({ tasks: [task(1, 15)] }), version({ tasks: [task(1, null)] }))
 

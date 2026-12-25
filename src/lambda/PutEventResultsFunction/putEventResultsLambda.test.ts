@@ -876,6 +876,79 @@ describe('putEventResultsLambda', () => {
       expect(savedResult().retirement).toEqual({ cause: 'illness', exercise: 3 })
     })
 
+    // A post's version is its own tasks', so an outcome recorded at another post's exercise does not move it.
+    describe("an outcome another post recorded since the secretary's view of this post was opened (KOE-1491)", () => {
+      const at = '2026-09-12T10:00:00.000Z'
+      const injured = { retirement: { cause: 'injury', exercise: 3 } }
+      const storedOutcome = (outcome: object) =>
+        storeRows([
+          {
+            ...registration('reg-1'),
+            eventResult: {
+              ...outcome,
+              tasks: [scoredAt(1, 17, at, 'Suorituspaikka 1')],
+              updatedAt: '2026-09-12T10:05:00.000Z',
+              updatedBy: 'Suorituspaikka 3',
+            },
+          },
+        ])
+      const saveAtPost1 = (eventResult: object, outcomeBasedOn?: object) =>
+        putEventResultsLambda(
+          apiEvent([
+            {
+              basedOn: at,
+              eventResult: { tasks: [{ exercise: 1, part: 0, points: 18 }], ...eventResult },
+              id: 'reg-1',
+              ...(outcomeBasedOn ? { outcomeBasedOn } : {}),
+              stationId: 'post-1',
+            },
+          ])
+        )
+
+      it.each([
+        ['retirement', injured],
+        ['elimination', { elimination: { exercise: 3, fault: 'hardMouth' } }],
+      ])('keeps the %s through a save that says nothing of the outcome', async (_name, outcome) => {
+        storedOutcome(outcome)
+
+        await saveAtPost1({})
+
+        expect(savedResult()).toMatchObject({ ...outcome, tasks: [{ exercise: 1, points: 18 }] })
+      })
+
+      it('clears the outcome the secretary saw and cleared', async () => {
+        storedOutcome(injured)
+
+        await saveAtPost1({ elimination: null, retirement: null }, injured)
+
+        expect(savedResult()).not.toHaveProperty('retirement')
+        expect(savedResult()).not.toHaveProperty('elimination')
+        expect(savedResult().tasks).toEqual([expect.objectContaining({ exercise: 1, points: 18 })])
+      })
+
+      it.each([
+        ['records one where there was none', { elimination: null, retirement: { cause: 'illness', exercise: 1 } }, {}],
+        [
+          'clears an earlier one',
+          { elimination: null, retirement: null },
+          { retirement: { cause: 'illness', exercise: 3 } },
+        ],
+      ])('asks when the secretary %s', async (_name, eventResult, outcomeBasedOn) => {
+        storedOutcome(injured)
+
+        await saveAtPost1(eventResult, outcomeBasedOn)
+
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenCalledWith(
+          409,
+          expect.objectContaining({
+            conflicts: [expect.objectContaining({ stationId: 'post-1', stored: expect.objectContaining(injured) })],
+          }),
+          expect.anything()
+        )
+      })
+    })
+
     it('does not call two posts scoring the same dog a conflict', async () => {
       // Post 3 saved last, so the whole result is newer than anything post 1 ever saw. Versioning the
       // result rather than the post would reject post 1's first save as stale.
@@ -1484,7 +1557,6 @@ describe('putEventResultsLambda', () => {
       }
 
       it.each([
-        ['recorded an outcome at the exercise of the post', {}, { retirement: { cause: 'injury', exercise: 2 } }],
         ['cleared the outcome at the exercise of the post', { retirement: { cause: 'injury', exercise: 2 } }, {}],
         [
           'changed the outcome at the exercise of the post',
@@ -1506,10 +1578,31 @@ describe('putEventResultsLambda', () => {
         await save({ basedOn: second, eventResult: { tasks: unstamped(...twoPosts()), ...after } })
         storedWith(savedResult())
 
-        // The page echoes the outcome it read.
+        // A page from before KOE-1491 echoes the outcome it read.
         await save({ ...staleAtPost2, eventResult: { ...staleAtPost2.eventResult, ...before } })
 
         expectConflict()
+      })
+
+      it('keeps one a whole-round save recorded, when the stale page says nothing of it', async () => {
+        const retirement = { cause: 'injury', exercise: 2 }
+        storedWith({ tasks: twoPosts() })
+        await save({ basedOn: second, eventResult: { retirement, tasks: unstamped(...twoPosts()) } })
+        storedWith(savedResult())
+
+        await save(staleAtPost2)
+
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenCalledWith(200, expect.objectContaining({ saved: [] }), expect.anything())
+        expect(savedResult()).toMatchObject({ retirement })
+      })
+
+      it('clears it in a whole-round save that has none', async () => {
+        storedWith({ retirement: { cause: 'injury', exercise: 2 }, tasks: twoPosts() })
+
+        await save({ basedOn: second, eventResult: { tasks: unstamped(...twoPosts()) } })
+
+        expect(savedResult()).not.toHaveProperty('retirement')
       })
 
       it('leaves the stamps of a post the outcome does not name', async () => {
@@ -1557,7 +1650,8 @@ describe('putEventResultsLambda', () => {
         storedWith({ retirement: { cause: 'injury', exercise: 1 }, tasks: twoPosts() })
         await save({
           basedOn: second,
-          eventResult: { tasks: [{ exercise: 2, part: 0, points: 12 }] },
+          eventResult: { elimination: null, retirement: null, tasks: [{ exercise: 2, part: 0, points: 12 }] },
+          outcomeBasedOn: { retirement: { cause: 'injury', exercise: 1 } },
           stationId: 'post-2',
         })
         storedWith(savedResult())
@@ -1601,7 +1695,11 @@ describe('putEventResultsLambda', () => {
         })
         storedWith(savedResult(), 3)
 
-        await save({ basedOn: second, eventResult: { tasks: unstamped(...twoExercises()) }, stationId: 'post-1' })
+        await save({
+          basedOn: second,
+          eventResult: { elimination: null, retirement: null, tasks: unstamped(...twoExercises()) },
+          stationId: 'post-1',
+        })
 
         expectConflict()
       })

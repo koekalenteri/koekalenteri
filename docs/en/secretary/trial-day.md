@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 7c3372
+sourceHash: f7c413
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -235,7 +235,8 @@ warning.
 Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, the row shows what you have until you save, and your save changes only what you changed: the other writer's scores and interruption stay, under their name, and the row shows them after the save. If the same exercise or interruption you changed has meanwhile been recorded differently elsewhere, the save stops at
 the dialog **{t:results.conflictTitle}**, which shows both versions and asks which one stands;
 **{t:results.conflictResolve}** saves the choices. The dialog says who saved the result last; in a view narrowed
-to one post it shows only that post's scores and interruption, and says who saved those last. The other rows
+to one post it shows only that post's scores and interruption, and says who saved those last. No name is given
+when the versions differ on an interruption that is not recorded at an exercise of that post. The other rows
 have already been saved by then. If
 saving the choices fails, the dialog stays open and the entered scores are kept; if the dog has
 meanwhile been recorded differently elsewhere again, the dialog shows the new version. When you pick your

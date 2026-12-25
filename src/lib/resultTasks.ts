@@ -117,13 +117,45 @@ export const outcomeHeldElsewhere = (
 type RoundOutcome = { elimination?: EventResultElimination; retirement?: EventResultRetirement }
 
 /**
- * Whether two results say a round ended differently. A save's task list alone must not read as a retry: an
- * elimination recorded before the post scored anything arrives with the tasks unchanged.
+ * The outcome as a save sends it (KOE-1491). A post's save of a scored round states the pair only where the
+ * outcome was changed there: both halves, `null` for the one there is not, and with neither half the stored
+ * pair stands. In any other save a half left out is none, as `null` is.
  */
-export const outcomeDiffers = (a: RoundOutcome | undefined, b: RoundOutcome | undefined): boolean =>
+export type SubmittedOutcome = {
+  elimination?: EventResultElimination | null
+  retirement?: EventResultRetirement | null
+}
+
+/** An edit's outcome as a post's save states it: both halves, so that clearing one survives the wire. */
+export const statedOutcome = ({ elimination, retirement }: RoundOutcome): Required<SubmittedOutcome> => ({
+  elimination: elimination ?? null,
+  retirement: retirement ?? null,
+})
+
+/** The outcome a save leaves: the pair it states, or `unstated` where it states neither half. */
+export const resolveOutcome = (
+  { elimination, retirement }: SubmittedOutcome,
+  unstated: RoundOutcome | undefined
+): RoundOutcome => {
+  const left = elimination === undefined && retirement === undefined ? unstated : { elimination, retirement }
+  return {
+    ...(left?.elimination ? { elimination: left.elimination } : {}),
+    ...(left?.retirement ? { retirement: left.retirement } : {}),
+  }
+}
+
+/** An outcome to compare. One a client sent back as the base of its change is only compared, so its halves are any object. */
+export type ComparedOutcome = { elimination?: object | null; retirement?: object | null }
+
+/**
+ * Whether two results say a round ended differently; a half that is `null` says the same as one left out. A
+ * save's task list alone must not read as a retry: an elimination recorded before the post scored anything
+ * arrives with the tasks unchanged.
+ */
+export const outcomeDiffers = (a: ComparedOutcome | undefined, b: ComparedOutcome | undefined): boolean =>
   objectsDiffer(
-    { elimination: a?.elimination, retirement: a?.retirement },
-    { elimination: b?.elimination, retirement: b?.retirement }
+    { elimination: a?.elimination ?? undefined, retirement: a?.retirement ?? undefined },
+    { elimination: b?.elimination ?? undefined, retirement: b?.retirement ?? undefined }
   )
 
 /**

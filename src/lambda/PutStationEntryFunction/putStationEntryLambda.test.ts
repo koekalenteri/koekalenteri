@@ -379,7 +379,7 @@ describe('putStationEntryLambda', () => {
     it('lets a post clear the outcome at its own exercise', async () => {
       stored({ tasks: [], ...version, retirement: { cause: 'injury', exercise: 2 } })
 
-      await saveAtPost2({ tasks: [{ exercise: 2, points: 15 }] })
+      await saveAtPost2({ elimination: null, retirement: null, tasks: [{ exercise: 2, points: 15 }] })
 
       expect(mockWrittenResult).toHaveBeenCalledTimes(1)
       expect(mockWrittenResult).not.toHaveBeenCalledWith(
@@ -422,6 +422,98 @@ describe('putStationEntryLambda', () => {
       await saveAtPost2({ retirement: { cause: 'illness', exercise: 1 }, tasks: [{ exercise: 2, points: 15 }] })
 
       written(own)
+    })
+
+    // The post has no score stored for the dog, so it has no version a stale page could conflict with.
+    describe('recorded at this post since the page was read (KOE-1491)', () => {
+      const recorded = { retirement: { cause: 'injury', exercise: 2 } }
+
+      it('stays when the page saves a score and says nothing of the outcome', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+
+        await saveAtPost2({ tasks: [{ exercise: 2, points: 15 }] })
+
+        written({ ...recorded, result: 'AVO-', tasks: [expect.objectContaining({ exercise: 2, points: 15 })] })
+      })
+
+      it('is asked about when the page records another one', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+        mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
+
+        await putStationEntryLambda(
+          apiEvent(
+            [
+              {
+                eventResult: { elimination: null, retirement: { cause: 'handlerChoice', exercise: 2 }, tasks: [] },
+                id: 'reg-1',
+                outcomeBasedOn: {},
+              },
+            ],
+            getStationEntryToken('event-1', post2)
+          )
+        )
+
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenCalledWith(
+          409,
+          expect.objectContaining({
+            conflicts: [
+              expect.objectContaining({
+                stored: expect.objectContaining(recorded),
+                submitted: expect.objectContaining({ retirement: { cause: 'handlerChoice', exercise: 2 } }),
+              }),
+            ],
+          }),
+          expect.anything()
+        )
+      })
+
+      // The post recorded it itself, but the answer was lost, so its page still has none (KOE-1491).
+      it('is asked about when the page clears it without having seen it stored, and cleared by "mine"', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+        mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
+        const clearFrom = (outcomeBasedOn: object) =>
+          putStationEntryLambda(
+            apiEvent(
+              [{ eventResult: { elimination: null, retirement: null, tasks: [] }, id: 'reg-1', outcomeBasedOn }],
+              getStationEntryToken('event-1', post2)
+            )
+          )
+
+        await clearFrom({})
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenLastCalledWith(409, expect.anything(), expect.anything())
+
+        // The base as the dialog's version has it, its keys in another order.
+        await clearFrom({ retirement: { cause: 'injury', exercise: 2 } })
+        expect(mockResponse).toHaveBeenLastCalledWith(200, expect.anything(), expect.anything())
+        expect(registrations.resultOf('reg-1')).not.toHaveProperty('retirement')
+        expect(registrations.resultOf('reg-1')).not.toHaveProperty('outcomeBasedOn')
+      })
+
+      it('reads as already stored when the page sends the same one again', async () => {
+        stored({ tasks: [], ...version, ...recorded })
+        mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : 'post-2'))
+
+        await putStationEntryLambda(
+          apiEvent(
+            [{ eventResult: { elimination: null, ...recorded, tasks: [] }, id: 'reg-1', outcomeBasedOn: {} }],
+            getStationEntryToken('event-1', post2)
+          )
+        )
+
+        expect(mockWrittenResult).not.toHaveBeenCalled()
+        expect(mockResponse).toHaveBeenCalledWith(200, expect.objectContaining({ saved: [] }), expect.anything())
+      })
+
+      it.each([['text'], [[]], [{ retirement: 'injury' }], [{ elimination: 1 }]])(
+        'refuses %j as the outcome a change was made from',
+        async (outcomeBasedOn) => {
+          await expect(
+            putStationEntryLambda(apiEvent([{ eventResult: { tasks: [] }, id: 'reg-1', outcomeBasedOn }]))
+          ).rejects.toThrow('Malformed outcomeBasedOn')
+        }
+      )
     })
 
     it("keeps an outcome at an exercise the dog's round no longer has", async () => {

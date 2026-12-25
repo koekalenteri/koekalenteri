@@ -40,11 +40,20 @@ import { countSentResults, kcResultBadges } from '../../lib/kennelliittoResults'
 import { IMPLICIT_STATION_ID, liveFormat, scoresAtPosts } from '../../lib/liveFormat'
 import { getRegistrationClass, isScorableRegistration } from '../../lib/registration'
 import { placementsFor } from '../../lib/results'
-import { dogRound, editVersion, exercisePostsOf, exercisesAtPost, roundColumns } from '../../lib/resultTasks'
+import {
+  dogRound,
+  editVersion,
+  exercisePostsOf,
+  exercisesAtPost,
+  outcomeDiffers,
+  roundColumns,
+  statedOutcome,
+} from '../../lib/resultTasks'
 import { dayStations, rotationDogOf } from '../../lib/rotation'
 import { Path } from '../../routeConfig'
 import { AsyncButton } from '../components/AsyncButton'
 import { ConflictDialog } from '../components/stationScoring/ConflictDialog'
+import { outcomeOf } from '../components/stationScoring/types'
 import { idTokenAtom } from '../state'
 import { EntryPageHeader } from './components/EntryPageHeader'
 import EventNotFound from './components/EventNotFound'
@@ -272,18 +281,23 @@ export default function EventResultsPage() {
       // has no stored result where the dog had none: either way the server asks. The rest is merged, and current.
       // A secretary who chose "mine" has been asked.
       const collides = !overrideBase && saveCollides(rebased, scoped ? here : undefined)
+      // A post's own view states the outcome only where the secretary changed it, and from what, since the
+      // post's version does not cover one at another post (KOE-1491). The whole round always says how it ended.
+      const statesOutcome = scoped && outcomeDiffers(edit, stored)
+      const outcome = { elimination: edit.elimination, retirement: edit.retirement }
 
       return {
         // The version this edit was made against, so the server can tell a second writer from a retry.
         basedOn: editVersion(collides ? rebased.version : stored, scoped ? here : undefined),
         eventResult: {
-          elimination: edit.elimination,
+          ...(scoped ? {} : outcome),
+          ...(statesOutcome ? statedOutcome(outcome) : {}),
           ...(edit.judge ? { judge: edit.judge } : {}),
           ...(edit.resultCode ? { resultCode: edit.resultCode } : {}),
-          retirement: edit.retirement,
           tasks,
         },
         id,
+        ...(statesOutcome ? { outcomeBasedOn: outcomeOf(overrideBase ?? rebased.version ?? {}) } : {}),
         ...(scoped ? { stationId: scope } : {}),
       }
     },
