@@ -1,0 +1,22 @@
+  GetPaymentReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambda/GetPaymentReportFunction
+      Handler: handler.default
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref EventRegistrationTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref EventTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref TransactionTable
+        - !Ref AuthorizePolicy
+      Events:
+        GetPaymentReport:
+          Type: Api
+          Properties:
+            Path: /admin/payment-report
+            Method: GET
+            RestApiId: !Ref KoekalenteriApi
+            Auth:
+              Authorizer: CognitoAuthorizer

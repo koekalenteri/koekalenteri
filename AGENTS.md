@@ -158,7 +158,8 @@ and say which part of the aim the change serves when it adds something new.
   `dayStart(day, zone)`, `dayEnd(day, zone)`, `shiftDays(instant, days, zone)`, and the readers of an
   instant built on them: `dayStartOf(instant, zone, days = 0)` (the start of the day the instant falls
   on, or of one `days` from it), `dayEndOf`, `sameDay`, `yearOf`, plus `yearStart`, `yearEnd` and
-  `currentYear`. `monthKeyOf(day)` is a day's `yyyy-MM`. `localStampToInstant(stamp, zone)` reads a
+  `currentYear`. `monthKeyOf(day)` is a day's `yyyy-MM`. `monthDays(month)` is the first and last day
+  of a `yyyy-MM`, or undefined for text that names no month. `localStampToInstant(stamp, zone)` reads a
   stamp without a zone (Kennelliitto writes those) as the wall-clock time it is in the zone, and
   `isInstantString` accepts only an ISO instant with an explicit zone on a day there is. The zone is a required parameter, never a default; the trials' zone is
   `TIME_ZONE` from the same module. Day arithmetic (`addDays`, `addMonths`, `daysBetween`, `eachDay`,

@@ -24,6 +24,7 @@ import {
   localCalendarDayOf,
   localDateOf,
   localDayOf,
+  monthDays,
   monthKeyOf,
   monthsBetween,
   pickedDayOf,
@@ -452,6 +453,21 @@ describe('the readers of an instant', () => {
     expect(monthKeyOf('2026-01-01')).toBe('2026-01')
     expect(monthKeyOf(dayOf(new Date('2025-12-31T22:30:00.000Z'), TIME_ZONE))).toBe('2026-01')
   })
+
+  it.each([
+    ['2026-02', '2026-02-01', '2026-02-28'],
+    ['2028-02', '2028-02-01', '2028-02-29'],
+    ['2026-12', '2026-12-01', '2026-12-31'],
+  ])('monthDays gives the first and last day of %s', (month, first, last) => {
+    expect(monthDays(month)).toEqual({ first, last })
+  })
+
+  it.each(['', '2026', '2026-1', '2026-00', '2026-13', '2026-01-01', 'marraskuu'])(
+    'monthDays finds no month in "%s"',
+    (month) => {
+      expect(monthDays(month)).toBeUndefined()
+    }
+  )
 })
 
 describe('isInstantString', () => {
