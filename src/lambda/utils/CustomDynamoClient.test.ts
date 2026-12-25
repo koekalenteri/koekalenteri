@@ -58,12 +58,11 @@ const { default: CustomDynamoClient } = await import('./CustomDynamoClient')
 describe('CustomDynamoClient', () => {
   // Store original env vars to restore after tests
   const originalEnv = process.env
-  let infoSpy = vi.spyOn(console, 'info')
 
   beforeEach(() => {
     vi.clearAllMocks()
     // Reset console mocks
-    infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     // Reset mockSend for each test
     mockSend.mockClear()
@@ -839,20 +838,6 @@ describe('CustomDynamoClient', () => {
       })
     })
 
-    it('logs one summary line per request instead of the items', async () => {
-      const client = new CustomDynamoClient('TestTable')
-      const items = Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, secret: 'not-for-the-log' }))
-
-      await client.batchWrite(items)
-
-      const summaries = loggedLines(infoSpy).filter((line) => line.message === 'DB.batchWrite')
-      expect(summaries).toEqual([
-        { attempt: 1, items: 25, level: 'info', message: 'DB.batchWrite', table: 'test-table', unprocessed: 0 },
-        { attempt: 1, items: 5, level: 'info', message: 'DB.batchWrite', table: 'test-table', unprocessed: 0 },
-      ])
-      expect(JSON.stringify(summaries)).not.toContain('not-for-the-log')
-    })
-
     it('retries the items DynamoDB could not process, after a backoff', async () => {
       vi.useFakeTimers()
       try {
@@ -1237,7 +1222,7 @@ describe('CustomDynamoClient', () => {
 
       expect(result).toBe(false)
       expect(loggedLines(errorSpy)).toContainEqual(
-        expect.objectContaining({ key: { id: '1' }, message: 'error deleting item' })
+        expect.objectContaining({ message: 'error deleting item', table: 'judge-table' })
       )
     })
 

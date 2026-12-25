@@ -163,7 +163,7 @@ Important fields:
 - `publicEventId`: event whose published start list the connection watches. Unlike `eventId` it does not move the connection to the `admin` audience.
 - `registrationEventId` and `registrationId`: participant registration whose payment updates the connection receives.
 - `expiresAt`: epoch-seconds expiry used by authorization checks and DynamoDB TTL.
-- `sourceBucket`: the first 5 hex characters (20 bits) of the hash of `requestContext.identity.sourceIp`, absent when the event has no source. Deliberately not unique: some 4096 IPv4 addresses share a value. It is truncated because the full hash of an IPv4 address can be reversed by trying every address, and the value also reaches the log lines of the queries. The raw address is never stored or logged. It stays on the row through authentication and subscriptions.
+- `sourceBucket`: the first 5 hex characters (20 bits) of the hash of `requestContext.identity.sourceIp`, absent when the event has no source. Deliberately not unique: some 4096 IPv4 addresses share a value. It is truncated because the full hash of an IPv4 address can be reversed by trying every address. The raw address is never stored or logged. It stays on the row through authentication and subscriptions.
 
 ## Module responsibilities
 

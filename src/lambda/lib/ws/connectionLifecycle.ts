@@ -25,8 +25,8 @@ const expiresAtForMaxGatewayLifetime = () =>
 
 /**
  * Truncated to 20 bits on purpose: the full hash of an IPv4 address can be reversed by trying every
- * address, and the value reaches the row and the log lines of its queries. Some 4096 addresses share
- * a bucket, so it says little about any one of them, and neighbours in a bucket share the limit.
+ * address, and the value is stored on the row. Some 4096 addresses share a bucket, so it says little
+ * about any one of them, and neighbours in a bucket share the limit.
  */
 const sourceBucketOf = (sourceIp: string) => hashIdentity(sourceIp).slice(0, SOURCE_BUCKET_HEX_CHARS)
 
