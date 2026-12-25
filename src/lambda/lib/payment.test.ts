@@ -385,11 +385,11 @@ describe('payment', () => {
     })
 
     // A late callback would take the payment out of its month until the ok callback came (KOE-1527).
-    it('does not move a payment the refresh found settled back to pending', async () => {
+    it.each(['pending', 'delayed'] as const)('does not move a settled payment back to %s', async (status) => {
       await expect(
         updateTransactionStatus(
           { ...paymentTransaction, status: 'ok', statusAt: '2026-08-16T10:00:00.000Z' },
-          'pending',
+          status,
           'nordea'
         )
       ).resolves.toBe(false)

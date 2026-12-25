@@ -162,6 +162,32 @@ describe('refreshTransactionStatusesFromPaytrail', () => {
     expect(refreshed).toEqual({ cancelled: [], transactions: [transaction] })
   })
 
+  // Only its `ok` is left to the callback: a failure is final however the refund was to be paid.
+  it('settles an email refund Paytrail now reports fail', async () => {
+    const transaction: JsonRefundTransaction = {
+      amount: 1000,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      provider: 'email refund',
+      reference: 'event123:reg456',
+      stamp: 'stamp123',
+      status: 'pending',
+      transactionId: 'refund123',
+      type: 'refund',
+      user: 'Admin',
+    }
+    mockGetPayment.mockResolvedValueOnce({ provider: 'email refund', status: 'fail', transactionId: 'refund123' })
+    mockFailUnfinishedTransaction.mockResolvedValueOnce(true)
+    mockDropOpenTransactionId.mockResolvedValueOnce(['refund123'])
+
+    const refreshed = await refreshTransactionStatusesFromPaytrail([transaction], registration)
+
+    expect(mockFailUnfinishedTransaction).toHaveBeenCalledWith('refund123', 'email refund', expect.any(String))
+    expect(refreshed).toEqual({
+      cancelled: [{ eventId: 'event123', field: 'openRefunds', registrationId: 'reg456' }],
+      transactions: [{ ...transaction, status: 'fail', statusAt: expect.any(String) }],
+    })
+  })
+
   it('does not refresh an already ok refund transaction', async () => {
     const transaction: JsonRefundTransaction = {
       amount: 1000,
