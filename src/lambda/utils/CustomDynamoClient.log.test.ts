@@ -11,7 +11,6 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb'
 import { vi } from 'vitest'
-import { hashIdentity } from '../lib/log'
 import { loggedLines } from '../test-utils/logs'
 import CustomDynamoClient from './CustomDynamoClient'
 
@@ -40,8 +39,7 @@ const table = 'event-registration-table'
 const { email } = people.owner
 
 /**
- * What the client logs of a call, against the real SDK command classes: only the sending is replaced,
- * so a line is made from the same parameters DynamoDB gets.
+ * What the client logs of a call, against the real SDK command classes: only the sending is replaced.
  */
 describe('CustomDynamoClient log lines', () => {
   const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send')
@@ -75,10 +73,10 @@ describe('CustomDynamoClient log lines', () => {
     values: { ':email': email },
   }
   const calls: [string, unknown, () => Promise<unknown>][] = [
-    ['DB.write', PutCommand, () => registrations.write(registration)],
-    ['DB.write', PutCommand, () => registrations.write(registration, condition)],
+    ['write', PutCommand, () => registrations.write(registration)],
+    ['write', PutCommand, () => registrations.write(registration, condition)],
     [
-      'DB.update',
+      'update',
       UpdateCommand,
       () =>
         registrations.update(
@@ -99,7 +97,7 @@ describe('CustomDynamoClient log lines', () => {
         ),
     ],
     [
-      'DB.documentTransaction',
+      'documentTransaction',
       TransactWriteCommand,
       () =>
         registrations.documentTransaction([
@@ -124,23 +122,23 @@ describe('CustomDynamoClient log lines', () => {
           },
         ]),
     ],
-    ['DB.batchWrite', BatchWriteCommand, () => registrations.batchWrite([registration])],
-    ['DB.batchWrite', BatchWriteCommand, () => suppressions.batchDelete([{ email }])],
-    ['DB.delete', DeleteCommand, () => suppressions.delete({ email })],
-    ['DB.get', GetCommand, () => suppressions.read({ email })],
-    ['DB.batchGet', BatchGetCommand, () => registrations.batchGet([{ email }])],
+    ['batchWrite', BatchWriteCommand, () => registrations.batchWrite([registration])],
+    ['batchDelete', BatchWriteCommand, () => suppressions.batchDelete([{ email }])],
+    ['delete', DeleteCommand, () => suppressions.delete({ email })],
+    ['read', GetCommand, () => suppressions.read({ email })],
+    ['batchGet', BatchGetCommand, () => registrations.batchGet([{ email }])],
     [
-      'DB.query',
+      'query',
       QueryCommand,
       () => registrations.query({ index: 'gsiEmail', key: 'email = :email', values: { ':email': email } }),
     ],
     [
-      'DB.count',
+      'count',
       QueryCommand,
       () => registrations.count({ index: 'gsiEmail', key: 'email = :email', values: { ':email': email } }),
     ],
     [
-      'DB.scan',
+      'readAll',
       ScanCommand,
       () => registrations.readAll({ filter: 'notes = :notes', values: { ':notes': texts.notes } }),
     ],
@@ -153,150 +151,64 @@ describe('CustomDynamoClient log lines', () => {
     expect(output).not.toContain('[email]')
   }
 
-  it.each(calls)('%s (%#) logs no value of the row', async (operation, Command, call) => {
+  it.each(calls)('%s (%#) writes no log line when it succeeds', async (_method, Command, call) => {
     await call()
 
     expect(send).toHaveBeenCalledWith(expect.any(Command))
-    expect(lines()).toContainEqual(expect.objectContaining({ level: 'info', message: operation }))
-    expectNoPersonalData()
+    expect(lines()).toEqual([])
   })
 
-  it.each(calls)('%s (%#) logs no value of the row when it fails', async (_operation, _command, call) => {
+  it.each(calls)('%s (%#) logs no value of the row when it fails', async (_method, Command, call) => {
     send.mockRejectedValue(new Error('The conditional request failed'))
 
     // A delete answers false, the rest reject.
     await call().catch((error: unknown) => error)
 
-    expect(send).toHaveBeenCalled()
+    expect(send).toHaveBeenCalledWith(expect.any(Command))
     expectNoPersonalData()
   })
 
-  it('logs no value of the last key when a read goes on to the next page', async () => {
+  it('writes no log line when a read goes on to the next page', async () => {
     send.mockImplementationOnce(async () => ({ LastEvaluatedKey: { email, id: 'user-1' } }))
 
     await registrations.query({ index: 'gsiEmail', key: 'email = :email', values: { ':email': email } })
 
     expect(send).toHaveBeenCalledTimes(2)
-    expectNoPersonalData()
+    expect(lines()).toEqual([])
   })
 
-  it('names the table, the key and the fields of a write', async () => {
-    await registrations.write(registration)
+  it('logs the table and the error of a failed delete, not the key', async () => {
+    send.mockRejectedValueOnce(new Error('Throughput exceeded'))
 
-    expect(lines()).toEqual([
-      {
-        fields: ['eventId', 'id', 'internalNotes', 'notes', 'dog', 'handler', 'owner', 'payer'],
-        key,
-        level: 'info',
-        message: 'DB.write',
-        table,
-      },
-    ])
-  })
-
-  it('names what an update changes, with the names its expression stands for', async () => {
-    await registrations.update(
-      key,
-      { remove: ['cancelReason'], set: { 'dog.regNo': 'FI10002/20', state: 'ready' } },
-      undefined,
-      {
-        expression: 'attribute_exists(#id)',
-        names: { '#id': 'id' },
-      }
-    )
-
-    expect(lines()).toEqual([
-      {
-        condition: 'attribute_exists(id)',
-        key,
-        level: 'info',
-        message: 'DB.update',
-        table,
-        update: 'SET dog.regNo = :dog_regNo, state = :state REMOVE cancelReason',
-      },
-    ])
-  })
-
-  it('hashes a key that is not known to be free of personal data', async () => {
-    await suppressions.read({ email })
-
-    expect(lines()).toEqual([expect.objectContaining({ key: { email: hashIdentity(email) }, message: 'DB.get' })])
-  })
-
-  it('names the index, the key and the filter of a query, and the key a page starts from', async () => {
-    const startKey = { ...key, season: '2026' }
-    send.mockImplementationOnce(async () => ({ LastEvaluatedKey: startKey }))
-
-    await registrations.query({
-      filterExpression: '#state = :state',
-      index: 'gsiEvent',
-      key: 'eventId = :eventId AND startDate <= :endDate',
-      names: { '#state': 'state' },
-      values: { ':endDate': '2026-12-31', ':eventId': key.eventId, ':state': 'ready' },
-    })
-
-    const line = {
-      filter: '(attribute_not_exists(deletedAt)) AND (state = :state)',
-      index: 'gsiEvent',
-      key: { eventId: key.eventId },
-      keyCondition: 'eventId = :eventId AND startDate <= :endDate',
-      level: 'info',
-      message: 'DB.query',
-      table,
-    }
-    expect(lines()).toEqual([line, { ...line, startKey: { ...key, season: hashIdentity('2026') } }])
-  })
-
-  it('names the table, the key and the change of each write of a transaction', async () => {
-    await registrations.documentTransaction([
-      { Put: { Item: registration, TableName: table } },
-      { Delete: { Key: { email }, TableName: 'email-suppression-table' } },
-    ])
-
-    expect(lines()).toEqual([
-      {
-        level: 'info',
-        message: 'DB.documentTransaction',
-        writes: [
-          { fields: Object.keys(registration), key, table, type: 'Put' },
-          { key: { email: hashIdentity(email) }, table: 'email-suppression-table', type: 'Delete' },
-        ],
-      },
-    ])
-  })
-
-  it('names the keys of a batch read', async () => {
-    await registrations.batchGet([key])
-
-    expect(lines()).toEqual([{ keys: [key], level: 'info', message: 'DB.batchGet', table }])
-  })
-
-  it('hashes the address in the key of a query, a batch read and a failed delete', async () => {
-    const hashed = { email: hashIdentity(email) }
-
-    await suppressions.query({ index: 'gsiEmail', key: 'email = :email', values: { ':email': email } })
-    await suppressions.batchGet([{ email }])
-    send.mockRejectedValueOnce(new Error('failed'))
     await suppressions.delete({ email })
 
-    expect(lines()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ key: hashed, message: 'DB.query' }),
-        expect.objectContaining({ keys: [hashed], message: 'DB.batchGet' }),
-        expect.objectContaining({ key: hashed, message: 'error deleting item' }),
-      ])
-    )
+    expect(lines()).toEqual([
+      {
+        error: { message: 'Throughput exceeded', name: 'Error', stack: expect.any(String) },
+        level: 'error',
+        message: 'error deleting item',
+        table: 'email-suppression-table',
+      },
+    ])
   })
 
-  it('knows a deployed table by the start of its name, and hashes the whole key of an unknown one', async () => {
-    await new CustomDynamoClient('event-registration-table-koekalenteri-dev').read(key)
-    await new CustomDynamoClient('event-table-v3-koekalenteri-dev').read({ id: 'event-1' })
-    await new CustomDynamoClient('some-table-koekalenteri-dev').read(key)
+  it('warns with counts only when a batch write leaves items unprocessed', async () => {
+    vi.useFakeTimers()
+    try {
+      const leftovers = [{ PutRequest: { Item: registration } }]
+      send.mockImplementationOnce(async () => ({ UnprocessedItems: { [table]: leftovers } }))
 
-    expect(lines()).toEqual([
-      expect.objectContaining({ key }),
-      expect.objectContaining({ key: { id: 'event-1' } }),
-      expect.objectContaining({ key: { eventId: hashIdentity(key.eventId), id: hashIdentity(key.id) } }),
-    ])
+      const write = registrations.batchWrite([{ ...registration, id: 'registration-2' }, registration])
+      await vi.runAllTimersAsync()
+      await write
+
+      expect(send).toHaveBeenCalledTimes(2)
+      // The second request wrote the rest, so it adds no line.
+      expect(lines()).toEqual([
+        { attempt: 1, level: 'warn', message: 'batch write left items unprocessed', table, unprocessed: 1 },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

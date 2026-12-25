@@ -165,10 +165,8 @@ email suppression tables, parameter and secret values, the functions' environmen
 events, which carry them too, and the files in the buckets.
 It may list the file names of dev's access log bucket, `koekalenteri-dev-bucket-logs`
 (`event-attachment-logs`, the time and a random part each), but not open the files. Dev's functions
-log the table, the key and the field names of a row they write, not its values, and of a batch write only
-the count. An email address that is a key shows as a hash, and in a put not at all. Lines written before
-KOE-1769 hold whole rows, also of the refused tables, until their retention ends: 30 days, 180 for the
-payment and refund functions.
+do not log the rows they read or write. Lines written before KOE-1769 hold whole rows, also of the
+refused tables, until their retention ends: 30 days, 180 for the payment and refund functions.
 Deploy it by hand with administrator credentials, as a stack of its own:
 
 ```sh
