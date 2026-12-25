@@ -235,6 +235,7 @@
       "M": "Dog"
     },
     "name": "Name",
+    "openInKoiranet": "Open {{dog}} in Koiranet",
     "regNo": "Registration number",
     "rfid": "ID marking",
     "sire": {

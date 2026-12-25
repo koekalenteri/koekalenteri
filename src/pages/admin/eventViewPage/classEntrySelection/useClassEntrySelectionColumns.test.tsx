@@ -3,12 +3,13 @@ import type React from 'react'
 import type { MouseEventHandler, ReactElement, ReactNode } from 'react'
 import type { ConfirmedEvent, DayKey, Registration, RegistrationDate, RegistrationGroup } from '@/types'
 import CircularProgress from '@mui/material/CircularProgress'
-import { useGridApiRef } from '@mui/x-data-grid'
-import { renderHook } from '@testing-library/react'
+import { DataGrid, useGridApiRef } from '@mui/x-data-grid'
+import { renderHook, screen } from '@testing-library/react'
 import { isValidElement } from 'react'
 import { eventWithStaticDatesAnd3Classes } from '@/__mockData__/events'
 import { registrationWithStaticDates } from '@/__mockData__/registrations'
 import * as registrationUtils from '@/lib/registration'
+import { renderWithUserEvents } from '@/test-utils/utils'
 import { useClassEntrySelectionColumns } from './useClassEntrySelectionColumns'
 
 /**
@@ -383,6 +384,44 @@ describe('useClassEntrySectionColumns', () => {
     // Test empty lastEmail valueGetter
     const mockRowWithoutLastEmail = {} as Registration
     expect(lastEmailGetter(undefined, mockRowWithoutLastEmail)).toBe('')
+  })
+
+  describe('the link to Koiranet (KOE-856)', () => {
+    const RegNoGrid = ({ regNo, onCellClick }: { readonly regNo: string; readonly onCellClick?: () => void }) => {
+      const { entryColumns } = useClassEntrySelectionColumns(mockAvailableDates, eventWithStaticDatesAnd3Classes)
+      const row = { ...registrationWithStaticDates, dog: { ...registrationWithStaticDates.dog, name: 'Koira', regNo } }
+      return (
+        <DataGrid
+          columns={entryColumns.filter((col) => col.field === 'dog.regNo')}
+          disableVirtualization
+          onCellClick={onCellClick}
+          rows={[row]}
+        />
+      )
+    }
+
+    it("opens the dog's page in a new tab, and only the number itself is a click on the cell", async () => {
+      const onCellClick = vi.fn()
+      const { user } = renderWithUserEvents(<RegNoGrid regNo="FI10000/20" onCellClick={onCellClick} />)
+
+      const link = screen.getByRole('link', { name: 'dog.openInKoiranet dog' })
+      expect(link).toHaveAttribute('href', 'https://jalostus.kennelliitto.fi/frmKoira.aspx?RekNo=FI10000%2F20')
+      expect(link).toHaveAttribute('target', '_blank')
+
+      // The cell's click copies the number (useEntryHandlers), so the link's own must not reach it.
+      await user.click(link)
+      expect(onCellClick).not.toHaveBeenCalled()
+
+      await user.click(screen.getByText('FI10000/20'))
+      expect(onCellClick).toHaveBeenCalledTimes(1)
+    })
+
+    it('has no link for a dog without a number', () => {
+      renderWithUserEvents(<RegNoGrid regNo="" />)
+
+      expect(screen.getByRole('gridcell')).toBeInTheDocument()
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    })
   })
 
   it('should test the number column rendering', () => {

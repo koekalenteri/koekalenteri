@@ -6,16 +6,18 @@ import EditOutlined from '@mui/icons-material/EditOutlined'
 import EmailOutlined from '@mui/icons-material/EmailOutlined'
 import EventBusyOutlined from '@mui/icons-material/EventBusyOutlined'
 import LowPriorityOutlined from '@mui/icons-material/LowPriorityOutlined'
+import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined'
 import RequestQuoteOutlined from '@mui/icons-material/RequestQuoteOutlined'
 import SpeakerNotesOutlined from '@mui/icons-material/SpeakerNotesOutlined'
 import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined'
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined'
 import CircularProgress from '@mui/material/CircularProgress'
+import Link from '@mui/material/Link'
 import Tooltip from '@mui/material/Tooltip'
 import { GridActionsCellItem } from '@mui/x-data-grid'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { breedAbbreviation } from '@/lib/dog'
+import { breedAbbreviation, koiranetUrl } from '@/lib/dog'
 import {
   eventDayKey,
   formatTypeOf,
@@ -348,8 +350,32 @@ export function useClassEntrySelectionColumns(
       {
         field: 'dog.regNo',
         headerName: t('dog.regNo'),
+        // A click on the number copies it (useEntryHandlers), so the link is an icon of its own (KOE-856).
+        renderCell: (p) => {
+          const { name, regNo } = p.row.dog
+          if (!regNo) return ''
+          return (
+            <>
+              {regNo}
+              <Link
+                aria-label={t('dog.openInKoiranet', { dog: name || regNo })}
+                draggable={false}
+                href={koiranetUrl(regNo)}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                rel="noopener"
+                sx={{ mx: 0.5 }}
+                tabIndex={p.tabIndex}
+                target="_blank"
+                title={t('dog.openInKoiranet', { dog: name || regNo })}
+              >
+                <OpenInNewOutlined sx={{ fontSize: '1rem', verticalAlign: 'text-bottom' }} />
+              </Link>
+            </>
+          )
+        },
         valueGetter: (_value, row) => row.dog.regNo,
-        width: 130,
+        width: 150,
       },
       {
         field: 'dob.breed',

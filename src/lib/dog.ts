@@ -108,6 +108,10 @@ export function breedAbbreviation(t: TFunction, breedCode?: BreedCode, gender?: 
   return name ? name.slice(0, DERIVED_BREED_ABBREVIATION_LENGTH).toLowerCase() : breedCode
 }
 
+/** The dog's page in Koiranet. A number Koiranet does not know lands on its front page, where the search is. */
+export const koiranetUrl = (regNo: string): string =>
+  `https://jalostus.kennelliitto.fi/frmKoira.aspx?RekNo=${encodeURIComponent(regNo.trim())}`
+
 export function formatDogName(dog?: Pick<Dog, 'name' | 'titles'>): string {
   return [dog?.titles, dog?.name]
     .map((part) => part?.trim())

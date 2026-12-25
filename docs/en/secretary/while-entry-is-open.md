@@ -9,7 +9,7 @@ covers:
   - src/pages/admin/eventViewPage/InfoPanel.tsx
   - src/pages/admin/eventViewPage/RefundDialog.tsx
   - src/pages/admin/eventViewPage/RegistrationEditDialog.tsx
-sourceHash: c337da
+sourceHash: 764839
 ---
 
 While entry is open the calendar does most of the work by itself: entries accumulate, payments
@@ -32,6 +32,10 @@ sections:
 Every new entry lands in *Ilmoittautuneet* and stays there until the secretary moves it to the
 participants once entry has closed. These three headings are shown in Finnish whichever language
 the rest of the page is in.
+
+A dog's details can be checked in Koiranet, the Kennel Club's dog database: the icon beside the
+registration number opens the dog's page in a new tab. A click on the number itself copies it. If
+Koiranet does not know the number, it opens its front page, where the dog can be searched for by name.
 
 !shot[ClassEntrySelection/class-entry-selection-groups-and-reserve] A class's entries in their three sections
 

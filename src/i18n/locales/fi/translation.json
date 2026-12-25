@@ -235,6 +235,7 @@
       "M": "Uros"
     },
     "name": "Nimi",
+    "openInKoiranet": "Avaa {{dog}} Koiranetissä",
     "regNo": "Rekisterinumero",
     "rfid": "Tunnistusmerkintä",
     "sire": {
