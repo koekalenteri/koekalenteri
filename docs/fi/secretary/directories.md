@@ -15,8 +15,8 @@ covers:
 ---
 
 Ylläpidon vasemman laidan valikossa ovat **{t:events}**, **{t:judges}**, **{t:officials}**,
-**{t:users}** ja **{t:stats.admin.overviewTitle}**. Kapealla näytöllä valikko avautuu yläpalkin
-painikkeesta. Tuomarit ja koetoimitsijat ovat luetteloita, joista kokeen tiedot poimivat
+**{t:users}**, **{t:stats.admin.overviewTitle}** ja **{t:paymentReport.title}**. Kapealla näytöllä
+valikko avautuu yläpalkin painikkeesta. Tuomarit ja koetoimitsijat ovat luetteloita, joista kokeen tiedot poimivat
 tuomarinsa ja vastaavan koetoimitsijansa; koesihteeri lukee niitä, koekalenterin pääkäyttäjä
 ylläpitää.
 

@@ -66,6 +66,7 @@ export const Path = {
     officials: `${ADMIN_ROOT}/officials`,
 
     orgs: `${ADMIN_ROOT}/organizations`,
+    paymentReport: `${ADMIN_ROOT}/payment-report`,
     results: (id: string = ':id') => `${ADMIN_EVENTS}/results/${id}`,
     root: ADMIN_ROOT,
     startList: (id: string = ':id') => `${ADMIN_EVENTS}/startlist/${id}`,

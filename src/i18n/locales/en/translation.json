@@ -871,6 +871,55 @@
     "registrationNotFound": "Registration {{registrationId}} not found.",
     "title": "Paying for the registration"
   },
+  "paymentReport": {
+    "choose": "Choose an organization and a month.",
+    "columns": {
+      "amount": "Amount (€)",
+      "bankReference": "Paytrail reference",
+      "dog": "Dog",
+      "eventDate": "Event date",
+      "eventName": "Event",
+      "eventType": "Type",
+      "handler": "Handler",
+      "handlingCost": "Handling fee kept (€)",
+      "kind": "Kind",
+      "payer": "Payer",
+      "payerSource": "Source of the payer's name",
+      "paymentTransactionId": "Original payment's id",
+      "provider": "Payment method",
+      "reference": "Koekalenteri reference",
+      "settledAt": "Time of payment or refund",
+      "transactionId": "Paytrail transaction id"
+    },
+    "download": "Download Excel",
+    "downloadFailed": "Downloading the Excel file failed. Please try again.",
+    "empty": "The organization has no payments or refunds in the chosen month.",
+    "failed": "The payment report could not be loaded.",
+    "kind": {
+      "duplicate": "Payment charged twice",
+      "payment": "Payment",
+      "refund": "Refund"
+    },
+    "month": "Month",
+    "notes": {
+      "panelRefunds": "Refunds made in Paytrail's merchant panel are not in the report or its totals.",
+      "payer": "The payer is the name typed on the entry, not the account holder.",
+      "paytrailFees": "Paytrail's own fees are not included in the totals.",
+      "refundsInProgress": "Refunds in progress appear in the report of the month they complete."
+    },
+    "payerSource": {
+      "current": "The entry's current payer",
+      "recorded": "Payer typed on the entry"
+    },
+    "title": "Payment report",
+    "totals": {
+      "handlingCost": "Handling fees kept",
+      "net": "Net",
+      "payments": "Payments",
+      "refunds": "Refunds",
+      "title": "The month's totals"
+    }
+  },
   "paymentStatus": {
     "duplicate": "This payment was captured after another registration for the dog had already been paid. Please contact the trial secretary to arrange a refund.",
     "missing": "Test payment is still missing",

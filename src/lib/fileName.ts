@@ -22,3 +22,10 @@ export const startListFileName = (item: Pick<ConfirmedEvent, 'eventType' | 'star
 
 export const eventBreakdownFileName = (year: number): string => `kokeet-${year}.xlsx`
 export const eventClassStatsFileName = (season: number): string => `kokeet-luokittain-${season}.xlsx`
+
+/** `month` is `yyyy-MM`. The club's name keeps its letters and digits; the rest a file name may refuse. */
+export const paymentReportFileName = (organizerName: string, month: string): string => {
+  const words = organizerName.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? []
+
+  return `${['maksut', ...words, month].join('-')}.xlsx`
+}

@@ -3,12 +3,19 @@ import type {
   JsonPaymentTransaction,
   JsonRefundTransaction,
   JsonRegistration,
+  PaymentReportRow,
   SettledTransaction,
 } from '../types'
+import i18next from 'i18next'
 import { describe, expect, it } from 'vitest'
 import { eventWithStaticDates } from '../__mockData__/events'
 import { registrationWithStaticDates } from '../__mockData__/registrations'
-import { findRefundedPayment, paymentReportTotals, toPaymentReportRow } from './paymentReport'
+import {
+  findRefundedPayment,
+  paymentReportSpreadsheetRows,
+  paymentReportTotals,
+  toPaymentReportRow,
+} from './paymentReport'
 
 const payment = {
   amount: 5000,
@@ -220,5 +227,96 @@ describe('paymentReportTotals', () => {
       payments: { amount: 0, count: 0 },
       refunds: { amount: 0, count: 0 },
     })
+  })
+})
+
+describe('paymentReportSpreadsheetRows', () => {
+  const paid: PaymentReportRow = {
+    amount: 5000,
+    bankReference: '12344',
+    dogName: 'Testikoira',
+    event: {
+      endDate: '2026-11-08',
+      eventType: 'NOME-B',
+      id: 'event',
+      name: 'Syyskoe',
+      names: { en: 'Autumn trial' },
+      startDate: '2026-11-07',
+    },
+    handlerName: 'Olli Ohjaaja',
+    payerName: 'Maija Maksaja',
+    provider: 'nordea',
+    reference: 'event:reg',
+    settledAt: '2026-10-31T22:05:00.000Z',
+    transactionId: 'payment-1',
+    type: 'payment',
+  }
+  const refunded: PaymentReportRow = {
+    ...paid,
+    amount: -4550,
+    currentPayerName: 'Uusi Maksaja',
+    handlingCost: 450,
+    payerName: undefined,
+    paymentTransactionId: 'payment-1',
+    settledAt: '2026-11-30T21:59:59.999Z',
+    transactionId: 'refund-1',
+    type: 'refund',
+  }
+
+  /** The sheet as records by its own header, so that a value under a wrong header fails. */
+  const sheet = (rows: PaymentReportRow[], language: 'en' | 'fi' = 'fi') => {
+    const [header, ...body] = paymentReportSpreadsheetRows(rows, i18next.getFixedT(language), language)
+    return body.map((cells) => Object.fromEntries(cells.map((cell, index) => [header[index], cell])))
+  }
+
+  it('writes a payment in euros, at its Finnish time, under the Finnish headers', () => {
+    expect(sheet([paid])).toEqual([
+      {
+        'Alkuperäisen maksun tunnus': undefined,
+        'Koekalenterin viite': 'event:reg',
+        Koira: 'Testikoira',
+        Laji: 'Maksu',
+        Maksaja: 'Maija Maksaja',
+        'Maksajan nimen lähde': 'Ilmoittautumiselle kirjoitettu maksaja',
+        'Maksun tai palautuksen aika': '01.11.2026 00:05',
+        Maksutapa: 'Nordea',
+        Ohjaaja: 'Olli Ohjaaja',
+        'Paytrailin tapahtumatunnus': 'payment-1',
+        'Paytrailin viite': '12344',
+        'Pidätetty käsittelykulu (€)': undefined,
+        'Summa (€)': 50,
+        Tapahtuma: 'Syyskoe',
+        'Tapahtuman päivä': '7.–8.11.2026',
+        Tyyppi: 'NOME-B',
+      },
+    ])
+  })
+
+  it("writes a refund as a negative number and says when the payer is the entry's current one", () => {
+    expect(sheet([refunded])).toEqual([
+      expect.objectContaining({
+        'Alkuperäisen maksun tunnus': 'payment-1',
+        Laji: 'Palautus',
+        Maksaja: 'Uusi Maksaja',
+        'Maksajan nimen lähde': 'Ilmoittautumisen nykyinen maksaja',
+        'Maksun tai palautuksen aika': '30.11.2026 23:59',
+        'Pidätetty käsittelykulu (€)': 4.5,
+        'Summa (€)': -45.5,
+      }),
+    ])
+  })
+
+  it('names a payment charged twice, and no source for a payer nobody recorded', () => {
+    expect(sheet([{ ...paid, duplicate: true, payerName: undefined }])).toEqual([
+      expect.objectContaining({
+        Laji: 'Kahteen kertaan veloitettu maksu',
+        Maksaja: undefined,
+        'Maksajan nimen lähde': undefined,
+      }),
+    ])
+  })
+
+  it('writes the sheet in English', () => {
+    expect(sheet([paid], 'en')).toEqual([expect.objectContaining({ Event: 'Autumn trial', Kind: 'Payment' })])
   })
 })

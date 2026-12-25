@@ -1,4 +1,9 @@
-import { eventClassStatsFileName, invitationAttachmentFileName, startListFileName } from './fileName'
+import {
+  eventClassStatsFileName,
+  invitationAttachmentFileName,
+  paymentReportFileName,
+  startListFileName,
+} from './fileName'
 
 describe('fileName', () => {
   it('formats an invitation attachment name using its first class date and class', () => {
@@ -21,5 +26,15 @@ describe('fileName', () => {
 
   it('names the class export after its season', () => {
     expect(eventClassStatsFileName(2025)).toBe('kokeet-luokittain-2025.xlsx')
+  })
+
+  it.each([
+    ['Hämeen Noutajat ry', 'maksut-Hämeen-Noutajat-ry-2026-11.xlsx'],
+    [' Noutajat / Lahti: "1" ', 'maksut-Noutajat-Lahti-1-2026-11.xlsx'],
+    ['', 'maksut-2026-11.xlsx'],
+    // The ä typed as an a and a combining mark is still one letter of the name.
+    ['Ha\u0308meen Noutajat', 'maksut-Hämeen-Noutajat-2026-11.xlsx'],
+  ])('names the payment report after the club "%s" and the month (KOE-1527)', (organizerName, expected) => {
+    expect(paymentReportFileName(organizerName, '2026-11')).toBe(expected)
   })
 })

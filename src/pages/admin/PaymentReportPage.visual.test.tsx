@@ -1,0 +1,158 @@
+import type { Language, PaymentReport, PaymentReportRow } from '../../types'
+import CssBaseline from '@mui/material/CssBaseline'
+import { createTheme, ThemeProvider } from '@mui/material/styles'
+import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
+import { Suspense } from 'react'
+import { MemoryRouter } from 'react-router'
+import { page } from 'vitest/browser'
+import { render } from 'vitest-browser-react'
+import { getPaymentReport } from '../../api/payment'
+import theme from '../../assets/Theme'
+import { locales, muiLocales } from '../../i18n'
+import { TestProvider } from '../../test-utils/AtomProvider'
+import { freezeClockAt } from '../../test-utils/freezeClock'
+import { describeInLanguage } from '../../test-utils/language'
+import { TEST_ID_TOKEN } from '../../test-utils/utils'
+import { idTokenAtom } from '../state'
+import PaymentReportPage from './PaymentReportPage'
+
+freezeClockAt('2026-12-07')
+
+const payment: PaymentReportRow = {
+  amount: 5000,
+  bankReference: '7062825129',
+  dogName: 'Rantakaislan Aallotar',
+  event: {
+    endDate: '2026-11-08',
+    eventType: 'NOME-B',
+    id: 'event',
+    name: 'Syyskoe',
+    names: { en: 'Autumn trial' },
+    startDate: '2026-11-07',
+  },
+  handlerName: 'Olli Ohjaaja',
+  payerName: 'Maija Maksaja',
+  provider: 'nordea',
+  reference: 'event:reg-1',
+  settledAt: '2026-11-02T10:15:00.000Z',
+  transactionId: 'payment-1',
+  type: 'payment',
+}
+
+const rows: PaymentReportRow[] = [
+  payment,
+  {
+    ...payment,
+    bankReference: '7062825230',
+    dogName: 'Metsäpolun Kaiku',
+    duplicate: true,
+    handlerName: 'Kaisa Kouluttaja',
+    payerName: 'Kaisa Kouluttaja',
+    provider: 'mobilepay',
+    settledAt: '2026-11-03T17:40:00.000Z',
+    transactionId: 'payment-2',
+  },
+  {
+    ...payment,
+    amount: -4500,
+    bankReference: '7062824011',
+    currentPayerName: 'Pekka Perheenjäsen',
+    dogName: 'Järvenselän Tyrsky',
+    event: { ...payment.event, endDate: '2026-08-15', name: 'Elokuun koe', names: {}, startDate: '2026-08-15' },
+    handlerName: 'Pirjo Perheenjäsen',
+    handlingCost: 500,
+    payerName: undefined,
+    paymentTransactionId: 'payment-0',
+    provider: 'email refund',
+    settledAt: '2026-11-20T08:05:00.000Z',
+    transactionId: 'refund-1',
+    type: 'refund',
+  },
+]
+
+vi.mock(import('../../api/payment'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getPaymentReport: vi.fn<typeof getPaymentReport>(),
+}))
+vi.mock(import('../../api/user'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getUser: async () => ({ email: 'sihteeri@example.com', id: 'user', name: 'Sirpa', roles: { '1': 'secretary' } }),
+}))
+vi.mock(import('../../api/organizer'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getAdminOrganizers: async () => [{ id: '1', name: 'Hämeen Noutajat ry' }],
+}))
+
+const report = (reportRows: PaymentReportRow[]): PaymentReport => ({
+  month: '2026-11',
+  organizerId: '1',
+  rows: reportRows,
+})
+
+/** Wide enough for the whole table, as a desktop shows it beside the open menu. */
+const renderPage = async (language: Language = 'fi', width = 1600) => {
+  await page.viewport(width, 1100)
+
+  return render(
+    <div data-testid="visual-root" style={{ background: '#fff', width }}>
+      <ThemeProvider theme={createTheme(theme, muiLocales[language])}>
+        <CssBaseline />
+        <LocalizationProvider adapterLocale={locales[language]} dateAdapter={AdapterDateFns}>
+          <TestProvider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
+            <MemoryRouter>
+              <Suspense fallback={<div>loading...</div>}>
+                <PaymentReportPage />
+              </Suspense>
+            </MemoryRouter>
+          </TestProvider>
+        </LocalizationProvider>
+      </ThemeProvider>
+    </div>
+  )
+}
+
+it("shows a club's month with its totals, a double charge and a refund (KOE-1527)", async () => {
+  vi.mocked(getPaymentReport).mockResolvedValue(report(rows))
+  const screen = await renderPage()
+
+  await expect.element(screen.getByText('Ilmoittautumisen nykyinen maksaja')).toBeVisible()
+  // The frozen day decides the month asked for.
+  expect(getPaymentReport).toHaveBeenCalledWith('1', '2026-11', TEST_ID_TOKEN, expect.any(AbortSignal))
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report')
+})
+
+it('scrolls the table in its own box on a phone (KOE-1527)', async () => {
+  vi.mocked(getPaymentReport).mockResolvedValue(report(rows))
+  const screen = await renderPage('fi', 390)
+
+  await expect.element(screen.getByRole('region', { name: 'Maksuraportti' })).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-phone')
+})
+
+it('says that the month has no payments (KOE-1527)', async () => {
+  vi.mocked(getPaymentReport).mockResolvedValue(report([]))
+  const screen = await renderPage('fi', 900)
+
+  await expect.element(screen.getByText(/ei ole maksuja eikä palautuksia/)).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-empty')
+})
+
+it('says that the report could not be loaded (KOE-1527)', async () => {
+  vi.mocked(getPaymentReport).mockRejectedValue(new Error('500'))
+  const screen = await renderPage('fi', 900)
+
+  await expect.element(screen.getByRole('alert')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-failed')
+})
+
+// The guide's English page shows the report in English (KOE-1437).
+describeInLanguage('en', () => {
+  it("shows a club's month with its totals, a double charge and a refund", async () => {
+    vi.mocked(getPaymentReport).mockResolvedValue(report(rows))
+    const screen = await renderPage('en')
+
+    await expect.element(screen.getByText("The entry's current payer")).toBeVisible()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-en')
+  })
+})

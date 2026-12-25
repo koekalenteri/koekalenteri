@@ -1,4 +1,4 @@
-import type { CreatePaymentResponse, RefundPaymentResponse, VerifyPaymentResponse } from '../types'
+import type { CreatePaymentResponse, PaymentReport, RefundPaymentResponse, VerifyPaymentResponse } from '../types'
 import { isPaytrailRefusal } from '../lib/payment'
 import http, { APIError, withRegistrationAuth, withToken, withUserRouteFallback } from './http'
 
@@ -70,3 +70,15 @@ export const createRefund = async (
       withToken({ signal }, token)
     )
   ).data
+
+/** A club's payments and refunds settled in one Finnish calendar month (`yyyy-MM`), for its bookkeeping (KOE-1527). */
+export const getPaymentReport = async (
+  organizerId: string,
+  month: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<PaymentReport> =>
+  http.get<PaymentReport>(
+    `/admin/payment-report?${new URLSearchParams({ month, organizerId })}`,
+    withToken({ signal }, token)
+  )

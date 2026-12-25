@@ -13,6 +13,7 @@ const CONTEXT: readonly (readonly [RegExp, string])[] = [
   [/^\/admin\/event(\/(edit|create)|$)/, 'secretary/before-entry-opens'],
   [/^\/admin\/(judge|officials)$/, 'secretary/directories'],
   [/^\/admin\/organizations/, 'admin/payments'],
+  [/^\/admin\/payment-report$/, 'admin/payment-report'],
   [/^\/admin\/users$/, 'admin/users'],
   [/^\/admin\/(stats|event-breakdown)$/, 'admin/statistics'],
   [/^\/admin\/(types|templates)$/, 'admin/application'],

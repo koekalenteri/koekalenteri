@@ -871,6 +871,55 @@
     "registrationNotFound": "Ilmoittautumista {{registrationId}} ei löydy.",
     "title": "Ilmoittautumisen maksu"
   },
+  "paymentReport": {
+    "choose": "Valitse yhdistys ja kuukausi.",
+    "columns": {
+      "amount": "Summa (€)",
+      "bankReference": "Paytrailin viite",
+      "dog": "Koira",
+      "eventDate": "Tapahtuman päivä",
+      "eventName": "Tapahtuma",
+      "eventType": "Tyyppi",
+      "handler": "Ohjaaja",
+      "handlingCost": "Pidätetty käsittelykulu (€)",
+      "kind": "Laji",
+      "payer": "Maksaja",
+      "payerSource": "Maksajan nimen lähde",
+      "paymentTransactionId": "Alkuperäisen maksun tunnus",
+      "provider": "Maksutapa",
+      "reference": "Koekalenterin viite",
+      "settledAt": "Maksun tai palautuksen aika",
+      "transactionId": "Paytrailin tapahtumatunnus"
+    },
+    "download": "Lataa Excel",
+    "downloadFailed": "Excel-tiedoston lataus epäonnistui. Yritä uudelleen.",
+    "empty": "Yhdistyksellä ei ole maksuja eikä palautuksia valitussa kuussa.",
+    "failed": "Maksuraportin haku epäonnistui.",
+    "kind": {
+      "duplicate": "Kahteen kertaan veloitettu maksu",
+      "payment": "Maksu",
+      "refund": "Palautus"
+    },
+    "month": "Kuukausi",
+    "notes": {
+      "panelRefunds": "Paytrailin kauppiaspaneelissa tehdyt palautukset eivät ole raportissa eivätkä summissa.",
+      "payer": "Maksaja on ilmoittautumiselle kirjoitettu nimi, ei maksutilin omistaja.",
+      "paytrailFees": "Paytrailin omat maksut eivät sisälly summiin.",
+      "refundsInProgress": "Kesken olevat palautukset näkyvät sen kuun raportissa, jolloin ne valmistuvat."
+    },
+    "payerSource": {
+      "current": "Ilmoittautumisen nykyinen maksaja",
+      "recorded": "Ilmoittautumiselle kirjoitettu maksaja"
+    },
+    "title": "Maksuraportti",
+    "totals": {
+      "handlingCost": "Pidätetyt käsittelykulut",
+      "net": "Yhteensä",
+      "payments": "Maksut",
+      "refunds": "Palautukset",
+      "title": "Kuukauden summat"
+    }
+  },
   "paymentStatus": {
     "duplicate": "Maksu veloitettiin sen jälkeen, kun koiran toinen ilmoittautuminen oli jo maksettu. Ota yhteyttä koesihteeriin maksun palauttamiseksi.",
     "missing": "Koemaksu puuttuu vielä",
