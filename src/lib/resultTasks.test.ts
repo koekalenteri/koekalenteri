@@ -11,10 +11,12 @@ import {
   heldTasks,
   isRecordedTask,
   isResultTasksDroppedBody,
+  lostExerciseBrought,
   mergeStationTasks,
   outcomeDiffers,
   outcomeExercises,
   outcomeHeldElsewhere,
+  outcomeToSave,
   rebaseTasks,
   reconcileRoundTasks,
   repeatedAddress,
@@ -634,6 +636,44 @@ describe('outcomeDiffers', () => {
 
     expect(outcomeDiffers({ elimination: undefined, retirement }, sent)).toBe(false)
     expect(outcomeDiffers({ retirement }, { retirement: { ...retirement, exercise: 3 } })).toBe(true)
+  })
+})
+
+describe('lostExerciseBrought', () => {
+  it('tells an exercise outside the round from one in it, one stored already and no place', () => {
+    const posts = ['post-1', 'post-2']
+
+    expect(lostExerciseBrought({ exercise: 3 }, undefined, posts)).toBe(3)
+    expect(lostExerciseBrought({ exercise: 3 }, { exercise: 4 }, posts)).toBe(3)
+    expect(lostExerciseBrought({ exercise: 3 }, { exercise: 3 }, posts)).toBeUndefined()
+    expect(lostExerciseBrought({ exercise: 2 }, undefined, posts)).toBeUndefined()
+    expect(lostExerciseBrought({}, { exercise: 3 }, posts)).toBeUndefined()
+    expect(lostExerciseBrought(undefined, undefined, posts)).toBeUndefined()
+    expect(lostExerciseBrought({ exercise: 1 }, undefined, [])).toBe(1)
+  })
+})
+
+describe('outcomeToSave', () => {
+  const injury = { cause: 'injury' as const, exercise: 2 }
+  const elimination = { exercise: 2, fault: 'hardMouth' as const }
+
+  it('drops only the exercise of a new outcome the round no longer has', () => {
+    expect(outcomeToSave({ retirement: injury }, undefined, ['post-1'])).toEqual({ retirement: { cause: 'injury' } })
+    expect(outcomeToSave({ elimination }, { retirement: injury }, ['post-1'])).toEqual({
+      elimination: { fault: 'hardMouth' },
+    })
+  })
+
+  it('leaves an outcome at an exercise of the round, and one stored as it is sent', () => {
+    expect(outcomeToSave({ retirement: injury }, undefined, ['post-1', 'post-2'])).toEqual({ retirement: injury })
+    expect(outcomeToSave({ retirement: injury }, { retirement: { ...injury } }, ['post-1'])).toEqual({
+      retirement: injury,
+    })
+    expect(outcomeToSave({ elimination }, { elimination: { ...elimination } }, ['post-1'])).toEqual({ elimination })
+  })
+
+  it('has nothing to say of a round that was scored', () => {
+    expect(outcomeToSave({}, { retirement: injury }, ['post-1'])).toEqual({})
   })
 })
 

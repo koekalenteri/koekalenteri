@@ -195,6 +195,332 @@ describe('eventResults', () => {
     })
   })
 
+  /**
+   * What no screen offers is refused, and only where the save brings it (KOE-1708): a value stored before the
+   * rule was held to stands while it is sent back unchanged, so an old row never stops a save.
+   */
+  describe('processResultSubmissions on what the entry screens never send (KOE-1708)', () => {
+    type Submission = Parameters<typeof processResultSubmissions>[3][number]
+    type Submitted = Submission['eventResult']
+
+    const stations = [1, 2, 3, 4].map((number) => ({ date: '2026-09-12' as const, id: `post-${number}`, number }))
+    const trial = (eventType: string, officialFormat?: 'NOU' | 'NOWT') =>
+      asJsonConfirmedEvent({
+        classes: [],
+        eventType,
+        id: 'event-1',
+        ...(officialFormat ? { officialFormat } : {}),
+        stations,
+      })
+    const version = { updatedAt: 't0', updatedBy: 'Toinen' }
+    const dog = (
+      eventClass: JsonRegistration['class'],
+      eventResult?: Omit<JsonEventResult, 'updatedAt' | 'updatedBy'>
+    ) =>
+      asJsonRegistration({
+        class: eventClass,
+        eventId: 'event-1',
+        ...(eventResult ? { eventResult: { ...eventResult, ...version } } : {}),
+        group: { date: '2026-09-12', key: 'AVO-AP', number: 1 },
+        id: 'reg-1',
+      })
+    const task = (exercise: number, points: number | null) => ({ exercise, part: 0, points })
+
+    /** Saves over the dog as stored, on its version, from the results page or from a post's link. */
+    const save = (
+      event: ReturnType<typeof trial>,
+      stored: JsonRegistration,
+      eventResult: Submitted,
+      { basedOn = 't0', stationId }: { basedOn?: string; stationId?: string } = {}
+    ) => {
+      registrations.store([stored])
+      return processResultSubmissions(
+        'event-1',
+        event,
+        [stored],
+        [{ basedOn, eventResult, id: 'reg-1' }],
+        'Sihteeri',
+        stationId
+      )
+    }
+    const savedResult = () => registrations.resultOf('reg-1')
+
+    beforeEach(() => {
+      vi.clearAllMocks()
+      mockGetEvent.mockResolvedValue(trial('NOWT'))
+      mockWriteEventResult.mockImplementation(registrations.writeEventResult)
+    })
+
+    const injury = { cause: 'injury' as const }
+    const illness = { cause: 'illness' as const }
+    const stop = { cause: 'judgeStopped' as const }
+    const withdrawal = { cause: 'handlerChoice' as const }
+
+    it.each<[string, ReturnType<typeof trial>, JsonRegistration['class'], Submitted]>([
+      ['an injury in a NOME-B', trial('NOME-B'), 'ALO', { resultCode: '1', retirement: injury }],
+      ['an illness in a NOME-A', trial('NOME-A'), undefined, { resultCode: '0', retirement: illness }],
+      ['an injury in an NKM', trial('NKM'), undefined, { resultCode: '0', retirement: injury }],
+      ["the judge's stop in a NOU", trial('NOU'), undefined, { resultCode: '0', retirement: stop }],
+      [
+        "the judge's stop in an unofficial trial that follows NOU",
+        trial('Epävirallinen', 'NOU'),
+        undefined,
+        { resultCode: '0', retirement: stop },
+      ],
+      ["a zero's reason on 15 points", trial('NOWT'), 'AVO', { tasks: [{ ...task(1, 15), zeroFault: 'eyeWipe' }] }],
+      ["a zero's reason on no points", trial('NOWT'), 'AVO', { tasks: [{ ...task(1, null), zeroFault: 'eyeWipe' }] }],
+      ['a recall in VOI', trial('NOWT'), 'VOI', { tasks: [{ ...task(1, 10), recalled: true }] }],
+      [
+        'a recall in VOI in the second task sent',
+        trial('NOWT'),
+        'VOI',
+        { tasks: [task(1, 15), { ...task(2, 10), recalled: true }] },
+      ],
+      [
+        'a retirement at an exercise the round does not have',
+        trial('NOWT'),
+        'AVO',
+        { retirement: { ...injury, exercise: 99 }, tasks: [task(1, 15)] },
+      ],
+      [
+        'an elimination at an exercise the round does not have',
+        trial('NOWT'),
+        'AVO',
+        { elimination: { exercise: 99, fault: 'hardMouth' }, tasks: [task(1, 15)] },
+      ],
+    ])('refuses %s, and writes nothing', async (_name, event, eventClass, eventResult) => {
+      await expect(save(event, dog(eventClass), eventResult)).rejects.toMatchObject({ status: 422 })
+
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it("refuses a retirement at an exercise only the trial's other day has", async () => {
+      const event = asJsonConfirmedEvent({
+        ...trial('NOWT'),
+        stations: [...stations, { date: '2026-09-13', id: 'post-5', number: 5 }],
+      })
+
+      await expect(
+        save(event, dog('AVO'), { retirement: { ...injury, exercise: 5 }, tasks: [] })
+      ).rejects.toMatchObject({ status: 422 })
+    })
+
+    it('refuses the whole batch for one such result, before any dog is written', async () => {
+      const [good, bad] = [dog('AVO'), { ...dog('AVO'), id: 'reg-2' }]
+      registrations.store([good, bad])
+
+      await expect(
+        processResultSubmissions(
+          'event-1',
+          trial('NOWT'),
+          [good, bad],
+          [
+            { eventResult: { tasks: [task(1, 15)] }, id: 'reg-1' },
+            { eventResult: { tasks: [{ ...task(1, 15), zeroFault: 'eyeWipe' }] }, id: 'reg-2' },
+          ],
+          'Sihteeri'
+        )
+      ).rejects.toMatchObject({ status: 422 })
+
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it("refuses a stop from a NOU post's link as from the results page", async () => {
+      await expect(
+        save(trial('NOU'), dog(undefined), { resultCode: '0', retirement: stop }, { stationId: '1' })
+      ).rejects.toMatchObject({ status: 422 })
+    })
+
+    it.each<[string, ReturnType<typeof trial>, JsonRegistration['class'], Submitted]>([
+      ["the handler's withdrawal in a NOME-B", trial('NOME-B'), 'ALO', { resultCode: '0', retirement: withdrawal }],
+      ["the handler's withdrawal in an NKM", trial('NKM'), undefined, { resultCode: '0', retirement: withdrawal }],
+      ["the judge's stop in a NOME-B", trial('NOME-B'), 'ALO', { resultCode: '0', retirement: stop }],
+      ['an injury in a NOWT', trial('NOWT'), 'AVO', { retirement: { ...injury, exercise: 4 }, tasks: [] }],
+      [
+        'an injury in an unofficial trial that follows NOWT',
+        trial('Epävirallinen', 'NOWT'),
+        'AVO',
+        { retirement: { ...injury, exercise: 4 }, tasks: [] },
+      ],
+      ["a zero's reason on a zero", trial('NOWT'), 'AVO', { tasks: [{ ...task(1, 0), zeroFault: 'eyeWipe' }] }],
+      ['a recall in ALO', trial('NOWT'), 'ALO', { tasks: [{ ...task(1, 10), recalled: true }] }],
+    ])('saves %s', async (_name, event, eventClass, eventResult) => {
+      const answer = await save(event, dog(eventClass), eventResult)
+
+      expect(answer.saved).toHaveLength(1)
+      expect(savedResult()).toMatchObject(eventResult.retirement ? { retirement: eventResult.retirement } : {})
+    })
+
+    describe('a value stored before', () => {
+      const judge = { id: 1, name: 'Tuomari' }
+      const stopped = dog(undefined, { result: 'NOU0', retirement: stop })
+      const taskStored = (extra: object) => ({ ...task(1, 10), ...extra, ...version })
+
+      it('leaves a NOU row with a stop to be saved again, its judge changed', async () => {
+        await save(trial('NOU'), stopped, { judge, resultCode: '0', retirement: stop })
+
+        expect(savedResult()).toMatchObject({ judge, result: 'NOU0', retirement: stop })
+      })
+
+      it("is no cover for a stop in a NOU row with the handler's withdrawal", async () => {
+        await expect(
+          save(trial('NOU'), dog(undefined, { result: 'NOU0', retirement: withdrawal }), {
+            resultCode: '0',
+            retirement: stop,
+          })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
+      it('lets the stop of a NOU row be cleared', async () => {
+        await save(trial('NOU'), stopped, { resultCode: '1' })
+
+        expect(savedResult()).toMatchObject({ result: 'NOU1' })
+        expect(savedResult()).not.toHaveProperty('retirement')
+      })
+
+      it.each<[string, object]>([
+        ["a zero's reason on 10 points", { zeroFault: 'eyeWipe' }],
+        ['a recall in VOI', { recalled: true }],
+      ])('leaves %s to be saved beside a new score', async (_name, extra) => {
+        await save(trial('NOWT'), dog('VOI', { tasks: [taskStored(extra)] }), {
+          tasks: [{ ...task(1, 10), ...extra }, task(2, 12)],
+        })
+
+        expect(savedResult().tasks).toEqual([
+          expect.objectContaining({ exercise: 1, points: 10, ...extra }),
+          expect.objectContaining({ exercise: 2, points: 12 }),
+        ])
+      })
+
+      it('lets the points of a task recalled in VOI be corrected', async () => {
+        await save(trial('NOWT'), dog('VOI', { tasks: [taskStored({ recalled: true })] }), {
+          tasks: [{ ...task(1, 8), recalled: true }],
+        })
+
+        expect(savedResult().tasks).toEqual([expect.objectContaining({ points: 8, recalled: true })])
+      })
+
+      it.each<[string, object, NonNullable<Submitted['tasks']>[number]]>([
+        ["a zero's reason carried to other points", { zeroFault: 'eyeWipe' }, { ...task(1, 12), zeroFault: 'eyeWipe' }],
+        [
+          'another reason on the same points',
+          { zeroFault: 'eyeWipe' },
+          { ...task(1, 10), zeroFault: 'failedRetrieve' },
+        ],
+        ['a recall added to a stored VOI score', {}, { ...task(1, 10), recalled: true }],
+      ])('is no cover for %s', async (_name, extra, sent) => {
+        await expect(
+          save(trial('NOWT'), dog('VOI', { tasks: [taskStored(extra)] }), { tasks: [sent] })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
+      it('is no cover for a recall at another exercise', async () => {
+        await expect(
+          save(trial('NOWT'), dog('VOI', { tasks: [taskStored({ recalled: true })] }), {
+            tasks: [
+              { ...task(1, 10), recalled: true },
+              { ...task(2, 10), recalled: true },
+            ],
+          })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
+      it('leaves a reason stored on one half of a split exercise while the round is saved', async () => {
+        const event = asJsonConfirmedEvent({ ...trial('NOWT'), stations: [{ ...stations[0], parts: 2 }] })
+        const half = { ...task(1, 5), part: 1, zeroFault: 'eyeWipe' as const }
+
+        await save(event, dog('AVO', { tasks: [taskStored({ points: 6 }), { ...half, ...version }] }), {
+          tasks: [task(1, 7), half],
+        })
+
+        expect(savedResult().tasks).toEqual([
+          expect.objectContaining({ part: 0, points: 7 }),
+          expect.objectContaining({ part: 1, points: 5, zeroFault: 'eyeWipe' }),
+        ])
+      })
+
+      const gone = { ...injury, exercise: 9 }
+
+      it('leaves a retirement at an exercise a change of layout took away, and refuses it at another the round lacks', async () => {
+        const stored = dog('AVO', { retirement: gone, tasks: [] })
+
+        await save(trial('NOWT'), stored, { retirement: gone, tasks: [task(1, 15)] })
+        expect(savedResult()).toMatchObject({ retirement: gone, tasks: [expect.objectContaining({ points: 15 })] })
+
+        await expect(
+          save(trial('NOWT'), stored, { retirement: { ...injury, exercise: 8 }, tasks: [task(1, 15)] })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
+      it('leaves an elimination at an exercise a change of layout took away', async () => {
+        const elimination = { exercise: 9, fault: 'hardMouth' as const }
+
+        await save(trial('NOWT'), dog('AVO', { elimination, tasks: [] }), { elimination, tasks: [task(1, 15)] })
+
+        expect(savedResult()).toMatchObject({ elimination, tasks: [expect.objectContaining({ points: 15 })] })
+      })
+
+      it("never stops a post's save for what is stored at another post", async () => {
+        const stored = dog('VOI', {
+          retirement: gone,
+          tasks: [taskStored({ recalled: true, zeroFault: 'eyeWipe' })],
+        })
+
+        const answer = await save(trial('NOWT'), stored, { tasks: [task(2, 12)] }, { stationId: 'post-2' })
+
+        expect(answer.saved).toHaveLength(1)
+        expect(savedResult()).toMatchObject({
+          retirement: gone,
+          tasks: [
+            { exercise: 1, recalled: true, zeroFault: 'eyeWipe' },
+            { exercise: 2, points: 12 },
+          ],
+        })
+      })
+
+      // The secretary's view of post 2 sends back the retirement stored at an exercise a change of the posts took
+      // away. No post does that exercise, so clearing it moves no post's version: the outcome's own base tells.
+      it('reports a value cleared while the batch was being written as a conflict, the other dogs written', async () => {
+        const read = [{ ...dog('AVO'), id: 'reg-2' }, dog('AVO', { retirement: gone, tasks: [] })]
+        const cleared = { tasks: [], updatedAt: 't1', updatedBy: 'Toinen' }
+        registrations.store([read[0], { ...read[1], eventResult: cleared }])
+
+        const answer = await processResultSubmissions(
+          'event-1',
+          trial('NOWT'),
+          read,
+          [
+            { eventResult: { tasks: [task(2, 15)] }, id: 'reg-2', stationId: 'post-2' },
+            {
+              eventResult: { retirement: gone, tasks: [task(2, 12)] },
+              id: 'reg-1',
+              outcomeBasedOn: { retirement: gone },
+              stationId: 'post-2',
+            },
+          ],
+          'Sihteeri'
+        )
+
+        expect(answer.saved).toEqual([expect.objectContaining({ id: 'reg-2' })])
+        expect(answer.conflicts).toEqual([expect.objectContaining({ id: 'reg-1', stored: cleared })])
+        expect(savedResult()).toEqual(cleared)
+      })
+
+      it('answers a page that has not seen the stop cleared with a conflict, not a refusal', async () => {
+        const answer = await save(
+          trial('NOU'),
+          dog(undefined, { result: 'NOU0' }),
+          { judge, resultCode: '0', retirement: stop },
+          { basedOn: 'older' }
+        )
+
+        expect(answer.conflicts).toEqual([expect.objectContaining({ id: 'reg-1' })])
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+    })
+  })
+
   describe('stationScopedSubmission', () => {
     const judge = { id: 123, name: 'Tuomari' }
     const submission = {

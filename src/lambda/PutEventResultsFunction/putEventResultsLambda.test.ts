@@ -480,7 +480,26 @@ describe('putEventResultsLambda', () => {
     })
   })
 
+  it.each<[string, string, JsonRegistration['class'], object]>([
+    ['an injury in a NOME-B', 'NOME-B', 'ALO', { resultCode: '1', retirement: { cause: 'injury' } }],
+    ["the judge's stop in a NOU", 'NOU', undefined, { resultCode: '0', retirement: { cause: 'judgeStopped' } }],
+    ['12.5 points', 'NOWT', 'AVO', { tasks: scores(12.5) }],
+    ["a zero's reason on 15 points", 'NOWT', 'AVO', { tasks: [{ exercise: 1, points: 15, zeroFault: 'eyeWipe' }] }],
+    ['a recall in VOI', 'NOWT', 'VOI', { tasks: [{ exercise: 1, points: 10, recalled: true }] }],
+    ['a retirement at exercise 99', 'NOWT', 'AVO', { retirement: { cause: 'injury', exercise: 99 }, tasks: [] }],
+  ])('refuses %s, which no entry screen sends (KOE-1708)', async (_name, eventType, eventClass, eventResult) => {
+    mockGetAuthorizedEvent.mockResolvedValue({ ...nowtEvent, eventType })
+    storeRows([registration('reg-1', eventClass)])
+
+    await expect(putEventResultsLambda(apiEvent([{ eventResult, id: 'reg-1' }]))).rejects.toMatchObject({
+      statusCode: 422,
+    })
+    expect(mockWrittenResult).not.toHaveBeenCalled()
+  })
+
   it('caps a recalled task at its halved ceiling', async () => {
+    storeRows([registration('reg-1', 'ALO')])
+
     await expect(
       putEventResultsLambda(
         apiEvent([

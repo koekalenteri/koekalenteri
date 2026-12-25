@@ -13,13 +13,13 @@ import type {
   ResultMark,
   StationVisitLayout,
 } from '../types'
-import type { FormatOwner } from './event'
+import type { ClassOrderOwner, FormatOwner } from './event'
 import type { SortableRegistration } from './registration'
 import type { ExerciseSlot, ScoredTask } from './resultTasks'
 import type { RotationEvent } from './rotation'
 import { objectsDiffer } from './diff'
 import { formatTypeOf } from './event'
-import { registrationOrder } from './eventClass'
+import { isOfficialClass, registrationOrder } from './eventClass'
 import { recallCeiling } from './exerciseScoring'
 import { scoresAtPosts } from './liveFormat'
 import {
@@ -56,7 +56,7 @@ export type ResultCode = '1' | '2' | '3' | '0' | '-'
  *
  * The rules about a stop's code (`canBeStopped`, `withResultCode`, the outcome control's lock, the
  * qualitative fill-in in `resolveEventResult`) test `judgeStopped` alone on purpose: injury and illness
- * are offered only where the code is derived from them (NOWT), never entered beside them.
+ * are recorded only where the code is derived from them (`retirementCauses`), never entered beside them.
  */
 const JUDGE_STOP_CAUSES: ReadonlySet<EventResultRetirement['cause']> = new Set(['judgeStopped', 'injury', 'illness'])
 
@@ -245,6 +245,13 @@ export const nowtZeroFaults: readonly NowtZeroFault[] = [
   'eyeWipe',
 ]
 
+/** Whether a score takes a zero's reason: only a zero has one to explain (§5.3.4). Not the same as unscored. */
+export const takesZeroFault = (points: number | null): boolean => points === 0
+
+/** Whether a dog of the class may be called back mid-task: §10.4 has the recall in the official ALO alone. */
+export const mayBeRecalled = (event: ClassOrderOwner, eventClass: string | null | undefined): boolean =>
+  isOfficialClass(event, eventClass) && eventClass === 'ALO'
+
 interface NowtResultInput {
   tasks: readonly ScoredTask[]
   elimination?: EventResultElimination
@@ -405,6 +412,22 @@ export const kcFormatOfEventType = (eventType: string): string => eventType.repl
 /** Whether the event type's format records a judge's stop (`JUDGE_STOP_FORMATS`). A championship follows its format. */
 export const hasJudgeStop = (eventType?: string): boolean =>
   JUDGE_STOP_FORMATS.has(kcFormatOfEventType(eventType ?? ''))
+
+type RetirementCause = EventResultRetirement['cause']
+
+/** Every way a round ends that is no hylkäävä virhe, in the order the menu offers them. */
+export const RETIREMENT_CAUSES: readonly RetirementCause[] = ['handlerChoice', 'injury', 'illness', 'judgeStopped']
+
+/**
+ * The retirements a format can record, which the outcome control offers and the write boundary accepts
+ * (KOE-1708). A handler may withdraw from any trial. An injury and an illness are recorded only where the
+ * result is derived from them (NOWT §5.4.1), and the judge's stop where the format has one (`hasJudgeStop`).
+ */
+export const retirementCauses = (eventType?: string): readonly RetirementCause[] =>
+  RETIREMENT_CAUSES.filter((cause) => {
+    if (cause === 'judgeStopped') return hasJudgeStop(eventType)
+    return cause === 'handlerChoice' || scoresAtPosts(eventType)
+  })
 
 /**
  * The prefix Kennelliitto writes a result under: the class, or where the trial runs none, the last part

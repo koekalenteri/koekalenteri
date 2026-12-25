@@ -98,6 +98,19 @@ export const endedAtExercise = (
 }
 
 /**
+ * The exercise an outcome names that the dog's round does not have (`endedAtExercise`) and that is not stored so
+ * already, or none (KOE-1708). The results page leaves it out of a save and the server refuses it.
+ */
+export const lostExerciseBrought = (
+  place: Pick<EventResultRetirement, 'exercise'> | undefined,
+  stored: Pick<EventResultRetirement, 'exercise'> | undefined,
+  exercisePosts: readonly string[]
+): number | undefined => {
+  const exercise = place?.exercise
+  return exercise === stored?.exercise || endedAtExercise(place, exercisePosts) !== undefined ? undefined : exercise
+}
+
+/**
  * Whether a round's ending is not for a post doing these exercises to set (KOE-1615): one is recorded and
  * names none of them. That covers an ending at another post, one without a place ("Ei tiedossa"), and one
  * at an exercise the dog's round no longer has, which a change of layout leaves behind. The last two have
@@ -128,6 +141,31 @@ export const outcomeDiffers = (a: ComparedOutcome | undefined, b: ComparedOutcom
     { elimination: a?.elimination, retirement: a?.retirement },
     { elimination: b?.elimination, retirement: b?.retirement }
   )
+
+/** The place without a lost exercise it brings: what it says of the cause or the fault stays. */
+const withoutLostExercise = <T extends { exercise?: number }>(
+  place: T,
+  stored: { exercise?: number } | undefined,
+  exercisePosts: readonly string[]
+) => {
+  if (lostExerciseBrought(place, stored, exercisePosts) === undefined) return place
+  const { exercise: _lost, ...rest } = place
+  return rest
+}
+
+/**
+ * The outcome of an edit as a save sends it (KOE-1708). A change of the posts may take the exercise an
+ * unsaved outcome names out of the dog's round: the outcome then goes without a place, as the control shows
+ * it, since the server refuses a new one there.
+ */
+export const outcomeToSave = (
+  { elimination, retirement }: RoundOutcome,
+  stored: RoundOutcome | undefined,
+  exercisePosts: readonly string[]
+): RoundOutcome => ({
+  elimination: elimination && withoutLostExercise(elimination, stored?.elimination, exercisePosts),
+  retirement: retirement && withoutLostExercise(retirement, stored?.retirement, exercisePosts),
+})
 
 /**
  * The exercises whose stamps a change of outcome renews (KOE-1703): every exercise of a post the outcome
