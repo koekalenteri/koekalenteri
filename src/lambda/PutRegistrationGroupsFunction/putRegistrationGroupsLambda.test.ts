@@ -14,12 +14,21 @@ import {
 } from '../../__mockData__/registrations'
 import { formatDate } from '../../i18n/dates'
 import { eventRegistrationDateKey } from '../../lib/event'
+import { KC_STATE_HANDED_OVER } from '../../lib/kennelliittoResults'
 import { finnishDayOf, legacyDayValue } from '../../test-utils/finnishDays'
 import { CONFIG } from '../config'
 import { httpError } from '../lib/lambda'
 import { deliverToEntrant, everyEntrantWatching } from '../test-utils/entrantPages'
 import { constructAPIGwEvent as constructRawAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
+import {
+  participantGroup,
+  refusedMove,
+  SCORED_AT,
+  SCORED_DAYS,
+  scoredDog,
+  scoredTrial,
+} from '../test-utils/scoredTrial'
 
 // Keep existing move fixtures concise while exercising the semantic API
 // contract used by the only client.
@@ -58,6 +67,7 @@ const mockReadEventRegistrations = vi.fn()
 const mockReadRegistration = vi.fn()
 const mockWriteRegistrationFields = vi.fn()
 const mockUpdateRegistrationField = vi.fn()
+const mockWriteEventResult = vi.fn()
 const mockRemoveRegistrationField = vi.fn()
 vi.doMock('../lib/repositories/registrationRepository', () => ({
   clearRegistrationEmailDeliveryStatus: vi.fn(),
@@ -65,6 +75,7 @@ vi.doMock('../lib/repositories/registrationRepository', () => ({
   readRegistration: mockReadRegistration,
   removeRegistrationField: mockRemoveRegistrationField,
   updateRegistrationField: mockUpdateRegistrationField,
+  writeEventResult: mockWriteEventResult,
   writeRegistrationFields: mockWriteRegistrationFields,
 }))
 
@@ -75,6 +86,7 @@ const writeMocks = {
   'take lock': mockWriteWorkflowLock,
   'update registration field': mockUpdateRegistrationField,
   'write event': mockWriteEventClassFields,
+  'write event result': mockWriteEventResult,
   'write registration': mockWriteRegistrationFields,
 }
 const expectNothingWritten = () => {
@@ -1248,5 +1260,88 @@ describe('putRegistrationGroupsLambda', () => {
       ]),
       event.organizer.id
     )
+  })
+
+  describe('the stored result of a dog moved to another day (KOE-1705)', () => {
+    const other = scoredDog({
+      dog: { ...scoredDog().dog, name: 'Koira B', regNo: 'FI10002/20' },
+      eventResult: undefined,
+      group: participantGroup(SCORED_DAYS.first, 2),
+      id: 'dog-b',
+    })
+    const move = (date: string, dogs = [scoredDog(), other], trial = scoredTrial()) => {
+      authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
+      mockReadEvent.mockResolvedValue(trial)
+      mockReadEventRegistrations.mockResolvedValue(dogs)
+      return putRegistrationGroupsLambda(
+        constructRawAPIGwEvent([{ group: { date, key: `${date}-ap`, time: 'ap' }, id: 'dog-a' }], {
+          pathParameters: { eventId: trial.id },
+        })
+      )
+    }
+
+    it('refuses the move while scores would be lost, naming the dog, and writes nothing', async () => {
+      const res = await move(SCORED_DAYS.second)
+
+      expect(res.statusCode).toBe(409)
+      expect(JSON.parse(res.body)).toEqual(refusedMove)
+      expect(mockWriteRegistrationFields).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+      expect(mockClearWorkflowLock).toHaveBeenCalledTimes(1)
+    })
+
+    it("works the result out against the new day's posts, written before the group and under the lock", async () => {
+      const steps: string[] = []
+      recordWrites(steps)
+
+      const res = await move(SCORED_DAYS.third)
+
+      expect(res.statusCode).toBe(200)
+      expect(mockWriteEventResult).toHaveBeenCalledTimes(1)
+      const written = expect.objectContaining({ maxPoints: 80, percentage: 60, points: 48, updatedBy: 'Test User' })
+      expect(mockWriteEventResult).toHaveBeenCalledWith('scored-trial', 'dog-a', written, SCORED_AT)
+      expect(steps.indexOf('take lock')).toBeLessThan(steps.indexOf('write event result'))
+      expect(steps.indexOf('write event result')).toBeLessThan(steps.indexOf('write registration'))
+      expect(mockAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ auditKey: 'scored-trial:dog-a', messageKey: 'audit.messages.resultRecomputed' })
+      )
+
+      // One patch a dog, with the result and the group: the open pages apply the last one of each.
+      const patches = mockBroadcastEventRegistrations.mock.lastCall?.[1].filter((p: { id: string }) => p.id === 'dog-a')
+      expect(patches).toEqual([
+        expect.objectContaining({
+          eventResult: expect.objectContaining({ maxPoints: 80, result: null }),
+          group: expect.objectContaining({ date: SCORED_DAYS.third }),
+        }),
+      ])
+      const { items } = JSON.parse(res.body)
+      expect(items.find((item: JsonRegistration) => item.id === 'dog-a').eventResult).toMatchObject({ maxPoints: 80 })
+    })
+
+    it('leaves the result alone when the round scores the same, and on the reserve list', async () => {
+      // Without running orders a class does every post of the day: four on the first and on the third.
+      const sameRound = scoredTrial({ rotations: undefined })
+      expect((await move(SCORED_DAYS.third, [scoredDog(), other], sameRound)).statusCode).toBe(200)
+
+      authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
+      mockReadEvent.mockResolvedValue(scoredTrial())
+      const reserve = await putRegistrationGroupsLambda(
+        constructRawAPIGwEvent([{ group: { key: 'reserve' }, id: 'dog-a' }], {
+          pathParameters: { eventId: 'scored-trial' },
+        })
+      )
+
+      expect(reserve.statusCode).toBe(200)
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it('refuses a move that changes a result handed over to Kennelliitto', async () => {
+      const kcState = { code: KC_STATE_HANDED_OVER, name: 'Luovutettu', readAt: '2030-06-02T10:00:00.000Z' }
+      const res = await move(SCORED_DAYS.third, undefined, scoredTrial({ kcState }))
+
+      expect(res.statusCode).toBe(423)
+      expect(JSON.parse(res.body)).toEqual({ error: 'resultsLocked' })
+      expect(mockWriteRegistrationFields).not.toHaveBeenCalled()
+    })
   })
 })

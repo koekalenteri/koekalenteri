@@ -3,6 +3,7 @@ import { vi } from 'vitest'
 import { patchMerge } from '../../lib/utils'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
 import { conditionalCheckFailure, registrationStore } from '../test-utils/registrationStore'
+import { participantGroup, SCORED_AT, SCORED_DAYS, scoredDog, scoredTrial } from '../test-utils/scoredTrial'
 
 const registrations = registrationStore()
 const mockReadRegistration = vi.fn(registrations.readRegistration)
@@ -18,7 +19,7 @@ vi.doMock('./repositories/registrationRepository', () => ({
 vi.doMock('./audit', () => ({ audit: mockAudit, registrationAuditKey: vi.fn() }))
 vi.doMock('./event', () => ({ getEvent: mockGetEvent }))
 
-const { processResultSubmissions, stationScopedSubmission } = await import('./eventResults')
+const { planMovedResults, processResultSubmissions, stationScopedSubmission } = await import('./eventResults')
 
 describe('eventResults', () => {
   /**
@@ -978,6 +979,116 @@ describe('eventResults', () => {
       expect(outcomeOf(stationScopedSubmission(submission, 'post-1', nowt, dog({ ...version, ...stored })))).toEqual({
         elimination: submission.eventResult.elimination,
         retirement: undefined,
+      })
+    })
+  })
+
+  describe('planMovedResults (KOE-1705)', () => {
+    const plan = (before: JsonRegistration[], after: JsonRegistration[], event = scoredTrial()) => {
+      mockGetEvent.mockResolvedValue(event)
+      return planMovedResults({ after, before, event, userName: 'Sihteeri' })
+    }
+    const refusal = (dog: object) => ({ body: { dogs: [dog], error: 'resultMoveRefused' }, status: 409 })
+    const reserve = { group: { key: 'reserve', number: 1 } }
+    const thirdDay = { group: participantGroup(SCORED_DAYS.third, 1) }
+    const named = { id: 'dog-a', name: 'Koira A', number: 1 }
+
+    beforeEach(() => {
+      vi.clearAllMocks()
+      mockWriteEventResult.mockImplementation(async () => undefined)
+    })
+
+    it('writes no dog of a request that would lose the scores of one', async () => {
+      const gains = scoredDog({ id: 'dog-b' })
+
+      await expect(
+        plan(
+          [gains, scoredDog()],
+          [scoredDog({ id: 'dog-b', ...thirdDay }), scoredDog({ group: participantGroup(SCORED_DAYS.second, 2) })]
+        )
+      ).rejects.toMatchObject(refusal({ ...named, class: 'ALO', tasks: 1 }))
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it('has nothing left to write when a move stopped halfway is made again', async () => {
+      const write = await plan([scoredDog()], [scoredDog(thirdDay)])
+      const [patch] = await write()
+      expect(patch).toMatchObject({ eventResult: { maxPoints: 80, result: null }, id: 'dog-a' })
+      const [, , written] = mockWriteEventResult.mock.lastCall ?? []
+
+      const again = await plan(
+        [scoredDog({ eventResult: written })],
+        [scoredDog({ eventResult: written, ...thirdDay })]
+      )
+
+      expect(await again()).toEqual([])
+      expect(mockWriteEventResult).toHaveBeenCalledTimes(1)
+    })
+
+    it('answers staleData when a post saved the dog after the plan was made', async () => {
+      const write = await plan([scoredDog()], [scoredDog(thirdDay)])
+      mockWriteEventResult.mockRejectedValueOnce(conditionalCheckFailure())
+
+      await expect(write()).rejects.toMatchObject({ body: { error: 'staleData' }, status: 409 })
+    })
+
+    it.each([
+      ['the reserve list', reserve],
+      ['the cancelled', { cancelled: true, group: { key: 'cancelled', number: 1 } }],
+    ])('leaves the result of a dog moved to %s', async (_list, moved) => {
+      const write = await plan([scoredDog()], [scoredDog(moved)])
+
+      expect(await write()).toEqual([])
+    })
+
+    it('holds a dog that comes back from the reserve list to the scores it has', async () => {
+      const waiting = scoredDog(reserve)
+
+      await expect(
+        plan([waiting], [scoredDog({ group: participantGroup(SCORED_DAYS.second, 1) })])
+      ).rejects.toMatchObject(refusal({ ...named, class: 'ALO', tasks: 1 }))
+
+      const same = await plan([waiting], [scoredDog()])
+      expect(await same()).toEqual([])
+      const more = await plan([waiting], [scoredDog(thirdDay)])
+      expect(await more()).toEqual([expect.objectContaining({ id: 'dog-a' })])
+    })
+
+    it('refuses a class that awards no certificate while the dog has one', async () => {
+      const eventResult: JsonEventResult = {
+        ...scoredDog().eventResult,
+        cert: true,
+        result: 'VOI1',
+        updatedAt: SCORED_AT,
+        updatedBy: 'Tulossihteeri',
+      }
+
+      await expect(
+        plan([scoredDog({ class: 'VOI', eventResult })], [scoredDog({ eventResult })])
+      ).rejects.toMatchObject(refusal({ ...named, class: 'VOI', result: expect.stringContaining('SERT'), tasks: 0 }))
+    })
+
+    describe('of a type judged as a whole', () => {
+      const judged = scoredTrial({ eventType: 'NOME-B', rotations: undefined, stations: undefined })
+      const eventResult: JsonEventResult = { result: 'ALO1', updatedAt: SCORED_AT, updatedBy: 'Tulossihteeri' }
+      const dog = (overrides: Partial<JsonRegistration> = {}) =>
+        scoredDog({ eventResult, eventType: 'NOME-B', ...overrides })
+      const refusedResult = refusal(expect.objectContaining({ id: 'dog-a', result: 'ALO1', tasks: 0 }))
+
+      it('keeps the result through a move of day', async () => {
+        const write = await plan([dog()], [dog(thirdDay)], judged)
+
+        expect(await write()).toEqual([])
+      })
+
+      it('refuses another class, on the reserve list too, and a return in another class', async () => {
+        await expect(plan([dog()], [dog({ class: 'AVO' })], judged)).rejects.toMatchObject(refusedResult)
+        await expect(plan([dog(reserve)], [dog({ class: 'AVO', ...reserve })], judged)).rejects.toMatchObject(
+          refusedResult
+        )
+        await expect(plan([dog({ class: 'AVO', ...reserve })], [dog({ class: 'AVO' })], judged)).rejects.toMatchObject({
+          status: 409,
+        })
       })
     })
   })

@@ -169,10 +169,11 @@ export const writeKcResult = async (
 
 /**
  * Stores a dog's result over the result it was worked out from: a save's (KOE-1490), or a recompute's
- * for a change of the event's posts (KOE-1666). `readUpdatedAt` is the `eventResult.updatedAt` that was
- * read, none when no result was stored or the stored one is older than its version, so a result another
- * request wrote meanwhile is never carried away. Moves the row's `updatedAt`, so the incremental fetch
- * hands the row on. Throws the condition failure when the result has moved (`retryOnConditionFailure`).
+ * for a change of the event's posts (KOE-1666) or a move of the dog (KOE-1705). `readUpdatedAt` is the
+ * `eventResult.updatedAt` that was read, none when no result was stored or the stored one is older than
+ * its version, so a result another request wrote meanwhile is never carried away. Moves the row's
+ * `updatedAt`, so the incremental fetch hands the row on. Throws the condition failure when the result
+ * has moved (`retryOnConditionFailure`).
  */
 export const writeEventResult = async (
   eventId: JsonRegistration['eventId'],

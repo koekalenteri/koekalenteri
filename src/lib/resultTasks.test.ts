@@ -10,6 +10,7 @@ import {
   exercisesAtPost,
   heldTasks,
   isRecordedTask,
+  isResultMoveRefusedBody,
   isResultTasksDroppedBody,
   lostExerciseBrought,
   mergeStationTasks,
@@ -19,6 +20,7 @@ import {
   outcomeToSave,
   rebaseTasks,
   reconcileRoundTasks,
+  recordedRound,
   repeatedAddress,
   roundColumns,
   roundsDiffer,
@@ -799,5 +801,64 @@ describe('rebaseTasks', () => {
 
   it('leaves out a task the edit does not hold where it started without it and nothing is stored', () => {
     expect(rebaseTasks([task(1, 15)], [task(1, 15)], []).tasks).toEqual([])
+  })
+})
+
+describe('recordedRound (KOE-1705)', () => {
+  const slot = (exercise: number, part: 0 | 1, parts: 1 | 2) => ({
+    exercise,
+    maxPoints: parts === 2 ? 10 : 20,
+    part,
+    parts,
+    stationId: 'post-1',
+  })
+  const split = [slot(1, 0, 2), slot(1, 1, 2)]
+  const judge = { id: 1, name: 'Tuomari' }
+  const score = (part: 0 | 1, points: number | null) => ({ exercise: 1, judge, part, points })
+
+  it('reads an exercise with a second part as split, whatever the new round has', () => {
+    const tasks = [score(0, 8), score(1, 9)]
+    expect(recordedRound([slot(1, 0, 1)], { tasks })).toEqual([
+      { exercise: 1, part: 0, parts: 2 },
+      { exercise: 1, part: 1, parts: 2 },
+    ])
+  })
+
+  it('reads one with only its first part as whole when the round was complete or the points fit no part', () => {
+    const whole = [{ exercise: 1, part: 0, parts: 1 }]
+    expect(recordedRound(split, { result: 'ALO3', tasks: [score(0, 10)] })).toEqual(whole)
+    expect(recordedRound(split, { tasks: [score(0, 16)] })).toEqual(whole)
+  })
+
+  it('reads one nothing tells apart as the new round has it', () => {
+    const asSplit = [{ exercise: 1, part: 0, parts: 2 }]
+    expect(recordedRound(split, { tasks: [score(0, 8)] })).toEqual(asSplit)
+    // A retired dog has a result code without a complete round.
+    const retirement = { cause: 'injury' as const }
+    expect(recordedRound(split, { result: 'ALO-', retirement, tasks: [score(0, 8)] })).toEqual(asSplit)
+    expect(recordedRound([slot(1, 0, 1)], { tasks: [score(0, 8)] })).toEqual([{ exercise: 1, part: 0, parts: 1 }])
+  })
+
+  it('reads no round off a result without scores', () => {
+    expect(recordedRound(split, {})).toEqual([])
+  })
+})
+
+describe('isResultMoveRefusedBody (KOE-1705)', () => {
+  const dog = { class: 'ALO', id: 'dog-a', name: 'Koira A', number: 1, tasks: 0 }
+
+  it('knows the refusal, with a result and without', () => {
+    expect(isResultMoveRefusedBody({ dogs: [dog, { ...dog, result: 'ALO1' }], error: 'resultMoveRefused' })).toBe(true)
+  })
+
+  it.each([
+    undefined,
+    'resultMoveRefused',
+    { dogs: [dog], error: 'resultTasksDropped' },
+    { error: 'resultMoveRefused' },
+    { dogs: [{ ...dog, result: 1 }], error: 'resultMoveRefused' },
+    { dogs: [{ id: 'dog-a' }], error: 'resultMoveRefused' },
+  ])('knows nothing else as one: %j', (body) => {
+    expect(isResultMoveRefusedBody(body)).toBe(false)
   })
 })

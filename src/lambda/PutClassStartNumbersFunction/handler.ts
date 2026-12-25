@@ -6,7 +6,7 @@ import { parseJSONWithFallback } from '../lib/json'
 import { getParam, httpError, lambda, response } from '../lib/lambda'
 import { readEventRegistrations } from '../lib/repositories/registrationRepository'
 import { assertEntriesInClassSpace, authorizeStartNumberLink } from '../lib/startNumberLink'
-import { assignStartNumbers, parseStartNumberEntries } from '../lib/startNumbers'
+import { parseStartNumberEntries, planStartNumbers } from '../lib/startNumbers'
 import { publishPublicStartList, publishRegistrationPatches } from '../lib/ws/actions'
 
 /**
@@ -31,10 +31,14 @@ const putClassStartNumbersLambda = lambda('putClassStartNumbers', async (event) 
   const releaseGroupsLock = await lockRegistrationGroups(eventId, 8)
   let patches: Patch<JsonRegistration>[] = []
   try {
-    const registrations = await readEventRegistrations(eventId)
+    // As last written: a dog's stored result may follow its number, and is written over the one read here.
+    const registrations = await readEventRegistrations(eventId, true)
     assertEntriesInClassSpace(confirmedEvent, registrations, eventClass, numbers)
 
-    patches = await assignStartNumbers(eventId, registrations, numbers, user)
+    // A refusal over a stored result names only dogs given a number here, which are the class's own and on
+    // the link's sheet already (KOE-1705).
+    const writeNumbers = await planStartNumbers(confirmedEvent, registrations, numbers, user)
+    patches = await writeNumbers()
     await audit({
       auditKey: eventAuditKey(confirmedEvent),
       ...startNumbersEnteredAudit(numbers.length, eventClass),
@@ -49,7 +53,8 @@ const putClassStartNumbersLambda = lambda('putClassStartNumbers', async (event) 
     await publishPublicStartList(eventId)
   }
 
-  return response(200, { patches }, event)
+  // The numbers alone: a result that followed its dog's number goes to the secretary's pages, not to the link.
+  return response(200, { patches: patches.map(({ id, startGroup }) => ({ id, startGroup })) }, event)
 })
 
 export default putClassStartNumbersLambda

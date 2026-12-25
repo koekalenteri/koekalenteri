@@ -3,6 +3,7 @@ import type { RegistrationClass } from '../../types'
 import { vi } from 'vitest'
 import { asJsonConfirmedEvent, asJsonRegistration, deletedEvent, eventNotFound } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
+import { participantGroup, refusedMove, SCORED_DAYS, scoredDog, scoredTrial } from '../test-utils/scoredTrial'
 
 const mockLambda = vi.fn((_name, fn) => fn)
 const mockResponse = vi.fn()
@@ -15,6 +16,7 @@ const mockGetLiveEvent = vi.fn()
 const mockLockRegistrationGroups = vi.fn()
 const mockReadEventRegistrations = vi.fn()
 const mockUpdateRegistrationField = vi.fn()
+const mockWriteEventResult = vi.fn()
 const mockRemoveRegistrationField = vi.fn()
 const mockPublishRegistrationPatches = vi.fn()
 const mockPublishPublicStartList = vi.fn()
@@ -48,6 +50,7 @@ vi.doMock('../lib/repositories/registrationRepository', () => ({
   readEventRegistrations: mockReadEventRegistrations,
   removeRegistrationField: mockRemoveRegistrationField,
   updateRegistrationField: mockUpdateRegistrationField,
+  writeEventResult: mockWriteEventResult,
 }))
 // The real publishers run, their guard included (KOE-1583); the connection scan below them is the boundary.
 const mockQueryAdminConnections = vi.fn()
@@ -253,5 +256,45 @@ describe('putClassStartNumbersLambda', () => {
     })
 
     expect(mockLockRegistrationGroups).not.toHaveBeenCalled()
+  })
+
+  describe('the stored result of a dog given another number (KOE-1705)', () => {
+    /** The class holds the numbers of its working order, so the number asked for is another dog's place. */
+    const number = (startNumber: number) => {
+      const trial = scoredTrial()
+      const place = scoredDog({
+        dog: { ...scoredDog().dog, name: 'Koira B', regNo: 'FI10002/20' },
+        eventResult: undefined,
+        group: participantGroup(SCORED_DAYS.first, startNumber),
+        id: 'dog-b',
+      })
+      mockGetLiveEvent.mockResolvedValue(trial)
+      mockGetEvent.mockResolvedValue(trial)
+      mockReadEventRegistrations.mockResolvedValue([scoredDog(), place])
+      return putClassStartNumbersLambda(
+        apiEvent({ numbers: [{ id: 'dog-a', startNumber }] }, getStartNumberLinkToken('event-1', trial, 'ALO'))
+      )
+    }
+
+    it('refuses a number that would lose scores, naming only the dog on its own sheet', async () => {
+      await expect(number(12)).rejects.toMatchObject({ body: refusedMove, status: 409 })
+
+      expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it("works the result out against the new number's running order, and keeps it from the link's answer", async () => {
+      await number(20)
+
+      const written = expect.objectContaining({ maxPoints: 80, updatedBy: 'Luokkasihteeri (ALO)' })
+      expect(mockWriteEventResult).toHaveBeenCalledWith('scored-trial', 'dog-a', written, expect.any(String))
+      const startGroup = expect.objectContaining({ number: 20 })
+      expect(mockResponse).toHaveBeenCalledWith(200, { patches: [{ id: 'dog-a', startGroup }] }, expect.anything())
+      expect(mockPublishRegistrationPatches).toHaveBeenCalledWith(
+        'event-1',
+        [{ eventResult: expect.objectContaining({ maxPoints: 80 }), id: 'dog-a', startGroup }],
+        'org-1'
+      )
+    })
   })
 })

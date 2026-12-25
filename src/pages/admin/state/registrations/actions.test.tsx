@@ -393,6 +393,31 @@ describe('useAdminRegistrationActions', () => {
     )
   })
 
+  // KOE-1705: the move would lose scores, and the message names the dogs.
+  it('tells the secretary which results refused a move', async () => {
+    const dogs = [{ class: 'ALO', id: registrationWithStaticDates.id, name: 'Koira A', number: 1, tasks: 1 }]
+    vi.spyOn(registrationApi, 'putRegistrationGroups').mockRejectedValueOnce(
+      new APIError(new Response(null, { status: 409 }), { dogs, error: 'resultMoveRefused' })
+    )
+    listRegistrations.mockResolvedValueOnce([registrationWithStaticDates])
+    const { result } = renderHook(() => useAdminRegistrationActions(eventWithStaticDates.id), {
+      wrapper: groupQueueWrapper,
+    })
+
+    let saved: false | undefined
+    await act(async () => {
+      saved = await result.current.saveGroups(eventWithStaticDates.id, [
+        { group: { key: 'ALO-AP' }, id: registrationWithStaticDates.id },
+      ])
+    })
+
+    expect(saved).toBe(false)
+    expect(mockEnqueueSnackbar).toHaveBeenCalledWith(
+      expect.stringContaining('event.resultMoveRefused.body'),
+      expect.objectContaining({ persist: true, variant: 'error' })
+    )
+  })
+
   it('stores the start list flag the invitations settled, not the copy from before them', async () => {
     // An event from before the flag reads an absent flag as a published list. Sending the invitations
     // settles it to false on the server; the copy stored here has to say so too, or the panel keeps

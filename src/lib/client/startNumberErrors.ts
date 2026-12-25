@@ -1,5 +1,7 @@
+import type { TFunction } from 'i18next'
 import { APIError, refusalCode } from '@/api/http'
 import { isObject } from '../utils'
+import { resultMoveRefusal } from './resultMoveRefusal'
 
 type RefusedNumberKey =
   | 'startNumbers.assignedTwice'
@@ -23,10 +25,9 @@ const FALLBACK: RefusedNumber = { key: 'startNumbers.saveFailed', values: {} }
  * The server knows exactly which number it refused and why, and until KOE-1267 none of that reached
  * the screen: a class secretary saw "check the numbers and try again" over a sheet where every
  * number was fine, because the dog holding the clashing number was in another class and not on their
- * link at all. Both entry screens read the refusal through here, so neither can drift into saying
- * less than the server knows.
+ * link at all.
  */
-export const refusedStartNumber = (error: unknown): RefusedNumber => {
+const refusedStartNumber = (error: unknown): RefusedNumber => {
   if (!(error instanceof APIError) || !isObject(error.body)) return FALLBACK
 
   const body: Record<string, unknown> = error.body
@@ -44,4 +45,14 @@ export const refusedStartNumber = (error: unknown): RefusedNumber => {
     default:
       return FALLBACK
   }
+}
+
+/**
+ * The refusal as the sentence shown over the sheet: over the number, or over the results the numbers would
+ * change (KOE-1705). Both entry screens read it through here, so neither can drift into saying less than
+ * the server knows.
+ */
+export const startNumberRefusal = (error: unknown, t: TFunction): string => {
+  const { key, values } = refusedStartNumber(error)
+  return resultMoveRefusal(error, t) ?? t(key, values)
 }

@@ -100,6 +100,27 @@ describe('showRegistrationSaveConflict', () => {
     })
   })
 
+  // KOE-1705: a class the dog's result cannot follow it to is no duplicate registration.
+  it.each([
+    [
+      409,
+      { dogs: [{ class: 'ALO', id: 'a', name: 'Test Dog', number: 1, tasks: 1 }], error: 'resultMoveRefused' },
+      'event.resultMoveRefused.body',
+    ],
+    [423, { error: 'resultsLocked' }, 'event.resultsLocked'],
+  ])('tells why the results refuse the save (%i)', (status, body, key) => {
+    const handled = showRegistrationSaveConflict(new APIError(new Response(null, { status }), body), {
+      enqueueSnackbar,
+      event: {},
+      registration,
+      t: translate,
+    })
+
+    expect(handled).toBe(true)
+    expect(enqueueSnackbar).toHaveBeenCalledTimes(1)
+    expect(enqueueSnackbar).toHaveBeenCalledWith(expect.stringContaining(key), { persist: true, variant: 'error' })
+  })
+
   it('returns false for non-conflict errors', () => {
     const handled = showRegistrationSaveConflict(new Error('boom'), {
       enqueueSnackbar,

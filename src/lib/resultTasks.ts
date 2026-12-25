@@ -269,14 +269,17 @@ export const writtenLater = (a: { updatedAt?: string | Date }, b: { updatedAt?: 
 export const isRecordedTask = (task: Pick<JsonEventResultTask, 'points' | 'recalled' | 'zeroFault'>): boolean =>
   task.points !== null || Boolean(task.zeroFault) || Boolean(task.recalled)
 
+/** What of a slot says whether a score reads the same in it: its address and how its exercise is split. */
+type ScoreSlot = Pick<ExerciseSlot, 'exercise' | 'part' | 'parts'>
+
 /** How each exercise and part of a round is split, by address. */
-const partsByAddress = (round: readonly ExerciseSlot[]) => new Map(round.map((slot) => [addressKey(slot), slot.parts]))
+const partsByAddress = (round: readonly ScoreSlot[]) => new Map(round.map((slot) => [addressKey(slot), slot.parts]))
 
 /**
  * Whether a score at an address reads the same in the new round as in the old: the new round has its
  * exercise and part, split the same way. An address the old round lacks never reads the same.
  */
-const readsTheSame = (before: readonly ExerciseSlot[], after: readonly ExerciseSlot[]) => {
+const readsTheSame = (before: readonly ScoreSlot[], after: readonly ScoreSlot[]) => {
   const was = partsByAddress(before)
   const now = partsByAddress(after)
   return (address: TaskAddress) => {
@@ -290,7 +293,7 @@ const readsTheSame = (before: readonly ExerciseSlot[], after: readonly ExerciseS
  * (KOE-1666): another number of exercises, or an exercise split another way. A score stays with its
  * exercise, so which post does an exercise, and in which order the posts come, is no difference.
  */
-export const roundsDiffer = (before: readonly ExerciseSlot[], after: readonly ExerciseSlot[]): boolean =>
+export const roundsDiffer = (before: readonly ScoreSlot[], after: readonly ScoreSlot[]): boolean =>
   before.length !== after.length || !before.every(readsTheSame(before, after))
 
 /**
@@ -300,8 +303,8 @@ export const roundsDiffer = (before: readonly ExerciseSlot[], after: readonly Ex
  * an exercise, drops nothing. The event save asks about the recorded ones before it writes.
  */
 export const reconcileRoundTasks = <T extends TaskAddress>(
-  before: readonly ExerciseSlot[],
-  after: readonly ExerciseSlot[],
+  before: readonly ScoreSlot[],
+  after: readonly ScoreSlot[],
   tasks: readonly T[] | undefined
 ): { kept: T[]; dropped: T[] } => {
   const keeps = readsTheSame(before, after)
@@ -309,6 +312,26 @@ export const reconcileRoundTasks = <T extends TaskAddress>(
   const dropped: T[] = []
   for (const task of tasks ?? []) (keeps(task) ? kept : dropped).push(task)
   return { dropped, kept }
+}
+
+/**
+ * The round a dog's stored scores were given in, read off the scores (KOE-1705), for a dog that comes back
+ * from the reserve list or the cancelled: its row no longer says on which day, or in which class, it ran.
+ * An exercise with a second part was split. One with only its first was whole where the round was complete,
+ * or where the points do not fit a part; otherwise nothing tells it apart, and it reads as `round` has it.
+ */
+export const recordedRound = (
+  round: readonly ExerciseSlot[],
+  stored: Pick<JsonEventResult, 'elimination' | 'result' | 'retirement' | 'tasks'>
+): ScoreSlot[] => {
+  const tasks = stored.tasks ?? []
+  const complete = stored.result !== undefined && !stored.elimination && !stored.retirement
+  const partsOf = (task: Pick<JsonEventResultTask, 'exercise' | 'points'>): 1 | 2 => {
+    if (tasks.some((other) => other.exercise === task.exercise && other.part > 0)) return 2
+    const slot = round.find((item) => item.exercise === task.exercise)
+    return slot?.parts === 2 && !complete && (task.points ?? 0) <= slot.maxPoints ? 2 : 1
+  }
+  return tasks.map((task) => ({ exercise: task.exercise, part: task.part, parts: partsOf(task) }))
 }
 
 /** A dog that would lose recorded scores to a change of the posts, as the secretary is asked about it. */
@@ -342,6 +365,27 @@ export const isResultTasksDroppedBody = (body: unknown): body is ResultTasksDrop
   typeof body.confirmation === 'string' &&
   Array.isArray(body.dogs) &&
   body.dogs.every(isDroppedTasksDog)
+
+/** A dog a move would take something recorded from (KOE-1705). `tasks` is 0 where it loses no scores. */
+export interface MoveRefusedDog extends DroppedTasksDog {
+  /** The result, with its certificate, that belongs to the class the dog would leave. */
+  result?: string
+}
+
+/**
+ * The answer to a move of dogs, to another day, class, group or number, that would lose something recorded
+ * (KOE-1705). There is no confirming it: the secretary removes the scores or the result first.
+ */
+export interface ResultMoveRefusedBody {
+  error: 'resultMoveRefused'
+  dogs: MoveRefusedDog[]
+}
+
+const isMoveRefusedDog = (value: unknown): value is MoveRefusedDog =>
+  isDroppedTasksDog(value) && (!('result' in value) || typeof value.result === 'string')
+
+export const isResultMoveRefusedBody = (body: unknown): body is ResultMoveRefusedBody =>
+  isObject(body) && body.error === 'resultMoveRefused' && Array.isArray(body.dogs) && body.dogs.every(isMoveRefusedDog)
 
 /**
  * Join a class's round to one dog's entries, driven by the round so an unscored task reads as `null`

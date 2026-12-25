@@ -439,6 +439,10 @@
     },
     "priority": "Etusijat",
     "restrictions": "Rajoitukset",
+    "resultMoveRefused": {
+      "body": "Muutosta ei tallennettu, koska näiltä koirilta katoaisi kirjattuja tuloksia: {{dogs}}. Poista ne ensin tulosten syötössä ja tee muutos uudelleen.",
+      "dogResult": "{{dog}}: tulos {{result}}"
+    },
     "resultsLocked": "Tulokset on luovutettu ylituomarille tai hyväksytty, joten kirjattuja tuloksia ei voi enää muuttaa. Muutos olisi muuttanut tuloksia, eikä sitä tallennettu.",
     "resultTasksDropped": {
       "body": "Muutos poistaa näiden koirien kirjattuja pisteitä, koska rasti on poistunut suoritusjärjestyksestä tai se on nyt jaettu eri tavalla. Poistetut pisteet eivät palaudu, vaikka muutos perutaan myöhemmin.",

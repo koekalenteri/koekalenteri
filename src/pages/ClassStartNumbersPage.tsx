@@ -12,7 +12,7 @@ import { getClassStartNumbers, putClassStartNumbers } from '../api/startNumbers'
 import { useLinkedEntry } from '../hooks/useLinkedEntry'
 import { reportError } from '../lib/client/error'
 import { errorSnackbarOptions } from '../lib/client/snackbar'
-import { refusedStartNumber } from '../lib/client/startNumberErrors'
+import { startNumberRefusal } from '../lib/client/startNumberErrors'
 import { eventSubtitle } from '../lib/event'
 import { StartNumbersEntry } from './admin/eventStartNumbersPage/StartNumbersEntry'
 import LoadingIndicator from './components/LoadingIndicator'
@@ -57,9 +57,8 @@ export function Component() {
         // This sheet is one class of one day, and the number that blocks the save can belong to a dog
         // on none of it. Say which number, and where it is, rather than "check the numbers" over a
         // sheet where nothing looks wrong (KOE-1267).
-        const refused = refusedStartNumber(error)
         reportError(error)
-        enqueueSnackbar(t(refused.key, refused.values), errorSnackbarOptions)
+        enqueueSnackbar(startNumberRefusal(error, t), errorSnackbarOptions)
         return false
       }
     },

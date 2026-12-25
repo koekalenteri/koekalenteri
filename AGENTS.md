@@ -637,7 +637,7 @@ time instead of fixing it in a second commit.
   `mapWithConcurrency` (`src/lib/utils`), never a bare `Promise.all` over a map: the rows of one
   event share a DynamoDB partition, so registration writes take `REGISTRATION_WRITE_CONCURRENCY`
   from `src/lib/registration`, and `broadcast` its own limit. Collect the per-row work in a
-  named helper and let the caller fan it out. Decide first, write second: `assignStartNumbers`
+  named helper and let the caller fan it out. Decide first, write second: `planStartNumbers`
   validates every entry and queues the writes as closures, then runs them, so a refused draw writes
   nothing. A walk whose next step depends on the previous answer is a recursive function
   (`queryAllSeasons`). Sequential on purpose (the SES send rate in

@@ -9,6 +9,7 @@ import List from '@mui/material/List'
 import ListItem from '@mui/material/ListItem'
 import ListItemText from '@mui/material/ListItemText'
 import { useTranslation } from 'react-i18next'
+import { droppedTasksLine } from '@/lib/client/resultMoveRefusal'
 import { AsyncButton } from '../../components/AsyncButton'
 
 export interface DroppedTasksDialogProps {
@@ -26,13 +27,6 @@ export interface DroppedTasksDialogProps {
 export default function DroppedTasksDialog({ dogs, open, onCancel, onConfirm }: DroppedTasksDialogProps) {
   const { t } = useTranslation()
 
-  const line = (dog: DroppedTasksDog) => {
-    const values = { count: dog.tasks, dog: dog.name, eventClass: dog.class ?? '' }
-    return dog.number === undefined
-      ? t('event.resultTasksDropped.dogWithoutNumber', values)
-      : t('event.resultTasksDropped.dog', { ...values, number: dog.number })
-  }
-
   return (
     <Dialog open={open} onClose={onCancel} aria-labelledby="dropped-tasks-title" maxWidth="sm" fullWidth>
       <DialogTitle id="dropped-tasks-title">{t('event.resultTasksDropped.title')}</DialogTitle>
@@ -41,7 +35,7 @@ export default function DroppedTasksDialog({ dogs, open, onCancel, onConfirm }: 
         <List dense>
           {dogs.map((dog) => (
             <ListItem key={dog.id} disableGutters>
-              <ListItemText primary={line(dog)} />
+              <ListItemText primary={droppedTasksLine(dog, t)} />
             </ListItem>
           ))}
         </List>

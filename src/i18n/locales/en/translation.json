@@ -439,6 +439,10 @@
     },
     "priority": "Priorities",
     "restrictions": "Restrictions",
+    "resultMoveRefused": {
+      "body": "The change was not saved, because these dogs would lose recorded results: {{dogs}}. Remove them in results entry first, then make the change again.",
+      "dogResult": "{{dog}}: result {{result}}"
+    },
     "resultsLocked": "The results have been handed over to the chief judge or confirmed, so recorded results can no longer change. This change would have changed them and was not saved.",
     "resultTasksDropped": {
       "body": "This change removes recorded scores from these dogs, because the exercise has left the running order or is now split differently. The removed scores do not come back even if the change is undone later.",

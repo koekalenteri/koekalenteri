@@ -299,8 +299,9 @@ export const resultSavedAudit = (changed: boolean, result: string) => {
 }
 
 /**
- * A result worked out again because the event's posts, rotation or classes changed (KOE-1666), with the
- * number of recorded scores the change dropped when it dropped any.
+ * A result worked out again because the event's posts, rotation or classes changed (KOE-1666), or because
+ * its dog moved to another day, class or number and so to another running order (KOE-1705), with the number
+ * of recorded scores the change dropped when it dropped any. A move drops none.
  */
 export const resultRecomputedAudit = (result: string, dropped: number) =>
   dropped

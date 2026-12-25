@@ -15,6 +15,7 @@ import {
 import { isScorableRegistration, REGISTRATION_WRITE_CONCURRENCY } from '../../lib/registration'
 import { isObject, mapWithConcurrency } from '../../lib/utils'
 import { audit, registrationAuditKey } from './audit'
+import { planMovedResults } from './eventResults'
 import { httpError, LambdaError } from './lambda'
 import { writeEventFields } from './repositories/eventRepository'
 import { removeRegistrationField, updateRegistrationField } from './repositories/registrationRepository'
@@ -188,16 +189,22 @@ const refusedNumber = (error: string, number: number, reason: string, eventClass
   })
 
 /**
- * Write the numbers the venue drew, as `parseStartNumberEntries` read them: an integer from 1 up for
- * each dog once. Validated here rather than only on the form: unique in the whole trial, every class,
- * every day (KOE-1303). The duplicate the server refuses is the one two phones would otherwise both claim.
+ * The numbers the venue drew, as `parseStartNumberEntries` read them: an integer from 1 up for each dog
+ * once. Validated here rather than only on the form: unique in the whole trial, every class, every day
+ * (KOE-1303). The duplicate the server refuses is the one two phones would otherwise both claim. A dog's
+ * number may decide its running order, so its stored result follows the number (`planMovedResults`,
+ * KOE-1705).
+ *
+ * Everything is checked before anything is written, so a refused draw leaves the numbers as they were
+ * instead of half-entered. Answers the writes, which answer one patch for each dog written. The
+ * registrations must be read as last written, since the results are written over the ones read.
  */
-export const assignStartNumbers = async (
-  eventId: string,
+export const planStartNumbers = async (
+  event: JsonConfirmedEvent,
   registrations: JsonRegistration[],
   entries: StartNumberEntry[],
   user: string
-): Promise<Patch<JsonRegistration>[]> => {
+): Promise<() => Promise<Patch<JsonRegistration>[]>> => {
   const byId = new Map(registrations.map((registration) => [registration.id, registration]))
 
   for (const entry of entries) {
@@ -205,9 +212,7 @@ export const assignStartNumbers = async (
   }
 
   const requested = new Map(entries.map((entry) => [entry.id, entry.startNumber]))
-
-  // Every number is checked before any is written, so a refused draw leaves the numbers as they
-  // were instead of half-entered.
+  const numbered: JsonRegistration[] = []
   const writes: Array<() => Promise<Patch<JsonRegistration>>> = []
   for (const entry of entries) {
     const registration = byId.get(entry.id)
@@ -218,14 +223,22 @@ export const assignStartNumbers = async (
     }
 
     for (const holder of yieldingHolders(entry, registrations, requested)) {
-      writes.push(() => releaseStartNumber(eventId, holder, entry.startNumber, user))
+      writes.push(() => releaseStartNumber(event.id, holder, entry.startNumber, user))
     }
 
     const startGroup = { ...placement, number: entry.startNumber }
-    writes.push(() => writeStartNumber(eventId, registration, startGroup, user))
+    numbered.push({ ...registration, startGroup })
+    writes.push(() => writeStartNumber(event.id, registration, startGroup, user))
   }
 
-  return mapWithConcurrency(writes, REGISTRATION_WRITE_CONCURRENCY, (write) => write())
+  const writeResults = await planMovedResults({ after: numbered, before: registrations, event, userName: user })
+
+  return async () => {
+    const results = new Map((await writeResults()).map((patch) => [patch.id, patch]))
+    const patches = await mapWithConcurrency(writes, REGISTRATION_WRITE_CONCURRENCY, (write) => write())
+    // One patch a dog: the open pages apply the last one of each.
+    return patches.map((patch) => ({ ...results.get(patch.id), ...patch }))
+  }
 }
 
 /**

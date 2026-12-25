@@ -1,5 +1,4 @@
 import type { GroupChangeReason } from '../../lib/audit'
-import type { FormatOwner } from '../../lib/event'
 import type {
   EmailTemplateId,
   EventState,
@@ -22,13 +21,14 @@ import {
 } from '../../lib/registration'
 import { applyRegistrationGroupMoves, groupMoveError } from '../../lib/registrationGroups'
 import { requestDay } from '../../lib/storedDays'
-import { mapWithConcurrency } from '../../lib/utils'
+import { applyPatchesById, mapWithConcurrency } from '../../lib/utils'
 import { getFrontendOrigin } from '../lib/api-gw'
 import { audit, registrationAuditKey } from '../lib/audit'
 import { authorizeWithMemberOf } from '../lib/auth'
 import { emailTo } from '../lib/email'
 import { lockRegistrationGroups, saveGroup, updateRegistrations } from '../lib/event'
 import { getAuthorizedEvent } from '../lib/eventAuth'
+import { planMovedResults } from '../lib/eventResults'
 import { parseJSONWithFallback } from '../lib/json'
 import { getParam, httpError, LambdaError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
@@ -68,8 +68,13 @@ const auditSentMessages = async (
   await audit(createSentRegistrationMessagesAudit({ event, failed, ok, registrations, template, user: user.name }))
 }
 
+/**
+ * Applies the moves and saves the dogs they place or renumber. The stored results follow their dogs
+ * (`planMovedResults`, KOE-1705), checked for every dog before the first write and written before the
+ * groups, so a save stopped halfway is finished by moving again.
+ */
 const updateItems = async (
-  event: FormatOwner,
+  event: JsonConfirmedEvent,
   oldItems: JsonRegistration[],
   moves: RegistrationGroupMove[],
   user: JsonUser
@@ -78,6 +83,9 @@ const updateItems = async (
   if (invalid.length) {
     throw new LambdaError(409, 'Registration groups have changed. Please refresh and retry.')
   }
+
+  const writeResults = await planMovedResults({ after: updatedItems, before: oldItems, event, userName: user.name })
+  const resultPatches = await writeResults()
 
   // Finally save any changes. Every registration's row is its own; the saves need not wait for
   // one another.
@@ -89,7 +97,7 @@ const updateItems = async (
     return saveChangedGroup(reg, old, user, reason)
   })
 
-  return updatedItems
+  return applyPatchesById(updatedItems, resultPatches)
 }
 
 const hasGroupChanged = (reg: JsonRegistration, old: JsonRegistration | undefined) =>
@@ -198,7 +206,7 @@ const putRegistrationGroupsLambda = lambda('putRegistrationGroups', async (event
     throw httpError(422, 'no groups')
   }
 
-  const authorizedEvent = await getAuthorizedEvent(user, memberOf, eventId)
+  const authorizedEvent = await getAuthorizedEvent<JsonConfirmedEvent>(user, memberOf, eventId)
   // A WT trial's reserve list is the whole trial's (KOE-912), so raising one dog shifts every class's
   // reserves up and the updated reserve notice can not stay inside the moved dog's class.
   const sharedReserve = hasSharedReserveList(formatTypeOf(authorizedEvent))

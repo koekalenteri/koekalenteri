@@ -78,6 +78,8 @@ takaisin ilmoittautuneisiin.
 
 Ryhmän sisäinen järjestys on koirakoiden starttijärjestys. Sitä voi muuttaa raahaamalla, tai rivin
 valikosta (⋮) valinnalla **{t:registration.moveToPositionDialog.moveToPosition}**, joka kysyy päivän ja paikan numeron.
+Jos koirille on jo kirjattu tuloksia, siirto voi estyä niiden vuoksi
+([Tulosten syöttö](/docs/secretary/trial-day)).
 
 Kohtaan *Ilmoittautuneet* jäävät koirakot ovat varasijalla siinä järjestyksessä, jossa ne ovat
 listalla. Järjestystä voi muuttaa raahaamalla, kunnes varasijailmoitukset on lähetetty; sen jälkeen
@@ -150,7 +152,8 @@ Starttinumerot arvotaan koepaikalla ja kirjataan kalenteriin paneelin *{t:eventM
 riveinä, ja jokaiselle kirjoitetaan sen arpoma numero. Jos päivällä on aamupäivän ja iltapäivän
 ryhmät, rivit on jaettu vuoron mukaan väliotsikoilla. Numero kuuluu yhdelle koiralle koko
 kokeessa: kahden päivän kokeessa esimerkiksi perjantai 1–24 ja lauantai 25–48, ja sama numero
-kahdesti estää tallennuksen.
+kahdesti estää tallennuksen. Tallennus estyy myös, jos numeron vaihtaminen kadottaisi koiralta jo
+kirjattuja pisteitä ([Tulosten syöttö](/docs/secretary/trial-day)).
 
 !shot[StartNumbersEntry/start-numbers-entry-secretary] Starttinumeroiden syöttö päivän ja luokan koirakoille
 

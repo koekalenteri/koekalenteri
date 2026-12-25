@@ -4,6 +4,14 @@ import { ADMIN_PROTECTED_REGISTRATION_FIELDS, REGISTRATION_MONEY_FIELDS } from '
 import { CONFIG } from '../config'
 import { httpError, LambdaError } from '../lib/lambda'
 import { constructPartialAPIGwEvent } from '../test-utils/helpers'
+import {
+  participantGroup,
+  refusedMove,
+  SCORED_AT,
+  SCORED_DAYS,
+  scoredDog,
+  scoredTrial,
+} from '../test-utils/scoredTrial'
 
 const mockAuthorizeWithMemberOf = vi.fn()
 const mockGetEvent = vi.fn()
@@ -19,7 +27,7 @@ const mockPatchRegistration = vi.fn<
   ) => Promise<JsonRegistration>
 >(async (_eventId, _id, _existing, next) => next)
 const mockAssertRegistrationEmailsNotSuppressed = vi.fn()
-const mockGetReadyRegistrationsByEventId = vi.fn(async () => [])
+const mockGetReadyRegistrationsByEventId = vi.fn<() => Promise<JsonRegistration[]>>(async () => [])
 const mockFixRegistrationGroups = vi.fn(async (regs: JsonRegistration[]) => regs)
 const mockLockRegistrationGroups = vi.fn().mockResolvedValue(async () => undefined)
 const mockLockRegistrationPayments = vi.fn().mockResolvedValue(async () => undefined)
@@ -52,11 +60,13 @@ vi.doMock('../lib/audit', async () => ({
 // Mounted before lib/registration and lib/email load below, so that they bind these.
 const mockClearRegistrationEmailDeliveryStatus = vi.fn()
 const mockUpdateRegistrationField = vi.fn()
+const mockWriteEventResult = vi.fn()
 vi.doMock('../lib/repositories/registrationRepository', () => ({
   claimNewRegistrationPostProcessing: mockClaimNewRegistrationPostProcessing,
   clearRegistrationEmailDeliveryStatus: mockClearRegistrationEmailDeliveryStatus,
   markNewRegistrationPhase: mockMarkNewRegistrationPhase,
   updateRegistrationField: mockUpdateRegistrationField,
+  writeEventResult: mockWriteEventResult,
   writeRegistration: mockWriteRegistration,
 }))
 // The dog table: no dog unless a test puts one there.
@@ -1468,6 +1478,99 @@ describe('putAdminRegistrationLambda', () => {
 
       expect(result.statusCode).toBe(200)
       expect(mockReadDog).not.toHaveBeenCalledWith('DK 21568/2021')
+    })
+  })
+
+  describe('the stored results of the dogs an edit moves (KOE-1705)', () => {
+    const stored = (overrides: Partial<JsonRegistration> = {}): JsonRegistration => ({
+      ...JSON.parse(event.body ?? ''),
+      ...scoredDog(),
+      ...overrides,
+    })
+    const save = (dog: JsonRegistration, operations: PatchOperation[], others: JsonRegistration[] = []) => {
+      mockGetRegistration.mockResolvedValueOnce(dog)
+      mockGetReadyRegistrationsByEventId.mockResolvedValue([dog, ...others])
+      return putAdminRegistrationLambda({
+        ...event,
+        body: JSON.stringify({ eventId: dog.eventId, id: dog.id, operations }),
+        httpMethod: 'PATCH',
+      })
+    }
+    const toClass = (value: string): PatchOperation[] => [{ path: ['class'], type: 'CHANGE', value }]
+
+    beforeEach(() => mockGetEvent.mockResolvedValue(scoredTrial()))
+
+    it('refuses a class whose round would lose scores, and writes nothing', async () => {
+      const result = await save(stored(), toClass('AVO'))
+
+      expect(result.statusCode).toBe(409)
+      expect(JSON.parse(result.body)).toEqual(refusedMove)
+      expect(mockPatchRegistration).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it('works the result out in the new class, written before the class', async () => {
+      const result = await save(stored(), toClass('VOI'))
+
+      expect(result.statusCode).toBe(200)
+      const written = expect.objectContaining({ points: 48, result: 'VOI1' })
+      expect(mockWriteEventResult).toHaveBeenCalledWith('scored-trial', 'dog-a', written, SCORED_AT)
+      const [resultWrite] = mockWriteEventResult.mock.invocationCallOrder
+      const [rowWrite] = mockPatchRegistration.mock.invocationCallOrder
+      expect(resultWrite).toBeLessThan(rowWrite)
+      expect(JSON.parse(result.body)).toMatchObject({ class: 'VOI', eventResult: { result: 'VOI1' } })
+      expect(mockPublishRegistrationPatches).toHaveBeenCalledWith(
+        'scored-trial',
+        [expect.objectContaining({ class: 'VOI', eventResult: expect.objectContaining({ result: 'VOI1' }) })],
+        'org-1'
+      )
+    })
+
+    it("refuses a change of class while a judge's result stands, and lets it through once removed", async () => {
+      const trial = scoredTrial({ eventType: 'NOME-B', rotations: undefined, stations: undefined })
+      mockGetEvent.mockResolvedValue(trial)
+      const eventResult = { result: 'ALO2', updatedAt: SCORED_AT, updatedBy: 'Tulossihteeri' }
+
+      const refused = await save(stored({ eventResult, eventType: 'NOME-B' }), toClass('AVO'))
+
+      expect(refused.statusCode).toBe(409)
+      expect(JSON.parse(refused.body)).toMatchObject({
+        dogs: [{ id: 'dog-a', result: 'ALO2', tasks: 0 }],
+        error: 'resultMoveRefused',
+      })
+      expect(mockPatchRegistration).not.toHaveBeenCalled()
+
+      const { result: _removed, ...empty } = eventResult
+      const saved = await save(stored({ eventResult: empty, eventType: 'NOME-B' }), toClass('AVO'))
+
+      expect(saved.statusCode).toBe(200)
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it('refuses an edit that renumbers another dog into a round that would lose its scores', async () => {
+      // Nineteen dogs ahead of it on the day: the edited one leaves, so number 20 becomes 19, which does two.
+      const ahead = Array.from({ length: 18 }, (_, index) =>
+        scoredDog({
+          eventResult: undefined,
+          group: participantGroup(SCORED_DAYS.first, index + 2),
+          id: `ahead-${index}`,
+        })
+      )
+      const scored = scoredDog({ group: participantGroup(SCORED_DAYS.first, 20), id: 'dog-t' })
+      const edited = stored({ eventResult: undefined })
+
+      const result = await save(edited, [{ path: ['cancelled'], type: 'CREATE', value: true }], [...ahead, scored])
+
+      expect(result.statusCode).toBe(409)
+      expect(JSON.parse(result.body)).toMatchObject({ dogs: [{ id: 'dog-t', number: 20, tasks: 1 }] })
+      expect(mockPatchRegistration).not.toHaveBeenCalled()
+    })
+
+    it('leaves the result of an edit that moves nothing', async () => {
+      const result = await save(stored(), [{ path: ['notes'], type: 'CREATE', value: 'updated notes' }])
+
+      expect(result.statusCode).toBe(200)
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
     })
   })
 })
