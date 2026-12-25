@@ -3751,6 +3751,27 @@ describe('putEventLambda', () => {
       expect(mockPublishPublicStartList).toHaveBeenCalledWith('existing')
     })
 
+    it("keeps the dog's certificate and notes through the recompute, and names them on the trail (KOE-1704)", async () => {
+      const event = { ...nowtEvent, rotations: [alo('post-1')] }
+      await record(event, { 'dog-a': [{ exercise: 1, judge, part: 0, points: 15 }] })
+      const row = dogAt('dog-a', 1)
+      const recorded = eventResultOf('dog-a')
+      if (!recorded) throw new Error('no result recorded')
+      // Stored where the class awards none: the recompute is no save of it, and does not judge it.
+      storedRegistrations.set('dog-a', { ...row, eventResult: { ...recorded, cert: true, notes: 'hieno työ' } })
+
+      const res = await patchRotations([alo('post-1', 'post-2')])
+
+      expect(res.statusCode).toEqual(200)
+      expect(eventResultOf('dog-a')).toMatchObject({ cert: true, maxPoints: 40, notes: 'hieno työ', points: 15 })
+      expect(auditMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageKey: 'audit.messages.resultRecomputed',
+          messageParams: { result: '15/40 p, SERT, hieno työ' },
+        })
+      )
+    })
+
     it('asks again when the confirmation is not of the drops the change makes now', async () => {
       await record(nowtEvent, { 'dog-a': scores([10, 20], 10) })
 

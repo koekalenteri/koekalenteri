@@ -1,5 +1,6 @@
 import type { JsonEventResult, JsonRegistration } from '../../types'
 import { vi } from 'vitest'
+import { patchMerge } from '../../lib/utils'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
 import { conditionalCheckFailure, registrationStore } from '../test-utils/registrationStore'
 
@@ -439,6 +440,39 @@ describe('eventResults', () => {
       })
     })
 
+    // An open page merges the patch into its row (`patchMerge`), so what the patch does not name stays there.
+    it.each<[string, ReturnType<typeof trial>, JsonRegistration, Submitted]>([
+      [
+        'a withheld laatuarvostelu',
+        trial('NOME-A'),
+        dog(undefined, { result: 'NOME-A-', retirement: { ...stop, assessmentWithheld: true } }),
+        { resultCode: '0', retirement: stop },
+      ],
+      [
+        'the exercise of a retirement',
+        trial('NOWT'),
+        dog('AVO', { retirement: { ...injury, exercise: 1 }, tasks: [] }),
+        { retirement: injury, tasks: [task(1, 15)] },
+      ],
+      [
+        'the exercise of an elimination',
+        trial('NOWT'),
+        dog('AVO', { elimination: { exercise: 1, fault: 'hardMouth' }, tasks: [] }),
+        { elimination: { fault: 'hardMouth' }, tasks: [] },
+      ],
+      [
+        'a whole outcome and a score',
+        trial('NOWT'),
+        dog('AVO', { retirement: injury, tasks: [1, 2].map((exercise) => ({ ...task(exercise, 9), ...version })) }),
+        { tasks: [task(1, 9)] },
+      ],
+    ])('brings an open page to the saved row where a save takes off %s', async (_name, event, stored, eventResult) => {
+      const { patches } = await save(event, stored, eventResult)
+
+      const received: (typeof patches)[number] = JSON.parse(JSON.stringify(patches[0]))
+      expect(patchMerge(stored, received)).toEqual(await registrations.readRegistration('event-1', 'reg-1'))
+    })
+
     describe('a value stored before', () => {
       const judge = { id: 1, name: 'Tuomari' }
       const stopped = dog(undefined, { result: 'NOU0', retirement: stop })
@@ -604,6 +638,253 @@ describe('eventResults', () => {
 
         expect(answer.conflicts).toEqual([expect.objectContaining({ id: 'reg-1' })])
         expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+    })
+
+    describe('the certificates and the notes (KOE-1704)', () => {
+      const tasksOf = (points: number) => [1, 2, 3, 4].map((exercise) => task(exercise, points))
+      const stampedTasks = tasksOf(17).map((item) => ({ ...item, ...version }))
+      /** A whole VOI round at 85 %, as stored. */
+      const round = { maxPoints: 80, percentage: 85, points: 68, result: 'VOI1', tasks: stampedTasks }
+      const kept = { cert: true, notes: 'hieno työ' }
+      const nowt = trial('NOWT')
+      const nomeA = trial('NOME-A')
+      const awarded = { result: 'NOME-A1', ...kept }
+
+      it.each<[string, object, { stationId?: string }]>([
+        ['a whole round', { tasks: tasksOf(18) }, {}],
+        ["a post's link", { tasks: [task(1, 18)] }, { stationId: 'post-1' }],
+      ])('keeps what %s leaves out', async (_name, eventResult, options) => {
+        const answer = await save(nowt, dog('VOI', { ...round, ...kept }), eventResult, options)
+
+        expect(answer.saved).toHaveLength(1)
+        expect(savedResult()).toMatchObject(kept)
+        expect(savedResult()).not.toHaveProperty('resCert')
+      })
+
+      it('keeps the reserve certificate, and the notes of a row that has no certificate', async () => {
+        await save(nomeA, dog(undefined, { notes: 'x', resCert: true, result: 'NOME-A1' }), { resultCode: '2' })
+        expect(savedResult()).toMatchObject({ notes: 'x', resCert: true, result: 'NOME-A2' })
+
+        await save(trial('NOU'), dog(undefined, { notes: 'x', result: 'NOU1' }), { resultCode: '0' })
+        expect(savedResult()).toMatchObject({ notes: 'x', result: 'NOU0' })
+        expect(savedResult()).not.toHaveProperty('cert')
+      })
+
+      it.each<[string, { stationId?: string }]>([
+        ['the results page', {}],
+        ["a post's link", { stationId: 'post-1' }],
+      ])('reads a save from %s that leaves them out and changes nothing as unchanged', async (_name, options) => {
+        const stored = dog('VOI', { ...round, ...kept })
+
+        const answer = await save(nowt, stored, { tasks: tasksOf(17).slice(0, options.stationId ? 1 : 4) }, options)
+
+        expect(answer).toMatchObject({ conflicts: [], saved: [], unchanged: [{ eventResult: stored.eventResult }] })
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+
+      it('stores no false and no empty note, and nothing where nothing was sent', async () => {
+        await save(nomeA, dog(undefined), { cert: false, notes: '', resCert: false, resultCode: '1' })
+
+        for (const field of ['cert', 'notes', 'resCert']) expect(savedResult()).not.toHaveProperty(field)
+      })
+
+      it.each<[string, object]>([
+        ['absent', {}],
+        ['stored as false and empty', { cert: false, notes: '', resCert: false }],
+      ])('reads false and an empty note against fields %s as no difference', async (_name, stored) => {
+        const answer = await save(
+          nomeA,
+          dog(undefined, { result: 'NOME-A1', ...stored }),
+          { cert: false, notes: '', resCert: false, resultCode: '1' },
+          { basedOn: 'older' }
+        )
+
+        expect(answer).toMatchObject({ conflicts: [], saved: [], unchanged: [{ id: 'reg-1' }] })
+      })
+
+      it('clears a certificate by false and the notes by an empty text, and tells the open pages', async () => {
+        const answer = await save(nomeA, dog(undefined, awarded), { cert: false, notes: '', resultCode: '1' })
+
+        for (const field of ['cert', 'notes']) expect(savedResult()).not.toHaveProperty(field)
+        expect(answer.patches).toEqual([
+          { eventResult: expect.objectContaining({ cert: null, notes: null, result: 'NOME-A1' }), id: 'reg-1' },
+        ])
+        expect(answer.saved[0].eventResult).not.toHaveProperty('cert')
+      })
+
+      it('changes a certificate to a reserve certificate in one save', async () => {
+        await save(nomeA, dog(undefined, awarded), { cert: false, resCert: true, resultCode: '1' })
+
+        expect(savedResult()).toMatchObject({ notes: kept.notes, resCert: true })
+        expect(savedResult()).not.toHaveProperty('cert')
+      })
+
+      it.each<[string, object]>([
+        ['set', { cert: false, notes: 'muu', resCert: true, resultCode: '1' }],
+        ['clear', { cert: false, notes: '', resultCode: '1' }],
+      ])("does not let a post's save %s them, by the link or by the secretary's view of the post", async (_n, sent) => {
+        const stored = dog(undefined, { ...awarded, judge: { name: 'Tuomari' } })
+        const eventResult = { ...sent, judge: { name: 'Toinen' } }
+
+        await save(nomeA, stored, eventResult, { stationId: '1' })
+        expect(savedResult()).toMatchObject({ ...kept, judge: { name: 'Toinen' } })
+        expect(savedResult()).not.toHaveProperty('resCert')
+
+        registrations.store([stored])
+        await processResultSubmissions(
+          'event-1',
+          nomeA,
+          [stored],
+          [{ basedOn: 't0', eventResult, id: 'reg-1', stationId: '1' }],
+          'Sihteeri'
+        )
+        expect(savedResult()).toMatchObject({ ...kept, judge: { name: 'Toinen' } })
+        expect(savedResult()).not.toHaveProperty('resCert')
+      })
+
+      it.each<[string, object]>([
+        ['set', { cert: true, notes: 'x', resCert: true }],
+        ['none', {}],
+      ])("stores none from a post's save of a dog without them (%s)", async (_name, sent) => {
+        const stored = dog('AVO')
+        const eventResult = { ...sent, tasks: [task(1, 15)] }
+
+        await save(nowt, stored, eventResult, { stationId: 'post-1' })
+        for (const field of ['cert', 'notes', 'resCert']) expect(savedResult()).not.toHaveProperty(field)
+
+        // The secretary's view of the post names it in the submission.
+        registrations.store([stored])
+        await processResultSubmissions(
+          'event-1',
+          nowt,
+          [stored],
+          [{ basedOn: 't0', eventResult, id: 'reg-1', stationId: 'post-1' }],
+          'Sihteeri'
+        )
+        expect(mockWriteEventResult).toHaveBeenCalledTimes(2)
+        for (const field of ['cert', 'notes', 'resCert']) expect(savedResult()).not.toHaveProperty(field)
+      })
+
+      it('reports a certificate changed on an outdated version as a conflict, both ways', async () => {
+        const outdated = { basedOn: 'older' }
+
+        const set = await save(nomeA, dog(undefined, { result: 'NOME-A1' }), { cert: true, resultCode: '1' }, outdated)
+        expect(set.conflicts).toEqual([expect.objectContaining({ submitted: expect.objectContaining({ cert: true }) })])
+
+        const clear = await save(nomeA, dog(undefined, awarded), { cert: false, resultCode: '1' }, outdated)
+        expect(clear.conflicts).toEqual([expect.objectContaining({ stored: expect.objectContaining({ cert: true }) })])
+        expect(clear.conflicts[0].submitted).not.toHaveProperty('cert')
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+      })
+
+      it("keeps a certificate another writer saved between a post's reading and its write", async () => {
+        const read = dog('VOI', round)
+        registrations.store([{ ...read, eventResult: { ...round, cert: true, updatedAt: 't1', updatedBy: 'Toinen' } }])
+
+        const answer = await processResultSubmissions(
+          'event-1',
+          nowt,
+          [read],
+          [{ basedOn: 't0', eventResult: { tasks: [task(1, 18)] }, id: 'reg-1' }],
+          'Suorituspaikka 1',
+          'post-1'
+        )
+
+        expect(answer.saved).toHaveLength(1)
+        expect(savedResult()).toMatchObject({ cert: true, points: 69 })
+      })
+
+      it.each<[string, ReturnType<typeof trial>, JsonRegistration['class'], object]>([
+        ['a NOME-A', nomeA, undefined, { resultCode: '1' }],
+        ['a NOME-A championship', trial('NOME-A SM'), undefined, { resultCode: '1' }],
+        ['VOI of a NOWT', nowt, 'VOI', { tasks: tasksOf(17) }],
+        ['VOI of a NOWT championship', trial('NOWT SM'), 'VOI', { tasks: tasksOf(17) }],
+        // The prize, the number of dogs and the retrieves are the judge's to weigh: the screens warn of them.
+        ['a NOME-A without a first prize', nomeA, undefined, { resultCode: '3' }],
+        ['VOI of a NOWT without a prize', nowt, 'VOI', { tasks: tasksOf(5) }],
+      ])('takes a certificate and a reserve certificate in %s', async (_name, event, eventClass, eventResult) => {
+        await save(event, dog(eventClass), { ...eventResult, cert: true })
+        expect(savedResult()).toMatchObject({ cert: true })
+
+        await save(event, dog(eventClass), { ...eventResult, resCert: true })
+        expect(savedResult()).toMatchObject({ resCert: true })
+      })
+
+      it.each<[string, ReturnType<typeof trial>, JsonRegistration['class'], object]>([
+        ['ALO of a NOWT', nowt, 'ALO', { tasks: tasksOf(17) }],
+        ['AVO of a NOWT', nowt, 'AVO', { tasks: tasksOf(17) }],
+        ['VOI of a NOME-B', trial('NOME-B'), 'VOI', { resultCode: '1' }],
+        ['a NOU', trial('NOU'), undefined, { resultCode: '1' }],
+        ['an NKM', trial('NKM'), undefined, { resultCode: '1' }],
+        ['an unofficial trial that follows NOME-A', trial('Epävirallinen', 'NOME-A'), undefined, { resultCode: '1' }],
+        ['VOI of an unofficial trial that follows NOWT', trial('Epävirallinen', 'NOWT'), 'VOI', { tasks: tasksOf(17) }],
+      ])('refuses both in %s, and writes nothing', async (_name, event, eventClass, eventResult) => {
+        for (const field of ['cert', 'resCert']) {
+          await expect(save(event, dog(eventClass), { ...eventResult, [field]: true })).rejects.toMatchObject({
+            status: 422,
+          })
+        }
+
+        expect(mockWriteEventResult).not.toHaveBeenCalled()
+        expect(mockAudit).not.toHaveBeenCalled()
+      })
+
+      it.each<[string, ReturnType<typeof trial>, JsonRegistration['class'], object]>([
+        ['NOWT ALO', nowt, 'ALO', { tasks: tasksOf(17) }],
+        ['NOU', trial('NOU'), undefined, { resultCode: '1' }],
+      ])('names %s in the refusal', async (name, event, eventClass, eventResult) => {
+        await expect(save(event, dog(eventClass), { ...eventResult, cert: true })).rejects.toMatchObject({
+          message: expect.stringMatching(new RegExp(`A certificate is not awarded in ${name}$`)),
+        })
+      })
+
+      it('leaves one stored where none is awarded: sent back, left out or cleared, but not changed to the other', async () => {
+        const stored = dog('ALO', { cert: true, result: 'ALO1' })
+        const nomeB = trial('NOME-B')
+
+        await save(nomeB, stored, { cert: true, resultCode: '2' })
+        expect(savedResult()).toMatchObject({ cert: true, result: 'ALO2' })
+
+        await save(nomeB, stored, { resultCode: '2' })
+        expect(savedResult()).toMatchObject({ cert: true, result: 'ALO2' })
+
+        await save(nomeB, stored, { cert: false, resultCode: '2' })
+        expect(savedResult()).not.toHaveProperty('cert')
+
+        await expect(save(nomeB, stored, { cert: false, resCert: true, resultCode: '1' })).rejects.toMatchObject({
+          status: 422,
+        })
+      })
+
+      // §3.4, §5.4.1: the certificate is the winner's, the reserve certificate the second dog's.
+      it.each<[string, object, object]>([
+        ['sent together', {}, { cert: true, resCert: true }],
+        ['a reserve beside the stored certificate', { cert: true }, { resCert: true }],
+        ['a certificate beside the stored reserve', { resCert: true }, { cert: true, resCert: true }],
+      ])('refuses both for one dog: %s', async (_name, stored, sent) => {
+        await expect(
+          save(nomeA, dog(undefined, { result: 'NOME-A1', ...stored }), { ...sent, resultCode: '1' })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
+      it('lets a row that already holds both be saved again', async () => {
+        const both = { cert: true, resCert: true }
+
+        await save(nomeA, dog(undefined, { result: 'NOME-A1', ...both }), { ...both, resultCode: '2' })
+
+        expect(savedResult()).toMatchObject({ ...both, result: 'NOME-A2' })
+      })
+
+      it.each([
+        ['SERT', { cert: true }],
+        ['vara-SERT', { resCert: true }],
+      ])('names a %s on the audit trail', async (name, sent) => {
+        await save(nomeA, dog(undefined), { ...sent, notes: 'hieno työ', resultCode: '1' })
+
+        expect(mockAudit).toHaveBeenCalledWith(
+          expect.objectContaining({ messageParams: { result: `A1, ${name}, hieno työ` } })
+        )
       })
     })
   })

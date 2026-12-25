@@ -268,7 +268,11 @@ export const getRegistrationTransactions = async (
 /** One dog's result as entered. Totals are derived on the server, never sent. */
 export interface EventResultSubmission {
   id: string
-  /** Tasks go up without provenance: the server assigns it, since it decides what a competing edit is. */
+  /**
+   * Tasks go up without provenance: the server assigns it, since it decides what a competing edit is. A
+   * certificate or the notes left out keep their stored value; `false` or an empty text clears it (KOE-1704).
+   * With `stationId` none of the three is read: a post's save leaves them as stored.
+   */
   eventResult: Omit<SubmittedEventResult, 'tasks'> & { tasks?: SubmittedTask[] }
   /** Scopes the submission to one post, so a parallel post's scores are merged rather than replaced. */
   stationId?: string
