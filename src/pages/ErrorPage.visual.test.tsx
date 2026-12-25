@@ -12,6 +12,9 @@ import { expectConsoleOutput } from '../test-utils/consoleGuard'
 import { DataMemoryRouter } from '../test-utils/utils'
 import { ErrorPage } from './ErrorPage'
 
+// The button's wait for the new version is left unfinished: finishing it would reload the test page.
+vi.mock('../serviceWorkerRegistration', () => ({ reloadWithUpdate: () => new Promise<void>(() => undefined) }))
+
 const VIEWPORT = { height: 600, width: 800 }
 
 // React (in dev mode) re-throws render errors via a real dispatched DOM event so devtools shows
@@ -88,6 +91,10 @@ it('tells the app has been updated when a chunk fails to load', async () => {
 
   await expect.element(screen.getByRole('heading', { name: 'Sovellus on päivittynyt' })).toBeVisible()
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('error-page-app-updated')
+
+  await screen.getByRole('button', { name: 'Lataa sivu uudelleen' }).click()
+  await expect.element(screen.getByRole('progressbar')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('error-page-app-updated-loading')
 })
 
 function ErrorThrowingComponent(): React.JSX.Element {

@@ -5,7 +5,10 @@ type UpdateListener = (registration: ServiceWorkerRegistration, worker: ServiceW
 
 const updateListeners = new Set<UpdateListener>()
 let waitingUpdate: { registration: ServiceWorkerRegistration; worker: ServiceWorker } | undefined
-let activatingUpdate = false
+/** The activation this page has asked for, until the reload that ends it has been called. */
+let activation: Promise<void> | undefined
+let reloadedByActivation = false
+let runningReload: Promise<void> | undefined
 let watchingControllerChanges = false
 /** Where the version change waits across the update's reload, for the notice after it. */
 export const updatedSessionKey = 'service-worker-updated'
@@ -82,16 +85,22 @@ const watchRegistration = (registration: ServiceWorkerRegistration) => {
     notifyUpdate(registration, registration.waiting)
   }
 
-  registration.addEventListener('updatefound', () => {
+  let followedWorker: ServiceWorker | undefined
+  const followInstall = () => {
     const installingWorker = registration.installing
-    if (!installingWorker) return
+    if (!installingWorker || installingWorker === followedWorker) return
 
+    followedWorker = installingWorker
     installingWorker.addEventListener('statechange', () => {
       if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
         notifyUpdate(registration, installingWorker)
       }
     })
-  })
+  }
+
+  // An install already under way has had its `updatefound`.
+  followInstall()
+  registration.addEventListener('updatefound', followInstall)
 }
 
 export const registerServiceWorker = () => {
@@ -119,30 +128,102 @@ export const subscribeToServiceWorkerUpdates = (listener: UpdateListener) => {
   }
 }
 
+const reloadOnControllerChange = (updatedVersion: Promise<string>) =>
+  new Promise<void>((resolve) => {
+    navigator.serviceWorker.addEventListener(
+      'controllerchange',
+      async () => {
+        try {
+          const versionChange: VersionChange = {
+            from: appVersion,
+            to: await updatedVersion,
+          }
+          window.sessionStorage.setItem(updatedSessionKey, JSON.stringify(versionChange))
+        } catch (error) {
+          reportError(error)
+        }
+        reloadedByActivation = true
+        activation = undefined
+        window.location.reload()
+        resolve()
+      },
+      { once: true }
+    )
+  })
+
 export const activateServiceWorkerUpdate = (registration: ServiceWorkerRegistration, updateWorker?: ServiceWorker) => {
   const worker = updateWorker ?? registration.waiting
-  if (!worker || activatingUpdate) return
+  if (!worker || activation) return
 
-  activatingUpdate = true
   clearWaitingUpdate()
-  const updatedVersion = getServiceWorkerVersion(worker)
-  navigator.serviceWorker.addEventListener(
-    'controllerchange',
-    async () => {
-      try {
-        const versionChange: VersionChange = {
-          from: appVersion,
-          to: await updatedVersion,
-        }
-        window.sessionStorage.setItem(updatedSessionKey, JSON.stringify(versionChange))
-      } catch (error) {
-        reportError(error)
-      }
-      window.location.reload()
-    },
-    { once: true }
-  )
+  activation = reloadOnControllerChange(getServiceWorkerVersion(worker))
   worker.postMessage({ type: 'SKIP_WAITING' })
+}
+
+/**
+ * Resolves once the worker's install is over: true when it waits to be activated, false when the
+ * install failed or another tab has activated the worker already.
+ */
+const isReadyToActivate = (worker: ServiceWorker) =>
+  new Promise<boolean>((resolve) => {
+    const check = () => {
+      if (worker.state !== 'installing') resolve(worker.state === 'installed')
+    }
+    worker.addEventListener('statechange', check)
+    check()
+  })
+
+const activateNewestVersion = async () => {
+  if (!('serviceWorker' in navigator)) return
+
+  // Not `register()`: on a page loaded during an install it answers only when the install is over.
+  const registration = await navigator.serviceWorker.getRegistration()
+  if (!registration) return
+
+  await registration.update()
+  const worker = registration.installing ?? registration.waiting
+  if (worker && (await isReadyToActivate(worker))) activateServiceWorkerUpdate(registration, worker)
+}
+
+/**
+ * Long enough to install a version on a slow connection, short enough to wait for on a page that
+ * shows nothing.
+ */
+const updateTimeLimit = 15_000
+
+const takeNewestVersionIntoUse = async () => {
+  try {
+    await activateNewestVersion()
+  } catch {
+    // Offline the update check rejects, and a plain reload is all there is to do.
+  }
+  await activation
+}
+
+const reloadAfterUpdate = async () => {
+  reloadedByActivation = false
+  let timer: number | undefined
+  const timeLimit = new Promise<void>((resolve) => {
+    timer = window.setTimeout(resolve, updateTimeLimit)
+  })
+
+  await Promise.race([takeNewestVersionIntoUse(), timeLimit])
+  window.clearTimeout(timer)
+  if (!reloadedByActivation) window.location.reload()
+}
+
+/**
+ * Reloads the page in the newest version. The installed service worker answers a plain reload with
+ * the index.html it was installed with, so a page whose files a deploy has removed from the server
+ * comes back as the same page, missing the same files, until the new version is in use (KOE-1770).
+ * Without an update to take, or when taking it passes the time limit, the reload is a plain one.
+ * Resolves once the reload has been called; a call during another joins it.
+ */
+export const reloadWithUpdate = () => {
+  runningReload ??= reloadAfterUpdate().finally(() => {
+    runningReload = undefined
+  })
+  return runningReload
 }
 
 export const consumeServiceWorkerUpdated = (): VersionChange | undefined => {
