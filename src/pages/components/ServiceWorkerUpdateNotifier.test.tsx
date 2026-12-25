@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { act, render, screen } from '@testing-library/react'
+import { enqueueSnackbar } from 'notistack'
 import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -159,7 +160,18 @@ describe('ServiceWorkerUpdateNotifier', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
       act(() => tell(true))
-      act(() => vi.advanceTimersByTime(20_000))
+
+      expect(screen.getByRole('alert')).toHaveTextContent('app.updating')
+      // The text says it; a spinner without a name would only add noise to a screen reader.
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    })
+
+    it('outlasts the time after which the other notices close', () => {
+      render(<ServiceWorkerUpdateNotifier />, { wrapper: AppSnackbarProvider })
+      act(() => tell(true))
+
+      act(() => vi.advanceTimersByTime(14_000))
+      runAllTimers()
 
       expect(screen.getByRole('alert')).toHaveTextContent('app.updating')
     })
@@ -176,7 +188,7 @@ describe('ServiceWorkerUpdateNotifier', () => {
     })
 
     // The page is still on screen while the reload loads the next one, so the notice stays for that,
-    // and goes when the user has answered the browser's question by staying.
+    // and goes when the page has stayed: the user may have answered the browser's question so.
     it('stays over the reload and closes when the page is still there', () => {
       renderNotifier()
       act(() => tell(true))
@@ -191,6 +203,23 @@ describe('ServiceWorkerUpdateNotifier', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
+    it('leaves the other notices open when it closes', () => {
+      renderNotifier()
+      act(() => {
+        enqueueSnackbar('Saved')
+      })
+      act(() => tell(true))
+      expect(screen.getAllByRole('alert')).toHaveLength(2)
+      act(() => tell(false))
+
+      // The closing, the notice's way out and the end of it.
+      runAllTimers()
+      runAllTimers()
+      runAllTimers()
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Saved')
+    })
+
     it('stays when a new wait starts before the notice has closed', () => {
       renderNotifier()
       act(() => tell(true))
@@ -198,6 +227,7 @@ describe('ServiceWorkerUpdateNotifier', () => {
       act(() => vi.advanceTimersByTime(1_000))
       act(() => tell(true))
       act(() => vi.advanceTimersByTime(20_000))
+      runAllTimers()
 
       expect(screen.getAllByRole('alert')).toHaveLength(1)
     })

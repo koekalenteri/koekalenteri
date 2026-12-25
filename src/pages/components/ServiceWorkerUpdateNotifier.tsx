@@ -79,7 +79,8 @@ const updatingKey = 'service-worker-updating'
 
 /**
  * How long the notice stays once the reload has been called: the page is on screen until the next
- * one answers. After it the page is still there because the user chose to stay on an unsaved form.
+ * one answers. A page still there after it is one whose next page is slow to answer, or one the user
+ * chose to stay on because of unsaved changes.
  */
 const updatingLinger = 3_000
 

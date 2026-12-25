@@ -397,6 +397,29 @@ describe('serviceWorkerRegistration', () => {
       expect(reload).not.toHaveBeenCalled()
     })
 
+    // Offline the clicked view cannot open, but the one on screen comes back from the precache.
+    it('reloads the view on screen when the update check fails offline', async () => {
+      const { reloadWithUpdate } = await setup({ update: () => Promise.reject(new TypeError('Failed to fetch')) })
+      await clickPendingView('/support')
+
+      await reloadWithUpdate()
+
+      expect(assign).not.toHaveBeenCalled()
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('opens the clicked view at the time limit', async () => {
+      const { reloadWithUpdate } = await setup({ update: pendingForever })
+      await clickPendingView('/support')
+
+      const reloaded = reloadWithUpdate()
+      await vi.advanceTimersByTimeAsync(timeLimit)
+      await reloaded
+
+      expect(assign).toHaveBeenCalledWith(`${window.location.origin}/support`)
+      expect(reload).not.toHaveBeenCalled()
+    })
+
     it('opens the view clicked by the time the update has activated', async () => {
       const { worker } = mockUpdateWorker('installed')
       const { container, reloadWithUpdate } = await setup({ waiting: worker })

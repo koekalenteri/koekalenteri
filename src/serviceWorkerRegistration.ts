@@ -194,25 +194,36 @@ const activateNewestVersion = async () => {
  */
 const updateTimeLimit = 15_000
 
+/** Resolves to false when the update check failed, which is what it does offline. */
 const takeNewestVersionIntoUse = async () => {
+  let checked = true
   try {
     await activateNewestVersion()
   } catch {
-    // Offline the update check rejects, and a plain reload is all there is to do.
+    checked = false
   }
   await activation
+  return checked
 }
 
 const reloadAfterUpdate = async () => {
   reloadedByActivation = false
   let timer: number | undefined
-  const timeLimit = new Promise<void>((resolve) => {
-    timer = window.setTimeout(resolve, updateTimeLimit)
+  const timeLimit = new Promise<boolean>((resolve) => {
+    timer = window.setTimeout(() => resolve(true), updateTimeLimit)
   })
 
-  await Promise.race([takeNewestVersionIntoUse(), timeLimit])
+  const checked = await Promise.race([takeNewestVersionIntoUse(), timeLimit])
   window.clearTimeout(timer)
-  if (!reloadedByActivation) reloadPage()
+  if (reloadedByActivation) return
+
+  if (checked) {
+    reloadPage()
+  } else {
+    // The clicked view cannot open without a connection, but the one on screen comes back from the
+    // service worker's cache.
+    window.location.reload()
+  }
 }
 
 /**
@@ -220,7 +231,8 @@ const reloadAfterUpdate = async () => {
  * worker answers a plain reload with the index.html it was installed with, so a page whose files a
  * deploy has removed from the server comes back as the same page, missing the same files, until the
  * new version is in use (KOE-1770).
- * Without an update to take, or when taking it passes the time limit, the reload is a plain one.
+ * Without an update to take, or when taking it passes the time limit, the clicked view opens in the
+ * version in use. When the update check fails, as it does offline, the view on screen reloads.
  * Resolves once the reload has been called; a call during another joins it.
  */
 export const reloadWithUpdate = () => {

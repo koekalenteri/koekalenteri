@@ -48,6 +48,16 @@ describe('reloadPage', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
+  it('opens the clicked view when only its search differs', async () => {
+    start('/direct?tab=list')
+    await click('/direct?tab=dogs')
+
+    reloadPage()
+
+    expect(assign).toHaveBeenCalledWith(`${window.location.origin}/direct?tab=dogs`)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
   it('opens the view clicked last', async () => {
     start('/')
     await click('/first')
