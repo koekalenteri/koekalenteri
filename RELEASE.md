@@ -10,6 +10,13 @@ The application uses the following branch strategy for deployments:
 - **Test**: Always deployed from the `release/test` branch
 - **Development**: Always deployed from the `main` branch
 
+Each GitHub environment names the branches and tags a workflow may run on to deploy to it
+(`Settings > Environments`). GitHub refuses the deploy jobs of a run on any other:
+
+- `prod`: tags `v*`
+- `test`: tags `v*`, and the branches `main`, `koe-*` and `feat/*`
+- `dev`: the branch `main`
+
 ## Release Types
 
 There are two primary ways to deploy the application:
@@ -103,17 +110,17 @@ This will trigger the deployment to production.
 
 ### 2. Manual Branch Deployments (Test Environment)
 
-This process allows you to deploy any branch to the `test` environment for development or QA testing. It is defined in the `.github/workflows/release.yml` file.
+This process allows you to deploy `main` or a branch named `koe-*` or `feat/*` to the `test` environment for development or QA testing. It is defined in the `.github/workflows/release.yml` file.
 
 #### Steps:
 
 1.  Go to the "Actions" tab in your GitHub repository.
 2.  Select the "Release" workflow from the list on the left.
 3.  Click the "Run workflow" dropdown button.
-4.  Select the branch you want to deploy.
+4.  Select the branch you want to deploy. A branch with another name is refused; push it under a name that matches.
 5.  Click the "Run workflow" button.
 
-The branch must contain the permissions boundary change (KOE-1612): with `RequireBoundary` on, an older one fails to deploy, and before that it takes the boundary off test's roles (`aws/README.md`). Rebase it on `main` first.
+The branch must contain the permissions boundary change (KOE-1612): an older one fails to deploy (`aws/README.md`). Rebase it on `main` first.
 
 #### Automation:
 
