@@ -353,7 +353,7 @@ describe('usePublicStartList (KOE-1516)', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2)
     })
 
-    it('fetches the list when an unversioned message follows a versioned one', async () => {
+    it('keeps the rows on screen until a message that cannot be used is answered by a fetch', async () => {
       fetchMock.mockResponseOnce(() => Promise.resolve(answer(4, 250)))
       const renders: number[] = []
       // The loader's answer is one object for as long as the route shows it.
@@ -366,16 +366,17 @@ describe('usePublicStartList (KOE-1516)', () => {
       act(() => liveListener?.(rows(2), 200))
       await waitFor(() => expect(result.current.participants).toHaveLength(2))
 
-      // A Lambda from before versions, still running during a deploy, hides some rows.
-      act(() => liveListener?.(rows(3), undefined))
+      // A Lambda of the previous deploy hides some rows: its message does not say whether the list is
+      // available, so its rows are not passed on.
+      act(() => liveListener?.(undefined, undefined))
 
       await waitFor(() => expect(result.current.participants).toHaveLength(4))
       expect(fetchMock).toHaveBeenCalledTimes(1)
-      // The unversioned rows themselves never showed.
-      expect(renders).not.toContain(3)
+      // Nothing else showed in between.
+      expect([...new Set(renders)]).toEqual([1, 2, 4])
     })
 
-    it('empties the list when an unversioned unpublish is answered with not available', async () => {
+    it('empties the list when a message that cannot be used is answered with not available', async () => {
       expectConsoleOutput(/reportError/)
       fetchMock.mockResponseOnce(() =>
         Promise.resolve({ body: JSON.stringify([]), headers: { 'X-Start-List-Version': '310' }, status: 404 })
@@ -384,8 +385,8 @@ describe('usePublicStartList (KOE-1516)', () => {
       act(() => liveListener?.(rows(2), 300))
       await waitFor(() => shows(2))
 
-      // A Lambda from before versions unpublishes the whole list during a deploy.
-      act(() => liveListener?.([], undefined))
+      // A Lambda of the previous deploy unpublishes the whole list.
+      act(() => liveListener?.(undefined, undefined))
 
       await waitFor(() => shows(0))
       expect(available()).toBe(false)

@@ -156,13 +156,13 @@ describe('StartListPage', () => {
   it('takes the rows the socket brings without fetching them again (KOE-1358)', async () => {
     render(<StartListPage />)
 
-    act(() => liveListener?.([...mockParticipants, { ...mockParticipants[0], class: 'ALO' }]))
+    act(() => liveListener?.([...mockParticipants, { ...mockParticipants[0], class: 'ALO' }], 100))
 
     await waitFor(() => shows(2))
     expect(getStartList).not.toHaveBeenCalled()
 
     // And withdrawing them just as much: the rows on screen still carry numbers that are no longer public.
-    act(() => liveListener?.(mockParticipants))
+    act(() => liveListener?.(mockParticipants, 200))
 
     await waitFor(() => shows(1))
     expect(getStartList).not.toHaveBeenCalled()

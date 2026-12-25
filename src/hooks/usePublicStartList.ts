@@ -45,9 +45,9 @@ const fetchStartList = async (eventId: string, signal: AbortSignal): Promise<Pub
  * (KOE-1516).
  *
  * Every list carries `version`, the server time its rows were read, and the newest one wins. A
- * message that cannot be used as it is (too large for one message, or unversioned once versions are
- * in use, i.e. sent by a Lambda from before them during a deploy) is answered with a fetch instead,
- * and so is the acknowledgement of a subscribe (KOE-1523), since the server sends no state with one.
+ * message that cannot be used as it is (too large for one message, or not saying whether the list
+ * is available, i.e. sent by a Lambda of the previous deploy) is answered with a fetch instead, and
+ * so is the acknowledgement of a subscribe (KOE-1523), since the server sends no state with one.
  * That fetch starts after the message arrived, so it read after the message did: a versioned answer
  * counts as at least as new as the newest version known when it started, whatever its own stamp
  * says. Only a list that arrived while it was in flight can outrank it. An unversioned answer comes
@@ -106,12 +106,11 @@ export function usePublicStartList(eventId: string | undefined, loaded: PublicSt
       // The handler is replaced on render but the subscription only on the next effect, so in between
       // a message for the event the page has left can reach the next event's handler (KOE-1516).
       if (messageEventId !== eventIdRef.current) return
-      const shownVersion = shownRef.current.version
-      if (fresh && (version !== undefined || shownVersion === undefined)) {
+      if (fresh && version !== undefined) {
         offer(messageEventId, { ...fresh, version })
         return
       }
-      refetch(messageEventId, newestStartListVersion(version, shownVersion))
+      refetch(messageEventId, newestStartListVersion(version, shownRef.current.version))
     },
     [offer, refetch]
   )

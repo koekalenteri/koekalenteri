@@ -96,9 +96,9 @@ messages it takes as they arrive (KOE-1520):
 
 How the versions are ordered:
 
-- A message the page cannot use as it is, `stale`, without `available`, or unversioned once a version
-  has been accepted, is answered with a fetch on a request of its own:
-  it never joins a fetch already in flight, so it reads after the message that asked for it.
+- A message the page cannot use as it is, `stale` or without `available`, is answered with a fetch on
+  a request of its own: it never joins a fetch already in flight, so it reads after the message that
+  asked for it.
 - A versioned answer to that fetch therefore counts as at least as new as the newest version known
   when it started, even if its own stamp says less. Only a list that arrived while it was in flight
   outranks it. An unversioned answer stays unversioned: only a GetStartList from before versions sends
