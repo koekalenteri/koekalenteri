@@ -50,7 +50,7 @@ export default function PaymentReportTable({ rows }: Props) {
         </TableHead>
         <TableBody>
           {rows.map((row) => {
-            const { eventDate, eventName, kind, payer, provider, settledAt } = paymentReportRowTexts(row, language)
+            const { eventDate, eventName, kind, payer, provider, settledAt } = paymentReportRowTexts(row, t, language)
             return (
               <TableRow key={row.transactionId}>
                 <TableCell sx={NO_WRAP}>{eventDate}</TableCell>

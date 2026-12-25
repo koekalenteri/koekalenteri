@@ -319,4 +319,17 @@ describe('paymentReportSpreadsheetRows', () => {
   it('writes the sheet in English', () => {
     expect(sheet([paid], 'en')).toEqual([expect.objectContaining({ Event: 'Autumn trial', Kind: 'Payment' })])
   })
+
+  it.each([
+    ['en', 'Payment method', 'Email + bank transfer'],
+    ['fi', 'Maksutapa', 'Sähköposti + tilisiirto'],
+  ] as const)(
+    'names the email refund in the language of the sheet in %s, and a brand as it is (KOE-1773)',
+    (language, header, emailRefund) => {
+      expect(sheet([paid, { ...refunded, provider: 'email refund' }], language)).toEqual([
+        expect.objectContaining({ [header]: 'Nordea' }),
+        expect.objectContaining({ [header]: emailRefund }),
+      ])
+    }
+  )
 })

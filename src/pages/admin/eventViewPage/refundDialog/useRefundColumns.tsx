@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDate } from '@/i18n/dates'
 import { formatMoney } from '@/lib/money'
-import { getProviderName } from '@/lib/payment'
+import { localizedProviderName } from '@/lib/payment'
 import { SCREEN_READER_ONLY } from '@/pages/components/screenReaderOnly'
 
 /*
@@ -42,7 +42,7 @@ export const useRefundColumns = (): readonly GridColDef<Transaction>[] => {
         field: 'provider',
         flex: 1,
         headerName: t('registration.refundDialog.columns.provider'),
-        valueFormatter: getProviderName,
+        valueFormatter: (value) => localizedProviderName(value, t),
       },
       { field: 'status', headerName: t('registration.refundDialog.columns.status'), width: 60 },
       { field: 'bankReference', headerName: t('registration.refundDialog.columns.bankReference'), width: 120 },

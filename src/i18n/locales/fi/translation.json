@@ -871,6 +871,9 @@
     "registrationNotFound": "Ilmoittautumista {{registrationId}} ei löydy.",
     "title": "Ilmoittautumisen maksu"
   },
+  "paymentProvider": {
+    "emailRefund": "Sähköposti + tilisiirto"
+  },
   "paymentReport": {
     "choose": "Valitse yhdistys ja kuukausi.",
     "columns": {
