@@ -138,6 +138,17 @@ describe('getDogHandler', () => {
     expect(errorSpy).toHaveBeenCalledTimes(1)
   })
 
+  it('should answer 500 when the diseased dog cannot be deleted', async () => {
+    mockReadDog.mockResolvedValueOnce({ refreshDate: '2023-01-01', regNo: 'FI12345/24' })
+    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({ error: 'diseased', status: 404 })
+    mockDeleteDog.mockRejectedValueOnce(new Error('delete failed'))
+
+    const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+
+    expect(res.statusCode).toBe(500)
+    expect(JSON.parse(res.body)).toEqual(expect.objectContaining({ error: 'Internal server error' }))
+  })
+
   it('should refresh data', async () => {
     mockReadDog.mockResolvedValueOnce({ refreshDate: '2023-01-01', regNo: 'FI12345/24' })
     mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({

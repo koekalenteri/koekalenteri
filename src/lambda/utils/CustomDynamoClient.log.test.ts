@@ -161,7 +161,6 @@ describe('CustomDynamoClient log lines', () => {
   it.each(calls)('%s (%#) logs no value of the row when it fails', async (_method, Command, call) => {
     send.mockRejectedValue(new Error('The conditional request failed'))
 
-    // A delete answers false, the rest reject.
     await call().catch((error: unknown) => error)
 
     expect(send).toHaveBeenCalledWith(expect.any(Command))
@@ -177,19 +176,13 @@ describe('CustomDynamoClient log lines', () => {
     expect(lines()).toEqual([])
   })
 
-  it('logs the table and the error of a failed delete, not the key', async () => {
-    send.mockRejectedValueOnce(new Error('Throughput exceeded'))
+  it('leaves a failed delete for the caller to log', async () => {
+    const error = new Error('Throughput exceeded')
+    send.mockRejectedValueOnce(error)
 
-    await suppressions.delete({ email })
+    await expect(suppressions.delete({ email })).rejects.toBe(error)
 
-    expect(lines()).toEqual([
-      {
-        error: { message: 'Throughput exceeded', name: 'Error', stack: expect.any(String) },
-        level: 'error',
-        message: 'error deleting item',
-        table: 'email-suppression-table',
-      },
-    ])
+    expect(lines()).toEqual([])
   })
 
   it('warns of each partly processed batch write, also the last one that is tried', async () => {
@@ -216,21 +209,30 @@ describe('CustomDynamoClient log lines', () => {
     }
   })
 
-  it('warns with counts only of each batch read that leaves keys unprocessed', async () => {
-    const Keys = [{ email }, { email: people.payer.email }]
-    send.mockImplementation(async () => ({ UnprocessedKeys: { 'email-suppression-table': { Keys } } }))
+  it('tells with counts only of a batch read that leaves keys unprocessed, in the lines and the error', async () => {
+    vi.useFakeTimers()
+    try {
+      const Keys = [{ email }, { email: people.payer.email }]
+      send.mockImplementation(async () => ({ UnprocessedKeys: { 'email-suppression-table': { Keys } } }))
 
-    await suppressions.batchGet([...Keys, { email: people.handler.email }])
+      const read = expect(suppressions.batchGet([...Keys, { email: people.handler.email }])).rejects.toThrow(
+        /^DynamoDB: 2 keys of a batch read from email-suppression-table were left unprocessed after 5 attempts$/
+      )
+      await vi.runAllTimersAsync()
+      await read
 
-    expect(lines()).toEqual(
-      [1, 2, 3].map((attempt) => ({
-        attempt,
-        level: 'warn',
-        message: 'batch read left keys unprocessed',
-        table: 'email-suppression-table',
-        unprocessed: 2,
-      }))
-    )
+      expect(lines()).toEqual(
+        [1, 2, 3, 4, 5].map((attempt) => ({
+          attempt,
+          level: 'warn',
+          message: 'batch read left keys unprocessed',
+          table: 'email-suppression-table',
+          unprocessed: 2,
+        }))
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('warns with counts only when a batch write leaves items unprocessed', async () => {

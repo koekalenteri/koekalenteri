@@ -1,5 +1,4 @@
 import { expectTypeOf, vi } from 'vitest'
-import { loggedLines } from '../test-utils/logs'
 
 // Mock AWS SDK v3
 let sentCommand: Record<string, any> | undefined
@@ -757,34 +756,56 @@ describe('CustomDynamoClient', () => {
       })
     })
 
-    it('retries the keys DynamoDB could not process', async () => {
-      const client = new CustomDynamoClient('TestTable')
-      mockSend
-        .mockResolvedValueOnce({
-          Responses: { 'test-table': [{ id: '1' }] },
-          UnprocessedKeys: { 'test-table': { Keys: [{ id: '2' }] } },
+    it('retries the keys DynamoDB could not process, after a backoff', async () => {
+      vi.useFakeTimers()
+      try {
+        const client = new CustomDynamoClient('TestTable')
+        mockSend
+          .mockResolvedValueOnce({
+            Responses: { 'test-table': [{ id: '1' }] },
+            UnprocessedKeys: { 'test-table': { Keys: [{ id: '2' }] } },
+          })
+          .mockResolvedValueOnce({ Responses: { 'test-table': [{ id: '2' }] } })
+
+        const read = client.batchGet([{ id: '1' }, { id: '2' }])
+        await vi.advanceTimersByTimeAsync(49)
+        expect(mockSend).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(1)
+
+        await expect(read).resolves.toEqual([{ id: '1' }, { id: '2' }])
+        expect(mockSend).toHaveBeenCalledTimes(2)
+        expect(mockSend).toHaveBeenNthCalledWith(2, {
+          RequestItems: { 'test-table': { Keys: [{ id: '2' }] } },
         })
-        .mockResolvedValueOnce({ Responses: { 'test-table': [{ id: '2' }] } })
-
-      const items = await client.batchGet([{ id: '1' }, { id: '2' }])
-
-      expect(items).toEqual([{ id: '1' }, { id: '2' }])
-      expect(mockSend).toHaveBeenCalledTimes(2)
-      expect(mockSend).toHaveBeenNthCalledWith(2, {
-        RequestItems: { 'test-table': { Keys: [{ id: '2' }] } },
-      })
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
-    it('gives up after three attempts rather than looping', async () => {
-      const client = new CustomDynamoClient('TestTable')
-      mockSend.mockResolvedValue({
-        Responses: { 'test-table': [] },
-        UnprocessedKeys: { 'test-table': { Keys: [{ id: '1' }] } },
-      })
+    it('fails when keys stay unprocessed after every attempt', async () => {
+      vi.useFakeTimers()
+      try {
+        const client = new CustomDynamoClient('TestTable')
+        mockSend.mockResolvedValue({
+          Responses: { 'test-table': [] },
+          UnprocessedKeys: { 'test-table': { Keys: [{ id: '1' }] } },
+        })
 
-      await client.batchGet([{ id: '1' }])
+        const read = client.batchGet([{ id: '1' }])
+        // The rejection must be observed before the timers run, or it would surface as unhandled.
+        const outcome = expect(read).rejects.toThrow(
+          /^DynamoDB: 1 keys of a batch read from test-table were left unprocessed after 5 attempts$/
+        )
+        // The waits are 50, 100, 200 and 400 ms.
+        await vi.advanceTimersByTimeAsync(749)
+        expect(mockSend).toHaveBeenCalledTimes(4)
+        await vi.advanceTimersByTimeAsync(1)
+        await outcome
 
-      expect(mockSend).toHaveBeenCalledTimes(3)
+        expect(mockSend).toHaveBeenCalledTimes(5)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('takes no table argument', async () => {
@@ -1194,36 +1215,20 @@ describe('CustomDynamoClient', () => {
       const client = new CustomDynamoClient('TestTable')
       mockSend.mockResolvedValueOnce({})
 
-      const result = await client.delete({ id: '1' })
+      await expect(client.delete({ id: '1' })).resolves.toBeUndefined()
 
       expect(mockSend).toHaveBeenCalledWith({
         Key: { id: '1' },
         TableName: 'test-table',
       })
-      expect(result).toBe(true)
     })
 
-    it('returns false when key is null', async () => {
-      const client = new CustomDynamoClient('TestTable')
-
-      const result = await client.delete(null)
-
-      expect(mockSend).not.toHaveBeenCalled()
-      expect(result).toBe(false)
-    })
-
-    it('returns false when there is an error', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    it('rejects with the error of a failed delete', async () => {
       const client = new CustomDynamoClient('JudgeTable')
       const error = new Error('Failed to delete')
       mockSend.mockRejectedValueOnce(error)
 
-      const result = await client.delete({ id: '1' })
-
-      expect(result).toBe(false)
-      expect(loggedLines(errorSpy)).toContainEqual(
-        expect.objectContaining({ message: 'error deleting item', table: 'judge-table' })
-      )
+      await expect(client.delete({ id: '1' })).rejects.toBe(error)
     })
 
     it('takes no table argument', async () => {

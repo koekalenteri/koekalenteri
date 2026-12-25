@@ -331,7 +331,7 @@ describe('CustomDynamoClient against DynamoDB-local', () => {
       const item = row()
       await client.write(item)
 
-      await expect(client.delete({ id: item.id })).resolves.toBe(true)
+      await expect(client.delete({ id: item.id })).resolves.toBeUndefined()
       await expect(client.read<Row>({ id: item.id })).resolves.toBeUndefined()
     })
   })
