@@ -242,14 +242,14 @@ Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat
 **{t:results.conflictTitle}**, joka näyttää molemmat versiot ja kysyy, kumpi jää voimaan;
 **{t:results.conflictResolve}** tallentaa valinnat. Ikkuna kertoo, kuka on tallentanut tuloksen viimeksi, ja näyttää
 kummankin version tuloksen, pisteet ja ne rastit, joiden pisteet, nollan syy tai tuomari eroavat. Se näyttää myös,
-miten kierros päättyi, jos versiot eroavat siinä. Yhteen
+miten kierros päättyi ja kuka koiran tuomitsi, jos versiot eroavat niissä. Yhteen
 suorituspaikkaan rajatussa näkymässä se näyttää vain kyseisen suorituspaikan pisteet ja keskeytyksen ja kertoo,
 kuka on tallentanut ne viimeksi. Tallentajan nimi puuttuu, jos suorituspaikalla ei ole koiralle
 pisteitä tai jos ristiriita koskee keskeytystä, joka on jommassakummassa versiossa kirjattu muualle kuin
-kyseisen suorituspaikan rastille. Muut rivit on tallennettu jo silloin. Kun valitset tallennetun
-version, se näkyy rivillä heti ja omat muokkauksesi siltä riviltä poistuvat. Jos oman versiosi
+kyseisen suorituspaikan rastille. Muut rivit on tallennettu jo silloin. Kun tallennat valinnan ja
+valittuna on tallennettu versio, se näkyy rivillä heti ja omat muokkauksesi siltä riviltä poistuvat. Jos oman versiosi
 tallennus epäonnistuu, ikkuna jää auki niiden koirakoiden osalta ja syötetyt pisteet säilyvät; jos koirakko on sillä välin
-kirjattu muualla taas toisin, ikkuna näyttää uuden version. Kun valitset oman versiosi, tallentuvat muokkauksesi ja tallennetun version
+kirjattu muualla taas toisin, ikkuna näyttää uuden version. Jos valittuna on oma versiosi, tallentuvat muokkauksesi ja tallennetun version
 muut pisteet.
 
 Koko kierroksen tallennus ei muuta rastin kirjaajaa eikä tallennusaikaa, jos rastin tieto ei muutu.

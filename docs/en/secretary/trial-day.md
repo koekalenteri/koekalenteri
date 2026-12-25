@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: eb8575
+sourceHash: 4cc2e7
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -236,14 +236,14 @@ Saves by another secretary reach the page by themselves. If you are editing a do
 the dialog **{t:results.conflictTitle}**, which shows both versions and asks which one stands;
 **{t:results.conflictResolve}** saves the choices. The dialog says who saved the result last, and shows
 each version's result and points and the exercises whose score, reason for a zero or judge differs. It also
-shows how the round ended, if the versions differ in that. In a view narrowed
+shows how the round ended and who judged the dog, if the versions differ in those. In a view narrowed
 to one post it shows only that post's scores and interruption, and says who saved those last. No name is given
 when the post has no score for the dog, or when the versions differ on an interruption that either of them has
 recorded somewhere other than at an exercise of that post. The other rows
-have already been saved by then. When you pick the stored version, the row shows it at once and your own
-changes to that row are gone. If saving your own version fails, the dialog stays open for those dogs and the entered scores are kept; if the dog has
-meanwhile been recorded differently elsewhere again, the dialog shows the new version. When you pick your
-own version, your edit and the other scores of the stored version are saved.
+have already been saved by then. When you save the choice with the stored version picked, the row shows
+it at once and your own changes to that row are gone. If saving your own version fails, the dialog stays open for those dogs and the entered scores are kept; if the dog has
+meanwhile been recorded differently elsewhere again, the dialog shows the new version. If your own version is
+picked, your edit and the other scores of the stored version are saved.
 
 A save of the whole round does not change who recorded an exercise, or when, if what the exercise says stays
 the same.

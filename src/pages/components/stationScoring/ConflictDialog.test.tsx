@@ -118,11 +118,46 @@ describeWithTranslations('fi', () => {
         '15 p · Rasti 1: 15 p (tuomari Tuomari 2)',
       ],
       [
+        'that only one of them names the judge of an exercise',
+        { points: 15, tasks: [task(1, 15, { judge: first })] },
+        { points: 15, tasks: [task(1, 15)] },
+        '15 p · Rasti 1: 15 p (tuomari Tuomari 1)',
+        '15 p · Rasti 1: 15 p (tuomari –)',
+      ],
+      [
+        'the judge of both parts of an exercise once',
+        { points: 15, tasks: [task(1, 8, { judge: first }), task(1, 7, { judge: first, part: 1 })] },
+        { points: 15, tasks: [task(1, 8, { judge: second }), task(1, 7, { judge: second, part: 1 })] },
+        '15 p · Rasti 1: 8 + 7 p (tuomari Tuomari 1)',
+        '15 p · Rasti 1: 8 + 7 p (tuomari Tuomari 2)',
+      ],
+      [
+        'no judge where each part has the same one in both',
+        { points: 15, tasks: [task(1, 8, { judge: first }), task(1, 7, { judge: second, part: 1 })] },
+        { points: 14, tasks: [task(1, 8, { judge: first }), task(1, 6, { judge: second, part: 1 })] },
+        '15 p · Rasti 1: 8 + 7 p',
+        '14 p · Rasti 1: 8 + 6 p',
+      ],
+      [
         'how the round ended',
         { elimination: { exercise: 2, fault: 'hardMouth' }, points: 15, result: 'ALO0', tasks: [task(1, 15)] },
         { points: 15, result: 'ALO0', retirement: { cause: 'judgeStopped', exercise: 2 }, tasks: [task(1, 15)] },
         'ALO0 · 15 p · Riistan vahingoittaminen',
         'ALO0 · 15 p · Tuomari keskeytti kokeen',
+      ],
+      [
+        'no ending where both have the same one',
+        { elimination: { exercise: 2, fault: 'hardMouth' }, points: 15, result: 'ALO0' },
+        { elimination: { exercise: 2, fault: 'hardMouth' }, points: 10, result: 'ALO0' },
+        'ALO0 · 15 p',
+        'ALO0 · 10 p',
+      ],
+      [
+        'an ending only one of them has, without its exercise',
+        { elimination: { exercise: 2, fault: 'hardMouth' }, points: 15, result: 'ALO0' },
+        { points: 15, result: 'ALO3' },
+        'ALO0 · 15 p · Riistan vahingoittaminen',
+        'ALO3 · 15 p',
       ],
       [
         'the exercise the round ended at',
@@ -145,6 +180,13 @@ describeWithTranslations('fi', () => {
         'ALO- · Ohjaaja keskeytti (Olisi vielä voinut sijoittua palkintosijoille)',
         'ALO0 · Ohjaaja keskeytti',
       ],
+      [
+        'only the exercises where a prize was in reach in both',
+        { result: 'ALO-', retirement: { cause: 'handlerChoice', couldStillHavePlaced: true, exercise: 1 } },
+        { result: 'ALO-', retirement: { cause: 'handlerChoice', couldStillHavePlaced: true, exercise: 2 } },
+        'ALO- · Ohjaaja keskeytti (Rasti 1)',
+        'ALO- · Ohjaaja keskeytti (Rasti 2)',
+      ],
       ['a version that holds nothing', { points: 15 }, {}, '15 p', 'ei kirjausta'],
     ])('shows %s', (_what, stored, submitted, storedText, submittedText) => {
       renderVersions(stored, submitted)
@@ -158,6 +200,13 @@ describeWithTranslations('fi', () => {
 
       expect(screen.getByLabelText('Tallennettu: ALO1 · tuomari Tuomari 1')).toBeInTheDocument()
       expect(screen.getByLabelText('Sinun: ALO1 · tuomari Tuomari 2')).toBeInTheDocument()
+    })
+
+    it('names no judge where the same one gave both results', () => {
+      renderVersions({ judge: first, result: 'ALO1' }, { judge: first, result: 'ALO2' }, 'NOME-B')
+
+      expect(screen.getByLabelText('Tallennettu: ALO1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Sinun: ALO2')).toBeInTheDocument()
     })
   })
 
