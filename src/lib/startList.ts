@@ -6,7 +6,7 @@ import type { PublicRegistration } from '../types/Registration'
 import { dayParts } from './day'
 import { formatDogName } from './dog'
 import { classLabel } from './event'
-import { formatResultMarks, shownTotals } from './results'
+import { formatCertificate, formatResultMarks, shownTotals } from './results'
 
 /**
  * The response header that carries a fetched start list's version: the server time taken just
@@ -110,7 +110,9 @@ export function startListSpreadsheetRows(
             registration.result ?? '',
             ...totalsCells(registration),
             // Koiranet keeps these apart from the result, and so does the sheet someone types into it.
-            formatResultMarks(registration.marks, t),
+            [formatCertificate(registration.certificate, t), formatResultMarks(registration.marks, t)]
+              .filter(Boolean)
+              .join(' '),
             registration.placement ?? '',
           ]
     ),

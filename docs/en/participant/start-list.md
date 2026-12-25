@@ -5,7 +5,7 @@ order: 30
 covers:
   - src/pages/StartListPage.tsx
   - src/pages/startListPage/**
-sourceHash: 362522
+sourceHash: ee710c
 ---
 
 The start list is the trial's public page, where the organizer publishes the participants, the
@@ -106,7 +106,9 @@ final while another is still alphabetical.
 Once the organizer has published a class's results, the last line of each dog's row is its
 result: the class and the prize, AVO1 for example, or a nought or a dash as the rules say. If the
 judge stopped the trial, an injured or ill dog's included, the result carries the mark
-*{t:results.marks.interrupted}* after it. A handler's own withdrawal carries none. In a working test (NOWT)
+*{t:results.marks.interrupted}* after it. A handler's own withdrawal carries none. A dog with a
+certificate has *{t:results.certificates.cert}*, or with a reserve certificate
+*{t:results.certificates.resCert}*, after its result. In a working test (NOWT)
 the result is followed by the dog's points out of the round's maximum and the percentage as a whole
 number, for example *AVO1 65/80 pts 81%*. A round that ended early shows the points earned until
 then, after the nought or the dash. A dog that earned a prize also shows its rank in its class that

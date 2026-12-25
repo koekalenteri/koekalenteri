@@ -691,6 +691,8 @@ export interface JsonPublicRegistration {
    * judge stopped (KOE-1300). Absent rather than empty when there is nothing to add.
    */
   marks?: ResultMark[]
+  /** Published with the result and only where it is: SERT (`cert`) or vara-SERT (`resCert`), KOE-1704. */
+  certificate?: Certificate
   /**
    * Published with the result of an event type scored at posts: the points the dog earned against its
    * whole round, also for a round that ended early (KOE-1673). `percentage` is unrounded, as stored.
