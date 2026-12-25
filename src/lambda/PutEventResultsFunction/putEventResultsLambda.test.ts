@@ -795,6 +795,64 @@ describe('putEventResultsLambda', () => {
     })
   })
 
+  // As the body arrives: today's screens send none of the three, the certificate's own field sends true or false.
+  describe('the certificates and the notes (KOE-1704)', () => {
+    const at = '2026-09-12T08:00:00.000Z'
+    const kept = { cert: true, notes: 'hieno työ' }
+    const storedWith = (extra: object, eventClass: JsonRegistration['class'] = 'VOI') =>
+      storeRows([
+        {
+          ...registration('reg-1', eventClass),
+          eventResult: {
+            tasks: scores(17, 17, 17, 17).map((task) => ({ ...task, updatedAt: at, updatedBy: 'x' })),
+            updatedAt: at,
+            updatedBy: 'x',
+            ...extra,
+          },
+        },
+      ])
+    const save = (eventResult: object, stationId?: string) =>
+      putEventResultsLambda(apiEvent([{ basedOn: at, eventResult, id: 'reg-1', ...(stationId ? { stationId } : {}) }]))
+
+    it('keeps them on a save that does not carry them, of the whole round or of one post', async () => {
+      storedWith(kept)
+      await save({ tasks: scores(18, 17, 17, 17) })
+      expect(savedResult()).toMatchObject({ ...kept, points: 69 })
+
+      storedWith(kept)
+      await save({ cert: false, notes: '', tasks: scores(18) }, 'post-1')
+      expect(savedResult()).toMatchObject({ ...kept, points: 69 })
+    })
+
+    it('takes a certificate off the row by false', async () => {
+      storedWith(kept)
+
+      await save({ cert: false, tasks: scores(17, 17, 17, 17) })
+
+      expect(savedResult()).not.toHaveProperty('cert')
+      expect(savedResult()).toMatchObject({ notes: kept.notes })
+    })
+
+    it('reads a value of another type as left out', async () => {
+      storedWith(kept)
+
+      await save({ cert: null, notes: null, resCert: 'true', tasks: scores(18, 17, 17, 17) })
+
+      expect(savedResult()).toMatchObject(kept)
+      expect(savedResult()).not.toHaveProperty('resCert')
+    })
+
+    it('refuses one in AVO, and writes nothing', async () => {
+      storedWith({}, 'AVO')
+
+      const request = save({ cert: true, tasks: scores(17, 17, 17, 17) })
+
+      await expect(request).rejects.toMatchObject({ statusCode: 422 })
+      await expect(request).rejects.toThrow('A certificate is not awarded in NOWT AVO')
+      expect(mockWrittenResult).not.toHaveBeenCalled()
+    })
+  })
+
   describe('a post that is the whole trial', () => {
     const judge = { id: 123, name: 'Tuomari' }
     const nomeB = { ...nowtEvent, eventType: 'NOME-B', stations: undefined }

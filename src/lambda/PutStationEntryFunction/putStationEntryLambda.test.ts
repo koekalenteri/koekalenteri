@@ -761,6 +761,87 @@ describe('putStationEntryLambda', () => {
     expect(mockReadEventRegistrations).toHaveBeenCalledWith('event-1', true)
   })
 
+  // KOE-1704: a post's save used to wipe them, and may neither change nor show them.
+  describe("the secretary's certificate and notes on the stored row", () => {
+    const at = '2026-09-12T08:00:00.000Z'
+    const own = { notes: 'hieno työ', resCert: true }
+    const sent = { cert: true, notes: 'ei rastin asia', resCert: false }
+    /** The whole answer, so a field of the row that reached the link would fail it. */
+    const expectAnswer = (status: number, body: object) =>
+      expect(mockResponse).toHaveBeenLastCalledWith(status, body, expect.anything())
+
+    it('stay on a scored round, and do not reach the answer', async () => {
+      const task = { exercise: 1, part: 0, points: 12, updatedAt: at, updatedBy: 'x' }
+      storeRows([{ ...registration('reg-1'), eventResult: { ...own, tasks: [task], updatedAt: at, updatedBy: 'x' } }])
+      const tasks = [{ exercise: 1, points: 17 }]
+
+      await putStationEntryLambda(apiEvent([{ basedOn: 'older', eventResult: { ...sent, tasks }, id: 'reg-1' }]))
+      const { updatedBy: _by, ...shownTask } = task
+      expectAnswer(409, {
+        conflicts: [
+          {
+            id: 'reg-1',
+            stationId: 'post-1',
+            stored: { tasks: [shownTask], updatedAt: at },
+            submitted: {
+              tasks: [{ exercise: 1, part: 0, points: 17, updatedAt: expect.any(String) }],
+              updatedAt: expect.any(String),
+            },
+          },
+        ],
+        error: 'resultConflict',
+        saved: [],
+        unchanged: [],
+      })
+
+      await putStationEntryLambda(apiEvent([{ basedOn: at, eventResult: { ...sent, tasks }, id: 'reg-1' }]))
+      expect(registrations.resultOf('reg-1')).toMatchObject({ ...own, tasks: [{ points: 17 }] })
+      expect(registrations.resultOf('reg-1')).not.toHaveProperty('cert')
+      const saved = {
+        tasks: [{ exercise: 1, part: 0, points: 17, updatedAt: expect.any(String) }],
+        updatedAt: expect.any(String),
+      }
+      expectAnswer(200, { conflicts: [], saved: [{ eventResult: saved, id: 'reg-1' }], unchanged: [] })
+    })
+
+    it('stay where the post is the whole trial, and do not reach the answer', async () => {
+      const nomeA = asJsonConfirmedEvent({
+        classes: [],
+        eventType: 'NOME-A',
+        id: 'event-1',
+        organizer: { id: 'org-1', name: 'Org' },
+        startDate: '2026-09-12',
+      })
+      mockGetLiveEvent.mockResolvedValue(nomeA)
+      mockGetEvent.mockResolvedValue(nomeA)
+      mockGetParam.mockImplementation((_event, name: string) => (name === 'eventId' ? 'event-1' : '1'))
+      storeRows([
+        {
+          ...registration('reg-1'),
+          class: undefined,
+          eventResult: { ...own, result: 'NOME-A2', updatedAt: at, updatedBy: 'x' },
+        },
+      ])
+      const token = getStationEntryToken('event-1', { id: '1' })
+      const saveAs = (basedOn: string) =>
+        putStationEntryLambda(apiEvent([{ basedOn, eventResult: { ...sent, resultCode: '1' }, id: 'reg-1' }], token))
+
+      await saveAs('older')
+      const answered = { result: 'NOME-A1', updatedAt: expect.any(String) }
+      expectAnswer(409, {
+        conflicts: [{ id: 'reg-1', stationId: '1', stored: { result: 'NOME-A2', updatedAt: at }, submitted: answered }],
+        error: 'resultConflict',
+        saved: [],
+        unchanged: [],
+      })
+
+      await saveAs(at)
+      expect(registrations.resultOf('reg-1')).toMatchObject(own)
+      expect(registrations.resultOf('reg-1')).not.toHaveProperty('cert')
+      expectAnswer(200, { conflicts: [], saved: [{ eventResult: answered, id: 'reg-1' }], unchanged: [] })
+    })
+  })
+
   it('saves a round-ending outcome that arrives without a score', async () => {
     await putStationEntryLambda(
       apiEvent([{ eventResult: { retirement: { cause: 'injury', exercise: 1 }, tasks: [] }, id: 'reg-1' }])

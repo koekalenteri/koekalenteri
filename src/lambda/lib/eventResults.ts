@@ -13,7 +13,7 @@ import type {
 import { createHash } from 'node:crypto'
 import { resultRecomputedAudit, resultSavedAudit } from '../../lib/audit'
 import { objectsDiffer } from '../../lib/diff'
-import { formatTypeOf } from '../../lib/event'
+import { classAwardsCertificates, formatTypeOf } from '../../lib/event'
 import { formatPoints, isOnPointStep, pointStep } from '../../lib/exerciseScoring'
 import { makeArray } from '../../lib/judge'
 import { isResultsLocked } from '../../lib/kennelliittoResults'
@@ -107,6 +107,8 @@ const auditResultText = (eventResult: JsonEventResult, eventType: string, eventC
     const points = formatPoints(eventResult.points, 'fi')
     parts.push(eventResult.maxPoints ? `${points}/${formatPoints(eventResult.maxPoints, 'fi')} p` : `${points} p`)
   }
+  if (eventResult.cert) parts.push('SERT')
+  if (eventResult.resCert) parts.push('vara-SERT')
   if (eventResult.elimination) {
     parts.push(`hylkäävä virhe: ${ELIMINATING_FAULT_TEXT[eventResult.elimination.fault]}`)
   }
@@ -422,8 +424,8 @@ const atPost = (outcomes: RoundOutcomes, stationId: string): RoundOutcomes => ({
 /**
  * What a tokenized station link may write: its post's scores and the outcome that ended the round, where
  * it is the post's own (`postOutcomes`). The event secretary's endpoint shares the classification but not
- * this rule, and may change any outcome. The whole-round fields, cert and notes, are the secretary's, and
- * are dropped here the same way the merge drops tasks of the exercises done at other posts. Except where
+ * this rule, and may change any outcome. The whole-round fields, the certificates and the notes, are the
+ * secretary's: they are dropped here, and the stored ones stand (`withSecretaryFields`). Except where
  * there is no round to score: a qualitative type's post *is* the whole trial, and its recording is the
  * judge's decision and who made it, so those two go through. Scoped against each reading of the dog the
  * classification makes, since what the outcome may be depends on the one stored (KOE-1490).
@@ -453,6 +455,41 @@ export const stationScopedSubmission = (
     stationId,
     ...(submission.basedOn ? { basedOn: submission.basedOn } : {}),
     ...(submission.outcomeBasedOn ? { outcomeBasedOn: submission.outcomeBasedOn } : {}),
+  }
+}
+
+/** The fields of a result that are the event secretary's, whichever way the trial is scored. */
+type SecretaryFields = Pick<SubmittedEventResult, 'cert' | 'notes' | 'resCert'>
+
+/**
+ * What a save leaves of one such field: the stored value where it sends none. A false or an empty text
+ * clears the value and is stored as no field at all, so where nothing is stored it changes nothing.
+ */
+const leftOfField = <T extends boolean | string>(sent: T | undefined, stored: T | undefined): T | undefined => {
+  if (sent) return sent
+  return sent === undefined || !stored ? stored : undefined
+}
+
+/**
+ * The submission with the certificates and the notes it leaves on the dog (KOE-1704). A field left out
+ * keeps the stored value: the row is built from the submission alone, so it would be wiped otherwise. A
+ * post's save never sets or clears them, by the station's link or in the secretary's view of the post.
+ */
+const withSecretaryFields = (submission: ResultSubmission, stored: SecretaryFields | undefined): ResultSubmission => {
+  const { cert: _cert, notes: _notes, resCert: _resCert, ...rest } = submission.eventResult
+  const sent: SecretaryFields = submission.stationId ? {} : submission.eventResult
+  const cert = leftOfField(sent.cert, stored?.cert)
+  const notes = leftOfField(sent.notes, stored?.notes)
+  const resCert = leftOfField(sent.resCert, stored?.resCert)
+
+  return {
+    ...submission,
+    eventResult: {
+      ...rest,
+      ...(cert === undefined ? {} : { cert }),
+      ...(notes === undefined ? {} : { notes }),
+      ...(resCert === undefined ? {} : { resCert }),
+    },
   }
 }
 
@@ -674,28 +711,51 @@ const unofferedTask = (
 }
 
 /**
+ * The certificate a submission brings that the dog cannot have (KOE-1704), as `unofferedValue` words it:
+ * one where its class awards none, or both, since the certificate is the winner's and the reserve
+ * certificate the second dog's (§3.4, §5.4.1). The prize, the number of dogs and the retrieves are not
+ * asked: the judge decides on those, and the entry screen only warns.
+ */
+const unofferedCertificate = (
+  { cert, resCert }: SecretaryFields,
+  stored: SecretaryFields | undefined,
+  { eventType }: JsonConfirmedEvent,
+  eventClass: JsonRegistration['class']
+): string | undefined => {
+  const brought = (cert && !stored?.cert) || (resCert && !stored?.resCert)
+  if (!brought) return undefined
+  if (!classAwardsCertificates({ eventType }, eventClass)) {
+    return `A certificate is not awarded in ${[eventType, eventClass].filter(Boolean).join(' ')}`
+  }
+  return cert && resCert ? 'A dog is awarded a certificate or a reserve certificate, not both' : undefined
+}
+
+/**
  * The first value a submission brings that no entry screen offers (KOE-1708), or none: a retirement the
  * format does not have, a withheld laatuarvostelu but on a NOME-A judge's stop, an outcome at an exercise the
- * dog's round lacks, a zero's reason on other points, a recall outside ALO. The rules are in `src/lib`, where
- * the screens read the same ones; the recall's is the server's alone, since no screen offers a recall. A value
- * already stored is not brought: the screens send the whole edit, so a row from before a rule, or from before a
- * change of the posts, stands while it is sent back unchanged.
+ * dog's round lacks, a certificate the dog cannot have (`unofferedCertificate`), a zero's reason on other
+ * points, a recall outside ALO. The rules are in `src/lib`, where the screens read the same ones; the recall's
+ * is the server's alone, since no screen offers a recall. A value already stored is not brought: the screens
+ * send the whole edit, so a row from before a rule, or from before a change of the posts,
+ * stands while it is sent back unchanged.
  */
 const unofferedValue = (
   confirmedEvent: JsonConfirmedEvent,
   registration: JsonRegistration,
-  { tasks, ...outcomes }: ResultSubmission['eventResult']
+  { tasks, ...result }: ResultSubmission['eventResult']
 ): string | undefined => {
   const stored = registration.eventResult
   const recallable = mayBeRecalled(confirmedEvent, registration.class)
   const inTasks = (tasks ?? []).flatMap((task) => unofferedTask(task, stored?.tasks ?? [], recallable) ?? [])
   return (
     unofferedOutcome(
-      outcomes,
+      result,
       stored,
       formatTypeOf(confirmedEvent),
       exercisePostsOf(dogRound(confirmedEvent, rotationDogOf(registration)))
-    ) ?? inTasks.at(0)
+    ) ??
+    unofferedCertificate(result, stored, confirmedEvent, registration.class) ??
+    inTasks.at(0)
   )
 }
 
@@ -728,7 +788,8 @@ interface SubmissionContext {
  * What a submission turns out to be against this reading of its dog, refused where it cannot be read as a
  * result of the dog at all. What it brings that no screen offers is asked as it arrives (`planReceived`).
  * A post's submission is resolved and scoped against the same reading: the outcome it leaves depends on the
- * one stored (`stationScopedSubmission`, `withStoredOutcome`).
+ * one stored (`stationScopedSubmission`, `withStoredOutcome`). So do the certificates and the notes any
+ * submission leaves (`withSecretaryFields`).
  */
 const planSubmission = (
   { confirmedEvent, stationId, timestamp, userName }: SubmissionContext,
@@ -736,7 +797,8 @@ const planSubmission = (
   received: ResultSubmission
 ): PlannedSubmission => {
   if (!registration) throw new LambdaError(404, `Registration '${received.id}' not found`)
-  const submission = stationId ? stationScopedSubmission(received, stationId, confirmedEvent, registration) : received
+  const scoped = stationId ? stationScopedSubmission(received, stationId, confirmedEvent, registration) : received
+  const submission = withSecretaryFields(scoped, registration.eventResult)
 
   // A reserve never called up and a cancelled entry have no round to record. The views do not offer
   // them a row, so this is a client working from a list that has moved on since it loaded — refusing
@@ -889,7 +951,8 @@ export const processResultSubmissions = async (
       user: userName,
     })
 
-    patches.push({ eventResult, id: submission.id })
+    const before = registration.eventResult
+    patches.push({ eventResult: before ? eventResultPatch(before, eventResult) : eventResult, id: submission.id })
     saved.push({ eventResult, id: submission.id })
   })
 
@@ -1001,9 +1064,9 @@ const droppedTasksBody = (plan: readonly RecomputedResult[]): ResultTasksDropped
 })
 
 /**
- * What a patch must say for the open pages to arrive at the stored result: a key the recompute left out
- * (a prize the round no longer supports, the totals of a round now incomplete) goes as `null`, which is
- * how a patch deletes, or the pages would go on showing it.
+ * What a patch must say for the open pages to arrive at the stored result: a key the save or the recompute
+ * left out (a certificate or an outcome cleared, a prize the round no longer supports, the totals of a
+ * round now incomplete) goes as `null`, which is how a patch deletes, or the pages would go on showing it.
  */
 const eventResultPatch = (stored: JsonEventResult, eventResult: JsonEventResult): Patch<JsonEventResult> => {
   const removed = Object.keys(stored).filter((key) => !Object.hasOwn(eventResult, key))

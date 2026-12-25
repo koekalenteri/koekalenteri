@@ -489,12 +489,30 @@ export const hasSharedReserveList = (eventType?: string | null) =>
   !!eventType && SHARED_RESERVE_EVENT_TYPES.has(eventType)
 
 /**
- * The event types that award certificates (KOE-1644): the A-trials and the WT trials. Kennelliitto's
- * format rows list "sert" and "vara sert" only for NOME-A and NOWT; a championship is the same format.
+ * The event types that award certificates (KOE-1644), each with the one class that does, or none where the
+ * type runs no classes: the A-trials (§3.4) and the VOI of the WT trials (§5.4.1, a Mock trial's §5.4.2).
+ * Kennelliitto's format rows list "sert" and "vara sert" only for NOME-A and NOWT; a championship is the
+ * same format.
  */
-const CERTIFICATE_EVENT_TYPES = new Set(['NOME-A', 'NOME-A SM', 'NOWT', 'NOWT SM'])
+const CERTIFICATE_CLASSES: ReadonlyMap<string, RegistrationClass | undefined> = new Map([
+  ['NOME-A', undefined],
+  ['NOME-A SM', undefined],
+  ['NOWT', 'VOI'],
+  ['NOWT SM', 'VOI'],
+])
 
-export const awardsCertificates = (eventType?: string | null) => !!eventType && CERTIFICATE_EVENT_TYPES.has(eventType)
+/** Whether some dog of the trial may be awarded a certificate; `classAwardsCertificates` answers for one dog. */
+export const awardsCertificates = (eventType?: string | null) => !!eventType && CERTIFICATE_CLASSES.has(eventType)
+
+/**
+ * Whether a dog of the class may be awarded a certificate or a reserve certificate (KOE-1704). Asked of the
+ * trial's own type, not of the format it follows (`formatTypeOf`): an unofficial trial awards none.
+ */
+export const classAwardsCertificates = ({ eventType }: Pick<FormatOwner, 'eventType'>, eventClass?: string | null) => {
+  if (!awardsCertificates(eventType)) return false
+  const awardingClass = CERTIFICATE_CLASSES.get(eventType)
+  return !awardingClass || awardingClass === eventClass
+}
 
 /**
  * Event types are official when the Kennel Club knows them, which the event type sync records in
