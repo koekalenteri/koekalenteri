@@ -6,6 +6,9 @@
 
 # build and test caches, per worktree
 /.cache/
+# Vitest bundles its config into a temporary file: beside the config when node_modules is the read-only
+# store. knip reads this file, and would report it as unused while the pre-commit hook's tests start.
+/vitest.config.mts.timestamp-*.mjs
 
 # output
 coverage
