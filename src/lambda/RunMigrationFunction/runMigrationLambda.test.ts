@@ -1296,6 +1296,27 @@ describe('runMigrationLambda', () => {
       warn.mockRestore()
     })
 
+    it('holds back only the migration that left the unreadable value, not another pending one', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const pending = new Set(['populateUpdatedAt', 'storeEventDaysAsKeys'])
+      mockReadApplied.mockResolvedValue(new Map([...hashes].filter(([name]) => !pending.has(name))))
+      mockReadAllEvents.mockResolvedValueOnce([{ id: 'event1', startDate: 'not-a-date', updatedAt: 'read' }])
+
+      await runMigrationLambda(directEvent)
+
+      expect(mockResponse).toHaveBeenCalledWith(
+        200,
+        [
+          { count: 0, name: 'populateUpdatedAt' },
+          { count: 0, name: 'storeEventDaysAsKeys', unreadable: 1, unreadableIds: ['event1'] },
+        ],
+        directEvent
+      )
+      expect(mockMarkApplied).toHaveBeenCalledTimes(1)
+      expect(mockMarkApplied).toHaveBeenCalledWith('populateUpdatedAt', 0, hashes.get('populateUpdatedAt'))
+      warn.mockRestore()
+    })
+
     const storedRegistration = () => ({
       dates: [{ date: '2026-05-31T21:00:00.000Z', time: 'ap' }],
       // A browser's local noon of the birth day, as the JSON reviver made of a bare day (KOE-1131).

@@ -242,9 +242,10 @@ and say which part of the aim the change serves when it adds something new.
   migration are read, and the registration table is read an event's rows at a time. Each table's
   migrations are recorded when that table's run has written every row.
 - A migration that left values it could not read answers with `unreadable`, the number of such rows, and
-  `unreadableIds`, the ids of the first 50 (`<eventId>/<id>` for a registration), logs the same ids and
-  is not recorded as applied, so the next deploy runs it again. The deploy step warns with the ids; its
-  log is public, so an answer never carries the value or another field of the row.
+  `unreadableIds`, the ids of the first 50 (`<eventId>/<id>` for a registration), and is not recorded
+  as applied, so the next deploy runs it again. The deploy step warns with the ids; its log is public,
+  so an answer never carries the value or another field of the row. The function's log names the rows
+  batch by batch (an event's registrations at a time), up to 50 a line.
   A migration that leaves rows it cannot decide about adds `skipped(rows, context)`: the run
   answers and logs their ids in one warning, and still records the migration.
 - A migration that decodes the old stored days does it with `legacyDecoder` (`legacyStoredEventDay`
