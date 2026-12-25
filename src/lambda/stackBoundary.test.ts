@@ -1,7 +1,8 @@
 import type { PolicyStatement } from './test-utils/templateRoles'
-import { readFileSync } from 'node:fs'
 import { buildTemplate } from './test-utils/builtTemplate'
-import { isRecord, listField, parseTemplate, recordField, templateEvaluator } from './test-utils/cloudFormation'
+import { isRecord, listField } from './test-utils/cloudFormation'
+import { deployed, deployedPolicy } from './test-utils/deployTemplate'
+import { covers, coversAction, MANAGED_POLICY_LIMIT, statementCovers } from './test-utils/iamMatch'
 import { attachedStatements, policyStatements, templateRoles } from './test-utils/templateRoles'
 
 /**
@@ -10,34 +11,12 @@ import { attachedStatements, policyStatements, templateRoles } from './test-util
  * which CI deploys, and against what the deploy role itself may do.
  */
 const stackTemplate = buildTemplate()
-const deployTemplate = parseTemplate(readFileSync('aws/github-deploy-role.yaml', 'utf8'))
 
 const STAGES = ['dev', 'test', 'prod']
 const IAM = 'arn:aws:iam::123456789012'
 const BOUNDARY = `${IAM}:policy/koekalenteri-stack-boundary`
 
-/** The deploy role's template as deployed with the parameters. */
-const deployed = (parameters: Record<string, string> = {}) =>
-  templateEvaluator(deployTemplate, 'koekalenteri-github-deploy', parameters)
-
-const boundaryDocument = deployed().evaluate(
-  recordField(recordField(deployed().resources, 'StackBoundary'), 'Properties').PolicyDocument
-)
-
-/**
- * Whether an IAM pattern covers a value. The value may be a pattern itself: its wildcards are compared
- * as plain characters, which only another wildcard covers.
- */
-const covers = (pattern: string, value: string) =>
-  new RegExp(`^${pattern.replaceAll(/[$()+.?[\\\]^{|}]/g, String.raw`\$&`).replaceAll('*', '.*')}$`).test(value)
-
-// IAM reads action names without regard to case, resources as written.
-const coversAction = (pattern: string, action: string) => covers(pattern.toLowerCase(), action.toLowerCase())
-
-const statementCovers = (statement: PolicyStatement, action: string, resource: string) =>
-  statement.actions.some((pattern) => coversAction(pattern, action)) &&
-  statement.resources.some((pattern) => covers(pattern, resource))
-
+const boundaryDocument = deployedPolicy('StackBoundary')
 const boundary = policyStatements(boundaryDocument, 'StackBoundary')
 
 /** The action and resource pairs the statements grant outside the boundary. */
@@ -206,9 +185,8 @@ describe('StackBoundary', () => {
     expect(actions.filter((action) => action.includes('*'))).toEqual(['amplify:*'])
   })
 
-  // https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html
   it('fits in a managed policy', () => {
-    expect(JSON.stringify(boundaryDocument).length).toBeLessThanOrEqual(6144)
+    expect(JSON.stringify(boundaryDocument).length).toBeLessThanOrEqual(MANAGED_POLICY_LIMIT)
   })
 })
 
