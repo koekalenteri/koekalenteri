@@ -11,8 +11,8 @@ import {
   heldTasks,
   isRecordedTask,
   isResultTasksDroppedBody,
+  lostExerciseBrought,
   mergeStationTasks,
-  namesLostExercise,
   outcomeDiffers,
   outcomeExercises,
   outcomeHeldElsewhere,
@@ -639,15 +639,17 @@ describe('outcomeDiffers', () => {
   })
 })
 
-describe('namesLostExercise', () => {
-  it('tells an exercise outside the round from one in it and from no place', () => {
+describe('lostExerciseBrought', () => {
+  it('tells an exercise outside the round from one in it, one stored already and no place', () => {
     const posts = ['post-1', 'post-2']
 
-    expect(namesLostExercise({ exercise: 3 }, posts)).toBe(true)
-    expect(namesLostExercise({ exercise: 2 }, posts)).toBe(false)
-    expect(namesLostExercise({}, posts)).toBe(false)
-    expect(namesLostExercise(undefined, posts)).toBe(false)
-    expect(namesLostExercise({ exercise: 1 }, [])).toBe(true)
+    expect(lostExerciseBrought({ exercise: 3 }, undefined, posts)).toBe(3)
+    expect(lostExerciseBrought({ exercise: 3 }, { exercise: 4 }, posts)).toBe(3)
+    expect(lostExerciseBrought({ exercise: 3 }, { exercise: 3 }, posts)).toBeUndefined()
+    expect(lostExerciseBrought({ exercise: 2 }, undefined, posts)).toBeUndefined()
+    expect(lostExerciseBrought({}, { exercise: 3 }, posts)).toBeUndefined()
+    expect(lostExerciseBrought(undefined, undefined, posts)).toBeUndefined()
+    expect(lostExerciseBrought({ exercise: 1 }, undefined, [])).toBe(1)
   })
 })
 

@@ -271,6 +271,12 @@ describe('eventResults', () => {
       ["a zero's reason on no points", trial('NOWT'), 'AVO', { tasks: [{ ...task(1, null), zeroFault: 'eyeWipe' }] }],
       ['a recall in VOI', trial('NOWT'), 'VOI', { tasks: [{ ...task(1, 10), recalled: true }] }],
       [
+        'a recall in VOI in the second task sent',
+        trial('NOWT'),
+        'VOI',
+        { tasks: [task(1, 15), { ...task(2, 10), recalled: true }] },
+      ],
+      [
         'a retirement at an exercise the round does not have',
         trial('NOWT'),
         'AVO',
@@ -357,6 +363,15 @@ describe('eventResults', () => {
         expect(savedResult()).toMatchObject({ judge, result: 'NOU0', retirement: stop })
       })
 
+      it("is no cover for a stop in a NOU row with the handler's withdrawal", async () => {
+        await expect(
+          save(trial('NOU'), dog(undefined, { result: 'NOU0', retirement: withdrawal }), {
+            resultCode: '0',
+            retirement: stop,
+          })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
       it('lets the stop of a NOU row be cleared', async () => {
         await save(trial('NOU'), stopped, { resultCode: '1' })
 
@@ -400,6 +415,31 @@ describe('eventResults', () => {
         ).rejects.toMatchObject({ status: 422 })
       })
 
+      it('is no cover for a recall at another exercise', async () => {
+        await expect(
+          save(trial('NOWT'), dog('VOI', { tasks: [taskStored({ recalled: true })] }), {
+            tasks: [
+              { ...task(1, 10), recalled: true },
+              { ...task(2, 10), recalled: true },
+            ],
+          })
+        ).rejects.toMatchObject({ status: 422 })
+      })
+
+      it('leaves a reason stored on one half of a split exercise while the round is saved', async () => {
+        const event = asJsonConfirmedEvent({ ...trial('NOWT'), stations: [{ ...stations[0], parts: 2 }] })
+        const half = { ...task(1, 5), part: 1, zeroFault: 'eyeWipe' as const }
+
+        await save(event, dog('AVO', { tasks: [taskStored({ points: 6 }), { ...half, ...version }] }), {
+          tasks: [task(1, 7), half],
+        })
+
+        expect(savedResult().tasks).toEqual([
+          expect.objectContaining({ part: 0, points: 7 }),
+          expect.objectContaining({ part: 1, points: 5, zeroFault: 'eyeWipe' }),
+        ])
+      })
+
       const gone = { ...injury, exercise: 9 }
 
       it('leaves a retirement at an exercise a change of layout took away, and refuses it at another the round lacks', async () => {
@@ -432,7 +472,7 @@ describe('eventResults', () => {
       })
 
       // The secretary's view of post 2 sends back the retirement stored at an exercise a change of the posts took
-      // away. No post does that exercise, so clearing it moves no post's version, and only this check sees it.
+      // away. No post does that exercise, so clearing it moves no post's version: the outcome's own base tells.
       it('reports a value cleared while the batch was being written as a conflict, the other dogs written', async () => {
         const read = [{ ...dog('AVO'), id: 'reg-2' }, dog('AVO', { retirement: gone, tasks: [] })]
         const cleared = { tasks: [], updatedAt: 't1', updatedBy: 'Toinen' }
@@ -444,7 +484,12 @@ describe('eventResults', () => {
           read,
           [
             { eventResult: { tasks: [task(2, 15)] }, id: 'reg-2', stationId: 'post-2' },
-            { eventResult: { retirement: gone, tasks: [task(2, 12)] }, id: 'reg-1', stationId: 'post-2' },
+            {
+              eventResult: { retirement: gone, tasks: [task(2, 12)] },
+              id: 'reg-1',
+              outcomeBasedOn: { retirement: gone },
+              stationId: 'post-2',
+            },
           ],
           'Sihteeri'
         )

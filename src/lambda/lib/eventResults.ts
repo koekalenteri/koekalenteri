@@ -38,8 +38,8 @@ import {
   exercisePostsOf,
   holdsScore,
   isRecordedTask,
+  lostExerciseBrought,
   mergeStationTasks,
-  namesLostExercise,
   outcomeDiffers,
   outcomeExercises,
   outcomeHeldElsewhere,
@@ -631,14 +631,10 @@ const unofferedOutcome = (
   if (cause && cause !== stored?.retirement?.cause && !retirementCauses(formatType).includes(cause)) {
     return `Retirement cause '${cause}' is not valid for ${formatType}`
   }
-  const pairs = [
-    [elimination, stored?.elimination],
-    [retirement, stored?.retirement],
-  ]
-  const lost = pairs.find(
-    ([place, before]) => place?.exercise !== before?.exercise && namesLostExercise(place, exercisePosts)
-  )
-  return lost && `Exercise ${lost[0]?.exercise} the round ended at is not part of the round`
+  const lost =
+    lostExerciseBrought(elimination, stored?.elimination, exercisePosts) ??
+    lostExerciseBrought(retirement, stored?.retirement, exercisePosts)
+  return lost === undefined ? undefined : `Exercise ${lost} the round ended at is not part of the round`
 }
 
 /** What a task brings that no score of the dog's class can hold, as `unofferedValue` words it. */
@@ -754,42 +750,18 @@ const planSubmission = (
   }
 }
 
-/** Why a planned save may not be written (`unofferedValue`). A retry or a conflict writes nothing to refuse. */
-const unofferedInSave = (
-  { confirmedEvent }: SubmissionContext,
-  { outcome, registration, submission }: PlannedSubmission
-): string | undefined =>
-  outcome.kind === 'save' ? unofferedValue(confirmedEvent, registration, submission.eventResult) : undefined
-
-/** The plan of a submission as it arrives: one that brings a value no screen offers is refused. */
+/** The plan of a submission as it arrives: a save that brings a value no screen offers is refused (`unofferedValue`). */
 const planReceived = (
   context: SubmissionContext,
   registration: JsonRegistration | undefined,
   received: ResultSubmission
 ): PlannedSubmission => {
   const planned = planSubmission(context, registration, received)
-  const unoffered = unofferedInSave(context, planned)
+  const unoffered =
+    planned.outcome.kind === 'save' &&
+    unofferedValue(context.confirmedEvent, planned.registration, planned.submission.eventResult)
   if (unoffered) throw new LambdaError(422, unoffered)
   return planned
-}
-
-/**
- * The plan against the dog as read again after a lost write. A value that was stored when the submission
- * arrived may be gone by now, and is then a conflict with what is stored, not a refusal, since other dogs of
- * the batch may be written. The case is a retirement at an exercise a change of the posts took away, sent back
- * by the secretary's view of a post while another secretary clears it: that moves no post's version
- * (`outcomeExercises`), so the plan alone would write the cleared retirement back.
- */
-const planAgain = (
-  context: SubmissionContext,
-  registration: JsonRegistration | undefined,
-  received: ResultSubmission
-): PlannedSubmission => {
-  const planned = planSubmission(context, registration, received)
-  const { outcome } = planned
-  const stored = planned.registration.eventResult
-  if (outcome.kind !== 'save' || !stored || !unofferedInSave(context, planned)) return planned
-  return { ...planned, outcome: { kind: 'conflict', stored, submitted: outcome.eventResult } }
 }
 
 /**
@@ -813,7 +785,7 @@ const settleSubmission = async (
       exhausted: (error) => error,
       initial: planned,
       maxAttempts: RESULTS_WRITE_ATTEMPTS,
-      reread: async () => planAgain(context, await readRegistration(eventId, received.id, true), received),
+      reread: async () => planSubmission(context, await readRegistration(eventId, received.id, true), received),
       work: async (current: PlannedSubmission) => {
         const { outcome, registration } = current
         if (outcome.kind === 'save') {

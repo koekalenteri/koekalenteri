@@ -97,11 +97,18 @@ export const endedAtExercise = (
   return exercise !== undefined && exercise <= exercisePosts.length ? exercise : undefined
 }
 
-/** Whether an outcome names an exercise the dog's round does not have: no place on offer (`endedAtExercise`). */
-export const namesLostExercise = (
+/**
+ * The exercise an outcome names that the dog's round does not have (`endedAtExercise`) and that is not stored so
+ * already, or none (KOE-1708). The entry screens leave it out of a save and the server refuses it.
+ */
+export const lostExerciseBrought = (
   place: Pick<EventResultRetirement, 'exercise'> | undefined,
+  stored: Pick<EventResultRetirement, 'exercise'> | undefined,
   exercisePosts: readonly string[]
-): boolean => place?.exercise !== undefined && endedAtExercise(place, exercisePosts) === undefined
+): number | undefined => {
+  const exercise = place?.exercise
+  return exercise === stored?.exercise || endedAtExercise(place, exercisePosts) !== undefined ? undefined : exercise
+}
 
 /**
  * Whether a round's ending is not for a post doing these exercises to set (KOE-1615): one is recorded and
@@ -135,9 +142,13 @@ export const outcomeDiffers = (a: ComparedOutcome | undefined, b: ComparedOutcom
     { elimination: b?.elimination, retirement: b?.retirement }
   )
 
-/** The place without an exercise the round no longer has: what it says of the cause or the fault stays. */
-const withoutLostExercise = <T extends { exercise?: number }>(place: T, exercisePosts: readonly string[]) => {
-  if (!namesLostExercise(place, exercisePosts)) return place
+/** The place without a lost exercise it brings: what it says of the cause or the fault stays. */
+const withoutLostExercise = <T extends { exercise?: number }>(
+  place: T,
+  stored: { exercise?: number } | undefined,
+  exercisePosts: readonly string[]
+) => {
+  if (lostExerciseBrought(place, stored, exercisePosts) === undefined) return place
   const { exercise: _lost, ...rest } = place
   return rest
 }
@@ -145,19 +156,16 @@ const withoutLostExercise = <T extends { exercise?: number }>(place: T, exercise
 /**
  * The outcome of an edit as a save sends it (KOE-1708). A change of the posts may take the exercise an
  * unsaved outcome names out of the dog's round: the outcome then goes without a place, as the control shows
- * it, since the server refuses a new one there. The stored outcome sent back unchanged goes as it is.
+ * it, since the server refuses a new one there.
  */
 export const outcomeToSave = (
   { elimination, retirement }: RoundOutcome,
   stored: RoundOutcome | undefined,
   exercisePosts: readonly string[]
-): RoundOutcome => {
-  if (!outcomeDiffers({ elimination, retirement }, stored)) return { elimination, retirement }
-  return {
-    elimination: elimination && withoutLostExercise(elimination, exercisePosts),
-    retirement: retirement && withoutLostExercise(retirement, exercisePosts),
-  }
-}
+): RoundOutcome => ({
+  elimination: elimination && withoutLostExercise(elimination, stored?.elimination, exercisePosts),
+  retirement: retirement && withoutLostExercise(retirement, stored?.retirement, exercisePosts),
+})
 
 /**
  * The exercises whose stamps a change of outcome renews (KOE-1703): every exercise of a post the outcome
