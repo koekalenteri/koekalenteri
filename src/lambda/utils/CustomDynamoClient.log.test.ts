@@ -161,7 +161,6 @@ describe('CustomDynamoClient log lines', () => {
   it.each(calls)('%s (%#) logs no value of the row when it fails', async (_method, Command, call) => {
     send.mockRejectedValue(new Error('The conditional request failed'))
 
-    // A delete answers false, the rest reject.
     await call().catch((error: unknown) => error)
 
     expect(send).toHaveBeenCalledWith(expect.any(Command))

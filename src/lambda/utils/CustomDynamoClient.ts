@@ -69,6 +69,20 @@ const BATCH_WRITE_CHUNK_SIZE = 25
 const BATCH_MAX_ATTEMPTS = 5
 const BATCH_RETRY_BASE_MS = 50
 
+/** How a batch that DynamoDB only partly processed is told of: the log line, and the error up to the table. */
+interface BatchTexts {
+  error: string
+  warning: string
+}
+const BATCH_READ_TEXTS: BatchTexts = {
+  error: 'keys of a batch read from',
+  warning: 'batch read left keys unprocessed',
+}
+const BATCH_WRITE_TEXTS: BatchTexts = {
+  error: 'items of a batch write to',
+  warning: 'batch write left items unprocessed',
+}
+
 /** Exponential backoff between attempts of one batch, read or write: 50, 100, 200, 400 ms. */
 const waitForBatchRetry = (attempt: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, BATCH_RETRY_BASE_MS * 2 ** (attempt - 2)))
@@ -309,36 +323,16 @@ export default class CustomDynamoClient {
    */
   async batchGet<T extends object>(keys: Record<string, number | string>[]): Promise<T[]> {
     const items: T[] = []
-    for (let i = 0; i < keys.length; i += BATCH_GET_CHUNK_SIZE) {
-      items.push(...(await this.readBatch<T>(keys.slice(i, i + BATCH_GET_CHUNK_SIZE))))
-    }
-    return items
-  }
-
-  /** One request's worth of keys, with the retry of the unprocessed ones. */
-  private async readBatch<T extends object>(keys: Record<string, number | string>[]): Promise<T[]> {
-    const tableName = this.table
-    const items: T[] = []
-    let pending: BatchGetKeys | undefined = keys
-
-    for (let attempt = 1; pending && attempt <= BATCH_MAX_ATTEMPTS; attempt++) {
-      if (attempt > 1) await waitForBatchRetry(attempt)
-      const params: BatchGetCommandInput = { RequestItems: { [tableName]: { Keys: pending } } }
+    const readKeys = async (pending: BatchGetKeys) => {
+      const params: BatchGetCommandInput = { RequestItems: { [this.table]: { Keys: pending } } }
       const data = await this.docClient.send(new BatchGetCommand(params))
-      items.push(...((data.Responses?.[tableName] ?? []) as T[]).map(denormalizeSets))
-      const unprocessed = data.UnprocessedKeys?.[tableName]?.Keys
-      pending = unprocessed?.length ? unprocessed : undefined
-      if (pending) {
-        logger.warn('batch read left keys unprocessed', { attempt, table: tableName, unprocessed: pending.length })
-      }
+      items.push(...((data.Responses?.[this.table] ?? []) as T[]).map(denormalizeSets))
+      return data.UnprocessedKeys?.[this.table]?.Keys
     }
 
-    if (pending) {
-      throw new Error(
-        `DynamoDB: ${pending.length} keys of a batch read from ${tableName} were left unprocessed after ${BATCH_MAX_ATTEMPTS} attempts`
-      )
+    for (let i = 0; i < keys.length; i += BATCH_GET_CHUNK_SIZE) {
+      await this.sendUntilProcessed(BATCH_READ_TEXTS, keys.slice(i, i + BATCH_GET_CHUNK_SIZE), readKeys)
     }
-
     return items
   }
 
@@ -445,41 +439,47 @@ export default class CustomDynamoClient {
    * silently dropping them would leave the table with whatever the keys held before.
    */
   async batchWrite<T extends object>(items: T[]): Promise<void> {
-    await this.sendBatchWrites(
-      this.table,
-      items.map((item) => ({ PutRequest: { Item: item } }))
-    )
+    await this.sendBatchWrites(items.map((item) => ({ PutRequest: { Item: item } })))
   }
 
   /** Deletes the keys in requests of 25, with the same retry of unprocessed leftovers as batchWrite. */
   async batchDelete(keys: Record<string, number | string>[]): Promise<void> {
-    await this.sendBatchWrites(
-      this.table,
-      keys.map((key) => ({ DeleteRequest: { Key: key } }))
-    )
+    await this.sendBatchWrites(keys.map((key) => ({ DeleteRequest: { Key: key } })))
   }
 
-  private async sendBatchWrites(tableName: string, requests: BatchWriteRequest[]): Promise<void> {
-    for (let i = 0; i < requests.length; i += BATCH_WRITE_CHUNK_SIZE) {
-      let pending: BatchWriteRequest[] | undefined = requests.slice(i, i + BATCH_WRITE_CHUNK_SIZE)
-
-      for (let attempt = 1; pending && attempt <= BATCH_MAX_ATTEMPTS; attempt++) {
-        if (attempt > 1) await waitForBatchRetry(attempt)
-        const params: BatchWriteCommandInput = { RequestItems: { [tableName]: pending } }
-        const result = await this.docClient.send(new BatchWriteCommand(params))
-        const unprocessed = result.UnprocessedItems?.[tableName]
-        pending = unprocessed?.length ? unprocessed : undefined
-        if (pending) {
-          logger.warn('batch write left items unprocessed', { attempt, table: tableName, unprocessed: pending.length })
-        }
-      }
-
-      if (pending) {
-        throw new Error(
-          `DynamoDB: ${pending.length} items of a batch write to ${tableName} were left unprocessed after ${BATCH_MAX_ATTEMPTS} attempts`
-        )
-      }
+  private async sendBatchWrites(requests: BatchWriteRequest[]): Promise<void> {
+    const writeRequests = async (pending: BatchWriteRequest[]) => {
+      const params: BatchWriteCommandInput = { RequestItems: { [this.table]: pending } }
+      const result = await this.docClient.send(new BatchWriteCommand(params))
+      return result.UnprocessedItems?.[this.table]
     }
+
+    for (let i = 0; i < requests.length; i += BATCH_WRITE_CHUNK_SIZE) {
+      await this.sendUntilProcessed(BATCH_WRITE_TEXTS, requests.slice(i, i + BATCH_WRITE_CHUNK_SIZE), writeRequests)
+    }
+  }
+
+  /**
+   * Sends one batch, and again what `send` answers as unprocessed, until nothing is left. Throws when
+   * the attempts run out first.
+   */
+  private async sendUntilProcessed<T>(
+    texts: BatchTexts,
+    batch: T[],
+    send: (pending: T[]) => Promise<T[] | undefined>
+  ): Promise<void> {
+    let pending = batch
+
+    for (let attempt = 1; attempt <= BATCH_MAX_ATTEMPTS; attempt++) {
+      if (attempt > 1) await waitForBatchRetry(attempt)
+      pending = (await send(pending)) ?? []
+      if (!pending.length) return
+      logger.warn(texts.warning, { attempt, table: this.table, unprocessed: pending.length })
+    }
+
+    throw new Error(
+      `DynamoDB: ${pending.length} ${texts.error} ${this.table} were left unprocessed after ${BATCH_MAX_ATTEMPTS} attempts`
+    )
   }
 
   /**

@@ -796,7 +796,10 @@ describe('CustomDynamoClient', () => {
         const outcome = expect(read).rejects.toThrow(
           /^DynamoDB: 1 keys of a batch read from test-table were left unprocessed after 5 attempts$/
         )
-        await vi.runAllTimersAsync()
+        // The waits are 50, 100, 200 and 400 ms.
+        await vi.advanceTimersByTimeAsync(749)
+        expect(mockSend).toHaveBeenCalledTimes(4)
+        await vi.advanceTimersByTimeAsync(1)
         await outcome
 
         expect(mockSend).toHaveBeenCalledTimes(5)
