@@ -2,10 +2,16 @@ import CssBaseline from '@mui/material/CssBaseline'
 import { ThemeProvider } from '@mui/material/styles'
 import { render } from 'vitest-browser-react'
 import theme from '../../assets/Theme'
-import { updatedSessionKey } from '../../serviceWorkerRegistration'
+import { subscribeToReloadWait, updatedSessionKey } from '../../serviceWorkerRegistration'
 import { switchLanguage } from '../../test-utils/language'
 import AppSnackbarProvider from './AppSnackbarProvider'
 import ServiceWorkerUpdateNotifier from './ServiceWorkerUpdateNotifier'
+
+// The wait itself ends in a reload, which would take the test page with it.
+vi.mock('../../serviceWorkerRegistration', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../serviceWorkerRegistration')>()),
+  subscribeToReloadWait: vi.fn(() => () => undefined),
+}))
 
 // The snackbar is position: fixed; the frame's transform makes it the containing block, so the
 // notice lands inside the fixed-width, opaque frame the screenshot is taken of.
@@ -53,6 +59,21 @@ describe('ServiceWorkerUpdateNotifier', () => {
     await new Promise((resolve) => setTimeout(resolve, 400))
 
     await expect(screen.getByTestId('visual-root')).toMatchScreenshot('update-notice-en')
+  })
+
+  it('says that the app is being updated while a reload waits for the new version', async () => {
+    vi.mocked(subscribeToReloadWait).mockImplementationOnce((listener) => {
+      listener(true)
+      return () => undefined
+    })
+
+    const screen = await renderNotifier()
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Sovellusta päivitetään, odota hetki…')
+
+    // The snackbar grows in over 225ms; the capture must wait out that transition.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot('updating-notice')
   })
 
   // At boot i18next is already in the reader's language (src/i18n/index.ts, tested there); this is
