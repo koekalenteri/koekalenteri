@@ -417,11 +417,12 @@ export interface JsonRegistration extends JsonDbRecord {
    * `group` stays the secretary's working order and is renumbered freely; this snapshot is the
    * public truth, and nothing automatic writes it — only publishing the class's numbers (which
    * snapshots the group of a dog that has none yet), the secretary's explicit number entry, or the
-   * secretary's move of the dog. A move to another half of the day, or to a day whose numbers the class
-   * already has, takes the placement along under the same number; a move to a day without numbers
-   * removes it, and the dog gets one in that day's draw (KOE-1705). The whole placement is snapshotted rather than the bare number
-   * because a cancellation drops the group's date and time, and the POISSA row still has to land
-   * under the right day. A move back to the reserve list removes it (KOE-1428): a reserve dog holds
+   * secretary's move of the dog, or a change of its class. A move to another half of the day, or to a
+   * day whose numbers the class already has, takes the placement along under the same number; a move to
+   * a day without numbers removes it, and the dog gets one in that day's draw (KOE-1705). A change of
+   * class does the same by whether the new class has numbers on the dog's day (KOE-1781). The whole
+   * placement is snapshotted rather than the bare number because a cancellation drops the group's date
+   * and time, and the POISSA row still has to land under the right day. A move back to the reserve list removes it (KOE-1428): a reserve dog holds
    * no start number, and its `group.number` is a place in the queue.
    */
   startGroup?: JsonRegistrationGroup

@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: cf964f
+sourceHash: 4fb998
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -193,8 +193,7 @@ trials only pass or fail. Beside it is *{t:results.judge}*, when the class has m
 
 **Moving a dog that has a result.** When a dog is moved to another day or class, or its start number
 changes, the result of a trial scored by exercise is worked out again by itself for the new group's
-exercises. A change of class or day can also release the dog's start number
-([After entry closes](/docs/secretary/after-entry-closes)). The change can also concern dogs whose number shifts with the move. If any dog would lose
+exercises. The change can also concern dogs whose number shifts with the move. If any dog would lose
 recorded points, because the new group does not have the same exercise or splits it another way, nothing
 of the change is saved. The message names the dogs and the exercises whose points would go. Clear
 those points on the **{t:results.title}** page then, and make the change again. In other event types the
@@ -204,7 +203,9 @@ reserve certificate (vara-SERT) must be removed before a move to a class that do
 cancelled, its result stays as it is. If a dog's result keeps it from coming back to the participants in
 a new place, bring it back to its old place first (the same day, class and number in the group), remove
 the result, and only then move the dog. Once the results have been handed over to the chief judge, a change that would alter the
-results can no longer be made, and a dog that has a result cannot be moved to another day.
+results can no longer be made, and a dog that has a result cannot be moved to another day. A change
+of class or day can release the start number of the dog that is moved
+([After entry closes](/docs/secretary/after-entry-closes)).
 
 **Interruption.** The *{t:results.interruption}* field records a dog's trial that ended early. In the
 table the field shows as a lone dash on the row until an interruption is picked. In a
