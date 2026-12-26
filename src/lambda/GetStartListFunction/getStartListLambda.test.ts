@@ -967,6 +967,47 @@ describe('getStartListLambda', () => {
     )
   })
 
+  it('publishes a certificate only with the results of its class and day (KOE-1704)', async () => {
+    const reg = (number: number, date: string, certificate: object, result?: string) => ({
+      cancelled: false,
+      class: 'VOI',
+      dog: { name: `Dog ${number}`, regNo: `REG${number}` },
+      eventId: 'event123',
+      eventResult: { ...certificate, result, updatedAt: 'x', updatedBy: 'y' },
+      group: { date, key: `${date}-ap`, number },
+      handler: { name: 'Handler' },
+      owner: { name: 'Owner' },
+    })
+    const answerWith = async (resultsPublished: object | boolean) => {
+      mockGetParam.mockReturnValueOnce('event123')
+      mockGetLiveEvent.mockResolvedValueOnce({
+        classes: [
+          { class: 'VOI', date: '2025-01-01', state: 'ended' },
+          { class: 'VOI', date: '2025-01-02', state: 'ended' },
+        ],
+        eventType: 'NOWT',
+        id: 'event123',
+        resultsPublished,
+        startDate: '2025-01-01',
+        startListPublished: true,
+        state: 'ended',
+      })
+      mockReadEventRegistrations.mockResolvedValueOnce([
+        reg(1, '2025-01-01', { cert: true }, 'VOI1'),
+        reg(2, '2025-01-01', { resCert: true }, 'VOI1'),
+        reg(3, '2025-01-01', { cert: false }, 'VOI1'),
+        reg(4, '2025-01-01', { cert: true }),
+        reg(5, '2025-01-02', { cert: true }, 'VOI1'),
+      ])
+      await getStartListLambda(event)
+      const published: { certificate?: string }[] = mockResponse.mock.lastCall?.[1]
+      return published.map(({ certificate }) => certificate)
+    }
+
+    expect(await answerWith({ VOI: ['2025-01-01'] })).toEqual(['cert', 'resCert', undefined, undefined, undefined])
+    expect(await answerWith(false)).toEqual([undefined, undefined, undefined, undefined, undefined])
+  })
+
   it('leaves the marks off a row that has nothing to add to its result', async () => {
     const eventId = 'event123'
     const confirmedEvent = {

@@ -196,7 +196,7 @@ describe('a published result on the exported list', () => {
     expect(row.at(-1)).toBe(2)
   })
 
-  it("keeps a stopped trial's mark in its own column, the way Koiranet asks for it", () => {
+  it("keeps a stopped trial's mark, and a certificate, in a column of their own, the way Koiranet asks for it", () => {
     const event = { classes: [], startDate: '2023-02-01' } as unknown as PublicConfirmedEvent
     const registration = {
       breeder: 'Test Breeder',
@@ -213,6 +213,9 @@ describe('a published result on the exported list', () => {
 
     expect(row.at(-6)).toBe('AVO0')
     expect(row.at(-2)).toBe('Stopped')
+
+    const [, winner] = startListSpreadsheetRows([{ ...registration, certificate: 'cert', marks: [] }], event, t, 'en')
+    expect(winner.at(-2)).toBe('SERT')
   })
 
   describe('the points, the maximum and the percentage (KOE-1673)', () => {

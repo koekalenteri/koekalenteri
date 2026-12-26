@@ -1318,6 +1318,18 @@
     "assessmentWithheld": "Laatuarvostelu jätetty antamatta",
     "backToEvent": "Takaisin tapahtumaan",
     "backToResults": "Takaisin tulosten syöttöön",
+    "certificate": "Sertifikaatti",
+    "certificateNone": "Ei sertifikaattia",
+    "certificates": {
+      "cert": "SERT",
+      "resCert": "vara-SERT"
+    },
+    "certificateWarning": {
+      "noFirstPrize": "Tarkista tulos: sertifikaatti edellyttää 1. palkintoa.",
+      "otherPlacement": "Tarkista sijoitus: SERT annetaan voittajalle ja vara-SERT toiseksi sijoittuneelle.",
+      "sameCertificate": "Tarkista: sama sertifikaatti on toisellakin koiralla.",
+      "tooFewDogs": "Tarkista osallistujamäärä: sertifikaatti edellyttää vähintään kuutta koiraa."
+    },
     "column": {
       "dog": "Koira",
       "handler": "Ohjaaja",
@@ -1363,6 +1375,7 @@
       "swappedGame": "Riistan vaihtaminen",
       "unauthorizedRun": "Luvaton lähtö noutoon"
     },
+    "heldCertificate": "Sertifikaatti jäi tallentamatta, koska sitä ei tallenneta yhden suorituspaikan näkymästä. Se on tallella näkymässä Kaikki suorituspaikat ja tallennetaan siellä.",
     "heldScores": "Osa pisteistä jäi tallentamatta, koska niiden rastit eivät kuulu näytettävälle suorituspaikalle. Pisteet ovat tallella näkymässä Kaikki suorituspaikat, ja ne tallennetaan siellä.",
     "interruption": "Keskeytys",
     "judge": "Tuomari",
@@ -1405,7 +1418,6 @@
       "failure_other": "Tulosten tallennus Omakoiraan epäonnistui {{count}} koiralle",
       "force": "Lähetä uudelleen myös ennallaan olevat tulokset (esimerkiksi jos tulosta on muutettu Omakoirassa)",
       "handOver": {
-        "certificates": "Sertifikaatti- ja varasertitulokset eivät vielä siirry Kennelliittoon: ne pitää merkitä Omakoirassa.",
         "confirm": "Koesihteeri ei voi enää muokata tuloksia Omakoiraan luovuttamisen jälkeen Koekalenterissa tai Omakoirassa.",
         "done": "Tulokset on luovutettu tuomarille.",
         "failed": "Luovutus epäonnistui. Yritä uudelleen.",

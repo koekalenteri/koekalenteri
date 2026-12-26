@@ -8,6 +8,7 @@ import type {
   JsonRegistration,
   PublicTeamPlace,
 } from '../../types'
+import { certificateOf } from '../../lib/certificates'
 import {
   formatTypeOf,
   isResultsAvailableForRegistration,
@@ -259,21 +260,24 @@ const publicRow = (
 
 type PublishedResult = Pick<
   JsonPublicRegistration,
-  'marks' | 'maxPoints' | 'percentage' | 'placement' | 'points' | 'result'
+  'certificate' | 'marks' | 'maxPoints' | 'percentage' | 'placement' | 'points' | 'result'
 >
 
 /**
- * What the row says of the dog's result, once the class's results are published. The marks, the rank
- * and the totals ride with the result and only where it does: on their own they would tell a reader
- * something about a dog whose result is not published yet (KOE-1300, KOE-1673).
+ * What the row says of the dog's result, once the class's results are published. The marks, the
+ * certificate, the rank and the totals ride with the result and only where it does: on their own they
+ * would tell a reader something about a dog whose result is not published yet (KOE-1300, KOE-1673,
+ * KOE-1704).
  */
 const publishedResult = (confirmedEvent: JsonDogEvent, reg: JsonRegistration, placement?: number): PublishedResult => {
   const stored = reg.eventResult
   const marks = resultMarks(stored)
+  const certificate = certificateOf(stored)
   // Kennelliitto's spelling, as KoiraNet lists it; the stored result keeps its prefix (KOE-1592).
   const result = shownEventResult(stored?.result, formatTypeOf(confirmedEvent), reg.class ?? undefined)
 
   return {
+    ...(result && certificate ? { certificate } : {}),
     ...(marks.length ? { marks } : {}),
     ...(placement ? { placement } : {}),
     ...(result ? publishedTotals(stored) : {}),

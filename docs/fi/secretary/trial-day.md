@@ -238,6 +238,26 @@ kirjattu keskeytys, kenttä näkyy sen rivillä, jotta keskeytyksen voi poistaa.
 
 !shot[ResultsTable/results-entry-nome-b] NOME-B-luokan tulokset: keskeytys tuloksen vieressä
 
+**Sertifikaatti.** Kentästä *{t:results.certificate}* kirjataan koiralle tuomarien antama
+*{t:results.certificates.cert}* tai *{t:results.certificates.resCert}*. Kenttä on NOME-A-kokeessa ja
+NOWT-kokeen VOI-luokassa, myös niiden SM-kokeissa. Epävirallisessa kokeessa kenttää ei ole, vaikka koe
+noudattelisi NOME-A- tai NOWT-koetta. Taulukossa se näkyy rivillä pelkkänä viivana, kunnes
+sertifikaatti valitaan. Merkintä lähtee Omakoiraan tuloksen mukana, ja sen poistaa valinta
+*{t:results.certificateNone}*.
+
+Sivu huomauttaa kentän alla, jos merkinnässä on tarkistettavaa: tulos ei ole 1. palkinto, koiria on alle
+kuusi, sama sertifikaatti on toisellakin koiralla tai NOWT-kokeessa SERT on muulla kuin voittajalla tai
+vara-SERT muulla kuin toiseksi sijoittuneella. Sijoitus lasketaan näkyvissä olevista pisteistä. NOWT-kokeessa verrataan saman päivän VOI-koiria,
+NOME-A-kokeessa ja SM-kokeissa koko kokeen koiria. Mukaan lasketaan kaikki osallistujiksi nostetut
+koirat, myös ne, joilla ei vielä ole tulosta. Huomautus ei estä tallennusta, sillä sertifikaatista päättävät tuomarit. Riistojen tai damien
+määrää sivu ei tiedä, eikä se tarkista sijoitusta NOME-A-kokeessa eikä SM-kokeissa, joten ne on
+tarkistettava itse.
+
+Yhteen suorituspaikkaan rajatussa näkymässä kenttää ei ole. Jos olet valinnut sertifikaatin ja tallennat
+rajatussa näkymässä, sivu varoittaa, että sertifikaatti jäi tallentamatta: se on tallella näkymässä
+*{t:results.scopeAll}*. Jos koira, jolla on sertifikaatti, on luokassa, jossa niitä ei jaeta, kenttä näkyy
+sen rivillä, jotta sertifikaatin voi poistaa.
+
 Puhelimella koirakot ovat allekkain omina kortteinaan samoilla kentillä.
 
 **{t:results.save}** tallentaa vain muuttuneet rivit; **{t:cancel}** hylkää muutokset. Jos sivulta
@@ -245,11 +265,11 @@ poistuu tallentamatta, sivu kysyy ensin: **{t:unsavedChanges.stay}** jää sivul
 **{t:unsavedChanges.leave}** hylkää muutokset. Välilehden sulkemisesta tai uudelleenlataamisesta
 varoittaa selain itse.
 
-Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat koiran riviä, kun joku tallentaa saman koiran tuloksia, rivillä näkyvät omat tietosi tallennukseen asti, ja tallennus muuttaa vain ne, joita muutit: toisen tallentamat pisteet ja keskeytys säilyvät tallentajineen, ja rivi näyttää ne tallennuksen jälkeen. Jos sama rasti tai keskeytys on ehditty kirjata muualla toisin kuin itse sen muutit, tallennus pysähtyy ikkunaan
+Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat koiran riviä, kun joku tallentaa saman koiran tuloksia, rivillä näkyvät omat tietosi tallennukseen asti, ja tallennus muuttaa vain ne, joita muutit: toisen tallentamat pisteet ja keskeytys säilyvät tallentajineen, samoin sertifikaatti, ja rivi näyttää ne tallennuksen jälkeen. Jos sama rasti, keskeytys tai sertifikaatti on ehditty kirjata muualla toisin kuin itse sen muutit, tallennus pysähtyy ikkunaan
 **{t:results.conflictTitle}**, joka näyttää molemmat versiot ja kysyy, kumpi jää voimaan;
 **{t:results.conflictResolve}** tallentaa valinnat. Ikkuna kertoo, kuka on tallentanut tuloksen viimeksi, ja näyttää
 kummankin version tuloksen, pisteet ja ne rastit, joiden pisteet, nollan syy tai tuomari eroavat. Se näyttää myös,
-miten kierros päättyi ja kuka koiran tuomitsi, jos versiot eroavat niissä. Yhteen
+miten kierros päättyi, kuka koiran tuomitsi ja minkä sertifikaatin se sai, jos versiot eroavat niissä. Yhteen
 suorituspaikkaan rajatussa näkymässä se näyttää vain kyseisen suorituspaikan pisteet ja keskeytyksen ja kertoo,
 kuka on tallentanut ne viimeksi. Tallentajan nimi puuttuu, jos suorituspaikalla ei ole koiralle
 pisteitä tai jos ristiriita koskee keskeytystä, joka on jommassakummassa versiossa kirjattu muualle kuin
@@ -268,7 +288,7 @@ onko sen tulos Omakoirassa: *{t:results.kennelliitto.badge.sent}*,
 *{t:results.kennelliitto.badge.failed}*. Sarake näyttää saman kuin lähetysikkuna: sivu kysyy koirien
 tilan avautuessaan ja aina hetken kuluttua siitä, kun koirien tuloksia on tallennettu, myös
 toisen sihteerin tallentamina. Tulos on muuttunut, kun Omakoiraan lähtevä tieto on
-toinen kuin lähetetty, oli muutos koiran omassa tuloksessa, sijoituksessa toisen koiran tuloksen takia,
+toinen kuin lähetetty, oli muutos koiran omassa tuloksessa, sertifikaatissa, sijoituksessa toisen koiran tuloksen takia,
 tuomareissa tai koiran tiedoissa. Tallennus ilman muutosta ei muuta tilaa. Poikkeus on ulkomainen koira,
 jota ei ole vielä lähetetty: lähetysikkuna kysyy siitä Kennelliitolta ja voi sitten kertoa, ettei tulosta
 voi lähettää tai että Kennelliitto tuntee koiran toisella numerolla, ja sarake näyttää sen vasta

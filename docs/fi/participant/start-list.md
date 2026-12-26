@@ -108,7 +108,9 @@ lopullinen toisen ollessa vielä aakkosjärjestyksessä.
 Kun järjestäjä on julkaissut luokan tulokset, jokaisen koirakon rivin viimeinen rivi on sen
 tulos: luokka ja palkintosija, esimerkiksi AVO1, tai nolla ja viiva sääntöjen mukaan. Jos tuomari
 keskeytti kokeen, myös koiran loukkaantumisen tai sairastumisen vuoksi, tuloksen perässä on merkintä
-*{t:results.marks.interrupted}*. Ohjaajan oma keskeytys ei saa merkintää. Working testissä (NOWT) tuloksen
+*{t:results.marks.interrupted}*. Ohjaajan oma keskeytys ei saa merkintää. Sertifikaatin
+saaneella koiralla tuloksen perässä on *{t:results.certificates.cert}* tai
+*{t:results.certificates.resCert}*. Working testissä (NOWT) tuloksen
 perässä ovat koiran pisteet kierroksen enimmäispisteistä ja prosentti kokonaislukuna, esimerkiksi
 *AVO1 65/80 p 81 %*. Kesken jääneellä kierroksella ne ovat siihen asti ansaitut pisteet, nollan tai
 viivan perässä. Palkitun koiran rivillä näkyy myös sen sija luokassa sinä päivänä, esimerkiksi
@@ -116,5 +118,7 @@ viivan perässä. Palkitun koiran rivillä näkyy myös sen sija luokassa sinä 
 julkaistaan luokittain, ja useampipäiväisessä kokeessa päivä kerrallaan, joten sivulla voi olla
 luokkia, joiden tulokset ovat jo näkyvissä, ja luokkia, joilla ei vielä ole niitä.
 
-Tulokset näkyvät vain Koekalenterin starttilistalla. Kennelliiton jalostustietojärjestelmään ne
-kirjataan Koekalenterista riippumatta.
+Julkaisu näyttää tulokset vain Koekalenterin starttilistalla. Virallisessa kokeessa järjestäjä voi
+lähettää tulokset Koekalenterista erikseen Kennelliiton Omakoiraan, ja sieltä ne tulevat
+jalostustietojärjestelmään. Tulos näkyy koiralla Koiranetissä himmeänä, kunnes tuomari on vahvistanut
+sen.

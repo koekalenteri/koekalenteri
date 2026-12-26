@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 082e41
+sourceHash: 66cd0a
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -231,6 +231,28 @@ has an interruption recorded from before, the field shows on its row so that it 
 
 !shot[ResultsTable/results-entry-nome-b] A NOME-B class's results: the interruption beside the result
 
+**Certificate.** The *{t:results.certificate}* field records the certificate
+(*{t:results.certificates.cert}*) or the reserve certificate (*{t:results.certificates.resCert}*) the judges
+gave the dog. The field is there in a NOME-A trial and in the VOI class of a NOWT trial, and in their
+championships. An unofficial trial does not have the field, even when it follows NOME-A or NOWT. In the table
+it shows on the row as a dash until a certificate is chosen. What you record goes
+to Omakoira with the result, and *{t:results.certificateNone}* takes it away.
+
+The page makes a note under the field when there is something to check: the result is not a 1st prize, there
+are fewer than six dogs, another dog has the same certificate, or in a NOWT trial the certificate is on
+another dog than the winner or the reserve certificate on another than the second. The placement is worked
+out from the scores on screen. In a NOWT trial the VOI dogs of the same
+day are compared, in a NOME-A trial and in the championships the dogs of the whole trial. Every dog lifted
+to the participants counts, also one with no result yet. The note does not stop you from saving, since the
+judges decide on the certificate. The page does not know how much game or how many dummies the dog
+retrieved, and it does not check the placement in a NOME-A trial or in the championships, so check those
+yourself.
+
+A view narrowed to one post does not have the field. If you have chosen a certificate and save in a narrowed
+view, the page warns that the certificate was not saved: it is still there under *{t:results.scopeAll}*. If a
+dog with a certificate is in a class that awards none, the field shows on its row so that the certificate can
+be cleared.
+
 On a phone the dogs are listed one under another as cards with the same fields.
 
 **{t:results.save}** saves only the rows that changed; **{t:cancel}** discards the changes. If you
@@ -238,11 +260,11 @@ leave the page without saving, the page asks first: **{t:unsavedChanges.stay}** 
 **{t:unsavedChanges.leave}** discards the changes. Closing or reloading the tab gets the browser's own
 warning.
 
-Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, the row shows what you have until you save, and your save changes only what you changed: the other writer's scores and interruption stay, under their name, and the row shows them after the save. If the same exercise or interruption you changed has meanwhile been recorded differently elsewhere, the save stops at
+Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, the row shows what you have until you save, and your save changes only what you changed: the other writer's scores and interruption stay, under their name, and so does the certificate, and the row shows them after the save. If the same exercise, interruption or certificate you changed has meanwhile been recorded differently elsewhere, the save stops at
 the dialog **{t:results.conflictTitle}**, which shows both versions and asks which one stands;
 **{t:results.conflictResolve}** saves the choices. The dialog says who saved the result last, and shows
 each version's result and points and the exercises whose score, reason for a zero or judge differs. It also
-shows how the round ended and who judged the dog, if the versions differ in those. In a view narrowed
+shows how the round ended, who judged the dog and which certificate it got, if the versions differ in those. In a view narrowed
 to one post it shows only that post's scores and interruption, and says who saved those last. No name is given
 when the post has no score for the dog, or when the versions differ on an interruption that either of them has
 recorded somewhere other than at an exercise of that post. The other rows
@@ -260,7 +282,7 @@ in Omakoira: *{t:results.kennelliitto.badge.sent}*, *{t:results.kennelliitto.bad
 *{t:results.kennelliitto.badge.sentGone}* or *{t:results.kennelliitto.badge.failed}*. The column shows
 the same as the send dialog: the page asks where the dogs stand when it opens, and a moment after results
 have been saved, also by another secretary. A result has changed when what would go to
-Omakoira differs from what was sent, whether the change is in the dog's own result, in its placement
+Omakoira differs from what was sent, whether the change is in the dog's own result, in its certificate, in its placement
 because of another dog's result, in the judges or in the dog's details. Saving without a change does not
 change the state. The exception is a foreign dog not yet sent: the send dialog asks Kennelliitto about the
 dog and may then say it cannot be sent or that Kennelliitto knows it under another number, and the column

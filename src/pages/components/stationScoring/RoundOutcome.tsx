@@ -67,13 +67,15 @@ const idleSelectProps = (name: string): TextFieldProps['slotProps'] => ({
 
 /**
  * How the control looks in a table cell: as wide as its fields, so a long label wraps instead of widening
- * the column, and until an outcome is chosen only a dash under the column header, which names it.
+ * the column, and until something is chosen only a dash under the column header, which names it. The
+ * certificate's control beside it looks the same.
  */
-const cellLayout = (inline: boolean, outcome: string, name: string) => {
+export const cellLayout = (inline: boolean, outcome: string, name: string) => {
   const idle = inline && outcome === SCORED
 
   return {
-    cellSx: inline && !idle ? { width: 160 } : undefined,
+    // The label stands on the field's top edge: without room above, the row above or the header cuts it.
+    cellSx: inline && !idle ? { pt: 0.75, width: 190 } : undefined,
     fieldSx: idle ? { minWidth: 0, width: 72 } : { minWidth: 190 },
     label: idle ? undefined : name,
     slotProps: idle ? idleSelectProps(name) : undefined,

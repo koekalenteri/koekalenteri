@@ -1,7 +1,7 @@
 import type { EventResult } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
 import { sameResultEdit, seededResultEdit } from '../../components/stationScoring/types'
-import { rebaseResultEdit, saveCollides } from './resultDraft'
+import { heldDraft, rebaseResultEdit, saveCollides } from './resultDraft'
 
 const atStart = new Date('2026-09-12T10:00:00.000Z')
 const nowt = { eventType: 'NOWT' }
@@ -188,8 +188,53 @@ describe('rebaseResultEdit', () => {
   })
 })
 
+describe('rebaseResultEdit of a certificate (KOE-1704)', () => {
+  describe.each([
+    ['NOME-A', { result: 'NOME-A1' }, undefined],
+    ['NOWT', {}, 'VOI'],
+  ])('in %s', (eventType, rest, eventClass) => {
+    const reading = { eventClass, eventType }
+    const stored = (certificate: Partial<EventResult>) => storedResult([task(1, 15)], { ...rest, ...certificate })
+    const rebased = (edited: Partial<EventResult>, version: Partial<EventResult>, current: Partial<EventResult>) =>
+      rebaseResultEdit(
+        { edit: seededResultEdit(stored(edited), eventType, eventClass), version: stored(version) },
+        stored(current),
+        reading
+      )
+
+    it('takes what another writer awarded where the edit left it as it started', () => {
+      const { certificateCollided, edit } = rebased({}, {}, { cert: true })
+      expect([edit.certificate, certificateCollided]).toEqual(['cert', false])
+    })
+
+    it("keeps the secretary's, a cleared one too, where nobody else changed it", () => {
+      expect(rebased({ resCert: true }, { cert: true }, { cert: true }).edit.certificate).toBe('resCert')
+      expect(rebased({}, { cert: true }, { cert: true }).edit.certificate).toBeUndefined()
+      expect(rebased({ resCert: true }, { cert: true }, { cert: true }).certificateCollided).toBe(false)
+    })
+
+    it('is a collision where both changed it, to different values, and of nothing else', () => {
+      const both = rebased({ cert: true }, {}, { resCert: true })
+      expect(both).toMatchObject({ certificateCollided: true, collidedExercises: [], outcomeCollided: false })
+      expect(both.edit.certificate).toBe('cert')
+      expect(rebased({ cert: true }, {}, { cert: true }).certificateCollided).toBe(false)
+    })
+  })
+
+  it("keeps another writer's result beside the secretary's certificate", () => {
+    const version = storedResult([], { result: 'NOME-A2' })
+    const { edit, outcomeCollided } = rebaseResultEdit(
+      { edit: { certificate: 'cert', resultCode: '2', tasks: [] }, version },
+      storedResult([], { result: 'NOME-A1' }),
+      { eventType: 'NOME-A' }
+    )
+    expect(edit).toEqual({ certificate: 'cert', resultCode: '1', tasks: [] })
+    expect(outcomeCollided).toBe(false)
+  })
+})
+
 describe('saveCollides', () => {
-  const clean = { collidedExercises: [], edit: { tasks: [] }, outcomeCollided: false }
+  const clean = { certificateCollided: false, collidedExercises: [], edit: { tasks: [] }, outcomeCollided: false }
 
   it('holds nothing where nothing collided', () => {
     expect(saveCollides(clean, undefined)).toBe(false)
@@ -206,5 +251,32 @@ describe('saveCollides', () => {
 
   it('counts the outcome in either', () => {
     expect(saveCollides({ ...clean, outcomeCollided: true }, [1])).toBe(true)
+  })
+
+  it("counts the certificate in a whole-round save alone, as a post's sends none (KOE-1704)", () => {
+    expect(saveCollides({ ...clean, certificateCollided: true }, undefined)).toBe(true)
+    expect(saveCollides({ ...clean, certificateCollided: true }, [1])).toBe(false)
+  })
+})
+
+describe('heldDraft of a certificate (KOE-1704)', () => {
+  const later = new Date('2026-09-12T11:00:00.000Z')
+  const stored = { ...storedResult([task(1, 17)], { resCert: true }), updatedAt: later }
+  const held = (certificate: 'cert' | undefined) =>
+    heldDraft({ edit: { certificate, tasks: [] }, version: storedResult([]) }, stored, () => false, nowt)
+
+  it("takes another writer's where the secretary changed none", () => {
+    const draft = held(undefined)
+
+    expect(draft.edit.certificate).toBe('resCert')
+    expect(rebaseResultEdit(draft, storedResult([task(1, 17)]), nowt)).toMatchObject({ certificateCollided: false })
+    expect(rebaseResultEdit(draft, storedResult([task(1, 17)]), nowt).edit.certificate).toBeUndefined()
+  })
+
+  it("keeps the secretary's with its start, so that another writer's is asked about", () => {
+    const draft = held('cert')
+
+    expect(draft.edit.certificate).toBe('cert')
+    expect(rebaseResultEdit(draft, stored, nowt).certificateCollided).toBe(true)
   })
 })

@@ -167,6 +167,30 @@ describeInLanguage('en', () => {
   })
 })
 
+it('publishes the certificate beside the result, on the same line (KOE-1704)', async () => {
+  const winner: PublicRegistration = {
+    ...awarded,
+    certificate: 'cert',
+    class: 'VOI',
+    percentage: 95,
+    placement: 1,
+    points: 76,
+    result: 'VOI1',
+  }
+  const screen = await render(
+    <Frame>
+      <Table>
+        <TableBody>
+          <RegistrationDetails index={0} registration={winner} />
+        </TableBody>
+      </Table>
+    </Frame>
+  )
+
+  await expect.element(screen.getByText('VOI1 SERT 76/80 p 95 % Sija 1')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('start-list-result-certificate')
+})
+
 it("carries a judge's stop beside the result, on the same line", async () => {
   // KOE-1300: the nought on its own says the dog was judged and went unplaced, which is not what
   // happened. "Kesk." is Koiranet's lisämerkintä, and it belongs where the result is rather than in a

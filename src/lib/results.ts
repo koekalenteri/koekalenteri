@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import type {
+  Certificate,
   EliminatingFault,
   EventResultElimination,
   EventResultRetirement,
@@ -67,6 +68,10 @@ export const resultMarks = (result?: { retirement?: EventResultRetirement }): Re
 export const formatResultMarks = (marks: readonly ResultMark[] | undefined, t: TFunction<'translation'>): string =>
   (marks ?? []).map((mark) => t(`results.marks.${mark}`)).join(' ')
 
+/** The certificate as it reads beside a result, or nothing where there is none (KOE-1704). */
+export const formatCertificate = (certificate: Certificate | undefined, t: TFunction<'translation'>): string =>
+  certificate ? t(`results.certificates.${certificate}`) : ''
+
 /** What a published result says of the dog's points. */
 type ResultTotals = Pick<JsonPublicRegistration, 'maxPoints' | 'percentage' | 'points'>
 
@@ -89,21 +94,24 @@ const formatResultTotals = (totals: ResultTotals, t: TFunction<'translation'>): 
 }
 
 /**
- * The result as it is read out beside a dog: the code, the points against the maximum with the
+ * The result as it is read out beside a dog: the code, the certificate, the points against the maximum with the
  * percentage, the marks it carries and the placement, each only where there is one. One line for the
  * screen and the copied text alike.
  */
 export const formatResultLine = (
   {
+    certificate,
     marks,
     placement,
     result,
     ...totals
-  }: ResultTotals & { marks?: readonly ResultMark[]; placement?: number; result?: string },
+  }: ResultTotals &
+    Pick<JsonPublicRegistration, 'certificate' | 'placement' | 'result'> & { marks?: readonly ResultMark[] },
   t: TFunction<'translation'>
 ): string =>
   [
     result,
+    result ? formatCertificate(certificate, t) : '',
     result ? formatResultTotals(totals, t) : '',
     formatResultMarks(marks, t),
     placement ? t('results.placement', { placement }) : '',

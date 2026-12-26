@@ -104,20 +104,29 @@ const notifyGroupMoveResult = (
 /**
  * Fold results the server has just stored into the event's registrations, so the screen that saved
  * them shows them stored without waiting for its own write to come back over the socket — and shows
- * them at all where no socket subscription is delivering it (KOE-1259 testing found both). A row the socket
- * has meanwhile brought a later write to keeps that one (KOE-1707).
+ * them at all where no socket subscription is delivering it (KOE-1259 testing found both).
+ *
+ * `unlessLater` is for a version that beat a save: a row the socket has meanwhile brought a later write to keeps
+ * that one (KOE-1707). What the server has just stored is not compared so. A save written again after another
+ * writer's carries the time its batch began, so it can look older than what it was written over.
  */
 export const useStoreEventResults = (eventId: string) =>
   useAtomCallback(
     useCallback(
-      async (get, set, stored: readonly StoredEventResult[]) => {
+      async (
+        get,
+        set,
+        stored: readonly StoredEventResult[],
+        { unlessLater = false }: { unlessLater?: boolean } = {}
+      ) => {
         if (stored.length === 0) return
         const registrations = await get(adminEventRegistrationsAtom(eventId))
         set(
           adminEventRegistrationsAtom(eventId),
           registrations.map((registration) => {
             const written = stored.find((item) => item.id === registration.id)
-            if (!written || writtenLater(registration.eventResult ?? {}, written.eventResult)) return registration
+            if (!written) return registration
+            if (unlessLater && writtenLater(registration.eventResult ?? {}, written.eventResult)) return registration
             return { ...registration, eventResult: written.eventResult }
           })
         )

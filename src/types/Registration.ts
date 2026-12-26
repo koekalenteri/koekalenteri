@@ -208,6 +208,9 @@ export type EventResult = Replace<Omit<JsonEventResult, 'tasks'>, 'updatedAt', D
   tasks?: EventResultTask[]
 }
 
+/** What a dog may be awarded beside its prize, named by the stored field: SERT (`cert`) or vara-SERT (`resCert`). */
+export type Certificate = 'cert' | 'resCert'
+
 /**
  * The outcome a secretary records for this event. Distinct from `results` (prior results the registrant
  * claims) and `qualifyingResults` (server-computed prior history) — both of those describe the dog's
@@ -688,6 +691,8 @@ export interface JsonPublicRegistration {
    * judge stopped (KOE-1300). Absent rather than empty when there is nothing to add.
    */
   marks?: ResultMark[]
+  /** Published with the result and only where it is: SERT (`cert`) or vara-SERT (`resCert`), KOE-1704. */
+  certificate?: Certificate
   /**
    * Published with the result of an event type scored at posts: the points the dog earned against its
    * whole round, also for a round that ended early (KOE-1673). `percentage` is unrounded, as stored.

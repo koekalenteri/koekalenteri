@@ -24,7 +24,6 @@ import {
   applyNewGroupsToDogEventClass,
   applyNewGroupsToDogEventDates,
   applySingleDayNowtGroups,
-  awardsCertificates,
   canPublishResults,
   canPublishStartList,
   classAwardsCertificates,
@@ -2247,22 +2246,6 @@ describe('registrationDatesOutsideClass', () => {
       }
     )
   })
-
-  describe('awardsCertificates', () => {
-    it.each(['NOME-A', 'NOME-A SM', 'NOWT', 'NOWT SM'])(
-      'is true for %s, a format that awards certificates',
-      (eventType) => {
-        expect(awardsCertificates(eventType)).toEqual(true)
-      }
-    )
-
-    it.each(['NOU', 'NOME-B', 'NOME-B SM', 'NKM', 'Koulutus', '', undefined, null])(
-      'is false for %s (KOE-1644)',
-      (eventType) => {
-        expect(awardsCertificates(eventType)).toEqual(false)
-      }
-    )
-  })
 })
 
 describe('classAwardsCertificates (KOE-1704)', () => {
@@ -2284,8 +2267,11 @@ describe('classAwardsCertificates (KOE-1704)', () => {
     ['NOWT', undefined],
     ['NOWT SM', null],
     ['NOME-B', 'VOI'],
-    ['NOU', undefined],
+    ['NOME-B SM', 'VOI'],
+    ['NKM', undefined],
+    ['Koulutus', undefined],
     ['', undefined],
+    ['NOU', undefined],
   ])('is false for a dog of %s in class %s', (eventType, eventClass) => {
     expect(classAwardsCertificates({ eventType }, eventClass)).toEqual(false)
   })

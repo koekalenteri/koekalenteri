@@ -572,6 +572,40 @@ describe('StationResultsPage', () => {
       expect(getRegistrations).not.toHaveBeenCalled()
     })
 
+    it('leaves a result later than the one that beat the save on the row (KOE-1707)', async () => {
+      const judge = { id: 223, name: 'Tuomari 2' }
+      const version = (result: string, at: string) => ({
+        judge,
+        result,
+        updatedAt: new Date(at),
+        updatedBy: 'Toinen sihteeri',
+      })
+      const latest = version('ALO3', '2026-09-12T10:06:00.000Z')
+      const beat = version('ALO2', '2026-09-12T10:05:00.000Z')
+      vi.mocked(putEventResults).mockImplementationOnce(async () => {
+        await stationStore?.set(
+          adminEventRegistrationsAtom(singlePostEvent.id),
+          registrationsToEventWithStations.map((reg) => (reg.id === 'run-1' ? { ...reg, eventResult: latest } : reg))
+        )
+        throw new APIError(new Response(null, { status: 409 }), {
+          conflicts: [{ id: 'run-1', stored: beat, submitted: beat }],
+          error: 'resultConflict',
+          saved: [],
+          unchanged: [],
+        })
+      })
+      const { i18n } = useTranslation()
+      const { user } = await renderStation(i18n.language as Language, '1', singlePostEvent)
+      await flushPromises()
+
+      await pickFirstDog(user)
+      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+      await flushPromises()
+
+      const stored = await stationStore?.get(adminEventRegistrationsAtom(singlePostEvent.id))
+      expect(stored?.find(({ id }) => id === 'run-1')?.eventResult).toEqual(latest)
+    })
+
     it('says the running order changed and reads the list again, letting go of the dog (KOE-1694)', async () => {
       vi.mocked(putEventResults).mockRejectedValueOnce(
         new APIError(new Response(null, { status: 409 }), { error: 'staleData', message: 'layout changed' })

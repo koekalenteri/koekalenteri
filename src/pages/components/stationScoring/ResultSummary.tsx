@@ -8,16 +8,9 @@ import Typography from '@mui/material/Typography'
 import { useTranslation } from 'react-i18next'
 import { formatTypeOf } from '@/lib/event'
 import { scoresAtPosts } from '@/lib/liveFormat'
-import {
-  availableResultCodes,
-  deriveNowtResult,
-  formatShownResult,
-  nowtTotals,
-  resultMarks,
-  shownEventResult,
-} from '@/lib/results'
+import { availableResultCodes, formatShownResult, nowtTotals, resultMarks, shownEventResult } from '@/lib/results'
 import { toScoredTasks } from '@/lib/resultTasks'
-import { withResultCode } from './types'
+import { resultCodeOfEdit, withResultCode } from './types'
 
 interface Props {
   readonly round?: ExerciseSlot[]
@@ -101,7 +94,7 @@ export const ResultSummary = ({ round, edit, stored, event, eventClass, disabled
   }
 
   const scored = toScoredTasks(round, edit.tasks)
-  const code = deriveNowtResult({ elimination: edit.elimination, retirement: edit.retirement, tasks: scored })
+  const code = resultCodeOfEdit(edit, eventType, round)
   const { points, maxPoints } = nowtTotals(scored)
 
   return (

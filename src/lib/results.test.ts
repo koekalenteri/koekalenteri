@@ -940,6 +940,15 @@ describe('formatResultLine', () => {
     expect(formatResultLine({}, t)).toBe('')
   })
 
+  it('reads the certificate beside the code, and none without a result (KOE-1704)', () => {
+    const totals = { maxPoints: 80, percentage: 95, points: 76 }
+    expect(formatResultLine({ ...totals, certificate: 'cert', placement: 1, result: 'VOI1' }, t)).toBe(
+      'VOI1 SERT 76/80 pts 95% Place 1'
+    )
+    expect(formatResultLine({ certificate: 'resCert', result: 'A1' }, i18n.getFixedT('fi'))).toBe('A1 vara-SERT')
+    expect(formatResultLine({ certificate: 'cert' }, t)).toBe('')
+  })
+
   it('reads the points against the maximum and the whole percentage after the code (KOE-1673)', () => {
     const totals = { maxPoints: 80, percentage: 81.25, points: 65 }
     expect(formatResultLine({ ...totals, placement: 2, result: 'ALO1' }, i18n.getFixedT('fi'))).toBe(

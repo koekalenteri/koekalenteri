@@ -1,16 +1,20 @@
 import type { FormatOwner } from '@/lib/event'
-import type { EventResult, Registration } from '@/types'
+import type { EventResult, Registration, StoredEventResult } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
 import type { RebasedEdit, ResultDraft, TouchedDraft } from './resultDraft'
 import { useCallback, useMemo, useState } from 'react'
+import { certificateOf } from '@/lib/certificates'
 import { formatTypeOf } from '@/lib/event'
 import { getRegistrationClass } from '@/lib/registration'
 import { heldTasks, outcomeDiffers } from '@/lib/resultTasks'
 import { seededResultEdit } from '../../components/stationScoring/types'
-import { rebaseResultEdit } from './resultDraft'
+import { heldDraft, rebaseResultEdit } from './resultDraft'
 
 /** One dog's draft as it would be saved, the version it started from and whether its outcome was touched. */
 type RebasedDraft = RebasedEdit & Pick<TouchedDraft, 'outcomeTouched' | 'version'>
+
+/** What a post's save could not take of a dog's edit. */
+type HeldPart = 'certificate' | 'scores'
 
 /**
  * The results page's unsaved edits, each with what it started from (`ResultDraft`, KOE-1701). The page reads
@@ -65,8 +69,8 @@ export const useResultDrafts = (
   )
 
   /**
-   * What saving a dog's edit would send on the given stored result. A dog with no edit, whose row was taken back
-   * while a save that then lost was on its way, has changed nothing, so it sends what is stored.
+   * What saving a dog's edit would send on the given stored result. A dog with no edit has changed
+   * nothing, so it sends what is stored.
    */
   const rebasedEdit = useCallback(
     (id: string, current: EventResult | undefined): RebasedDraft => {
@@ -80,29 +84,44 @@ export const useResultDrafts = (
   )
 
   /**
-   * Takes the settled dogs' edits off the screen, but for a score a post's save could not take (KOE-1696): typed
-   * at another post, or at an exercise that has since moved, it stays for the whole round to save. A dog the
-   * secretary left as stored in a dispute (`leftAsStored`) holds nothing: its edit carries the version just
-   * turned down, which a later save would write back. Answers whether a settled dog stayed.
+   * Takes the settled dogs' edits off the screen, but for what a post's save could not take: a score typed at
+   * another post, or at an exercise that has since moved (KOE-1696), and a certificate (KOE-1704). They stay
+   * for the whole round to save (`heldDraft`). `settled` is each dog's result as the save's answer has it: the
+   * list may not have it yet. A dog the secretary left as stored in a dispute (`leftAsStored`) holds no score,
+   * since a later save would write back the version just turned down. A certificate is never in a post's
+   * dispute, so it stays. How the round ended is settled either way, so no settled dog's outcome is touched any
+   * more. Answers what was held.
    */
   const settleEdits = useCallback(
-    (settled: (id: string) => boolean, leftAsStored: (id: string) => boolean) => {
-      const holdsScores = (id: string, draft: ResultDraft) => {
+    (settled: readonly StoredEventResult[], leftAsStored: (id: string) => boolean): ReadonlySet<HeldPart> => {
+      const results = new Map(settled.map(({ eventResult, id }) => [id, eventResult]))
+      const remainderOf = (id: string, draft: ResultDraft): { draft?: ResultDraft; held: HeldPart[] } => {
         const registration = registrationOf(id)
-        if (!exercisesOnView || !registration || leftAsStored(id)) return false
-        const stored = registration.eventResult
-        return heldTasks(rebase(draft, id, stored).edit.tasks, stored?.tasks, exercisesOnView(registration)).length > 0
+        const stored = results.get(id)
+        if (!stored) return { draft, held: [] }
+        if (!exercisesOnView || !registration) return { held: [] }
+        const here = exercisesOnView(registration)
+        const { certificate, tasks } = rebase(draft, id, stored).edit
+        const scores = !leftAsStored(id) && heldTasks(tasks, stored.tasks, here).length > 0
+        const held: HeldPart[] = scores ? ['scores'] : []
+        if (certificate !== certificateOf(stored)) held.push('certificate')
+        if (held.length === 0) return { held }
+        const holds = (exercise: number) => scores && !here.includes(exercise)
+        return { draft: heldDraft(draft, stored, holds, readingOf(id)), held }
       }
-      const held = Object.entries(drafts).some(([id, draft]) => settled(id) && holdsScores(id, draft))
-      setTouched(
-        (prev) => new Set([...prev].filter((id) => !(id in drafts && settled(id)) || holdsScores(id, drafts[id])))
-      )
+      const held = new Set(Object.entries(drafts).flatMap(([id, draft]) => remainderOf(id, draft).held))
+      setTouched((prev) => new Set([...prev].filter((id) => !results.has(id))))
       setDrafts((prev) =>
-        Object.fromEntries(Object.entries(prev).filter(([id, draft]) => !settled(id) || holdsScores(id, draft)))
+        Object.fromEntries(
+          Object.entries(prev).flatMap(([id, draft]) => {
+            const remainder = remainderOf(id, draft).draft
+            return remainder ? [[id, remainder]] : []
+          })
+        )
       )
       return held
     },
-    [drafts, exercisesOnView, rebase, registrationOf]
+    [drafts, exercisesOnView, readingOf, rebase, registrationOf]
   )
 
   /** The list as the server has it: edits of dogs no longer on the sheet go, the rest stay. */

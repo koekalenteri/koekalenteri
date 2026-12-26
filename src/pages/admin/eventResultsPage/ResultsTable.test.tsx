@@ -121,6 +121,35 @@ describe('ResultsTable placement', () => {
   })
 })
 
+describe('ResultsTable certificate (KOE-1704)', () => {
+  it("has the field on the phone's card, and reports a pick", async () => {
+    const onChange = vi.fn()
+    const winner: Registration = { ...first, class: 'VOI', eventResult: undefined }
+    render(
+      <ResultsTable
+        compact
+        defaultJudges={{}}
+        edits={{}}
+        eventClass="VOI"
+        event={{ eventType: 'NOWT' }}
+        judgesFor={() => []}
+        onChange={onChange}
+        onJudgeChange={() => {}}
+        registrations={[winner]}
+        round={round}
+        roundFor={roundOf}
+        wholeRoundFor={roundOf}
+        stations={eventWithStations.stations ?? []}
+      />
+    )
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'results.certificate' }))
+    await userEvent.click(screen.getByRole('option', { name: 'results.certificates.resCert' }))
+
+    expect(onChange).toHaveBeenCalledWith(winner.id, { certificate: 'resCert', tasks: [] }, expect.any(Function))
+  })
+})
+
 const renderGroups = (orders: [string[], string[]]) => {
   const event = {
     ...eventWithStations,

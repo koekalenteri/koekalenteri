@@ -13,9 +13,10 @@ import RadioGroup from '@mui/material/RadioGroup'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { useTranslation } from 'react-i18next'
+import { certificateOf } from '@/lib/certificates'
 import { formatTypeOf } from '@/lib/event'
 import { formatPoints } from '@/lib/exerciseScoring'
-import { shownEventResult } from '@/lib/results'
+import { formatCertificate, shownEventResult } from '@/lib/results'
 import {
   byAddress,
   differingExercises,
@@ -126,6 +127,10 @@ const outcomeOf = (version: EventResultVersion, other: EventResultVersion, t: TF
   return details.length ? `${cause} (${details.join(', ')})` : cause
 }
 
+/** The certificate of a version, or that it has none: taking one away reads as a choice too (KOE-1704). */
+const certificateText = (version: EventResultVersion, t: TFunction<'translation'>) =>
+  formatCertificate(certificateOf(version), t) || t('results.certificateNone')
+
 /**
  * One version of a whole result: the result as Kennelliitto lists it (KOE-1592) with its points where it has
  * them, and then only what the two versions disagree on (KOE-1707), since a whole round would be too long to
@@ -147,6 +152,7 @@ const describe = (
       ),
       outcomeDiffers(version, other) ? outcomeOf(version, other, t) : undefined,
       version.judge?.name === other.judge?.name ? undefined : judgeText([version.judge], t),
+      certificateOf(version) === certificateOf(other) ? undefined : certificateText(version, t),
     ]
       .filter(Boolean)
       .join(' · ') || t('results.conflictNothing')

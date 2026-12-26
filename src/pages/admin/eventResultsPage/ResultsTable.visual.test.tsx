@@ -7,6 +7,7 @@ import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import { eventWithStations, registrationsToEventWithStations } from '@/__mockData__/resultsEvent'
 import theme from '@/assets/Theme'
+import { certificateWarnings } from '@/lib/certificates'
 import { placementsFor } from '@/lib/results'
 import { dogRound, roundColumns } from '@/lib/resultTasks'
 import { rotationDogOf } from '@/lib/rotation'
@@ -475,6 +476,43 @@ it.each([
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot(capture)
 })
 
+// Two of a small trial's dogs with a certificate each (KOE-1704): the winner's says only that the trial is
+// too small for one, the other's that its result is no first prize either.
+const certificateEdits: Record<string, ResultEdit> = {
+  'run-1': { certificate: 'cert', judge: nouJudges[0], resultCode: '1', tasks: [] },
+  'run-2': { certificate: 'resCert', judge: nouJudges[0], resultCode: '2', tasks: [] },
+}
+const certificateRegistrations: Registration[] = [
+  ...nomeARegistrations,
+  {
+    ...nomeARegistrations[1],
+    dog: { ...nomeARegistrations[1].dog, name: 'Kolmas', regNo: 'REG-run-3' },
+    id: 'run-3',
+  },
+]
+const certificateTable = (compact = false) => (
+  <ResultsTable
+    certificateWarnings={certificateWarnings(
+      certificateRegistrations.map((registration) => ({ registration, ...certificateEdits[registration.id] })),
+      { eventType: 'NOME-A' }
+    )}
+    compact={compact}
+    defaultJudges={{}}
+    edits={certificateEdits}
+    eventClass="NOME-A"
+    event={{ eventType: 'NOME-A' }}
+    judges={nouJudges}
+    judgesFor={() => []}
+    onChange={noop}
+    onJudgeChange={noop}
+    registrations={certificateRegistrations}
+    round={[]}
+    roundFor={() => []}
+    wholeRoundFor={() => []}
+    stations={[]}
+  />
+)
+
 // The guide's English page shows both sheets in English (KOE-1437).
 describeInLanguage('en', () => {
   it('shows a working test round as the secretary scores it', async () => {
@@ -502,11 +540,30 @@ describeInLanguage('en', () => {
   })
 })
 
-// Last in the file: it takes the viewport its six cards need, and the sheets above keep the default one.
+// Last in the file: these take the viewport they need, and the sheets above keep the default one.
 it('shows the same on a phone', async () => {
   await page.viewport(PHONE + 40, 1300)
   const screen = await render(<Frame width={PHONE}>{kcTable(true)}</Frame>)
 
   await expect.element(screen.getByText('Muuttunut')).toBeVisible()
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('results-entry-kennelliitto-phone')
+})
+
+it('shows the certificates and what to check of them (KOE-1704)', async () => {
+  // Wide enough for the whole table: the certificate is its last column.
+  await page.viewport(1360, 900)
+  const screen = await render(<Frame>{certificateTable()}</Frame>)
+
+  await expect.element(screen.getByText('vara-SERT', { exact: true })).toBeVisible()
+  await expect.element(screen.getByText('Tarkista tulos: sertifikaatti edellyttää 1. palkintoa.')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('results-entry-certificates')
+})
+
+it('shows the certificates and what to check of them on a phone (KOE-1704)', async () => {
+  await page.viewport(PHONE + 40, 1300)
+  const screen = await render(<Frame width={PHONE}>{certificateTable(true)}</Frame>)
+
+  await expect.element(screen.getByText('vara-SERT', { exact: true })).toBeVisible()
+  await expect.element(screen.getByText('Tarkista tulos: sertifikaatti edellyttää 1. palkintoa.')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('results-entry-certificates-phone')
 })

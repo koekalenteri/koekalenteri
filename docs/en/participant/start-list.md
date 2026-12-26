@@ -5,7 +5,7 @@ order: 30
 covers:
   - src/pages/StartListPage.tsx
   - src/pages/startListPage/**
-sourceHash: f81cc1
+sourceHash: ee710c
 ---
 
 The start list is the trial's public page, where the organizer publishes the participants, the
@@ -106,7 +106,9 @@ final while another is still alphabetical.
 Once the organizer has published a class's results, the last line of each dog's row is its
 result: the class and the prize, AVO1 for example, or a nought or a dash as the rules say. If the
 judge stopped the trial, an injured or ill dog's included, the result carries the mark
-*{t:results.marks.interrupted}* after it. A handler's own withdrawal carries none. In a working test (NOWT)
+*{t:results.marks.interrupted}* after it. A handler's own withdrawal carries none. A dog with a
+certificate has *{t:results.certificates.cert}*, or with a reserve certificate
+*{t:results.certificates.resCert}*, after its result. In a working test (NOWT)
 the result is followed by the dog's points out of the round's maximum and the percentage as a whole
 number, for example *AVO1 65/80 pts 81%*. A round that ended early shows the points earned until
 then, after the nought or the dash. A dog that earned a prize also shows its rank in its class that
@@ -114,5 +116,7 @@ day, for example *Place 2*; dogs with equal points share a rank.
 Results are published class by class, and day by day in a trial of several days, so the page can
 show classes with results beside classes that have none yet.
 
-The results are shown only on the calendar's start list. They reach the Kennel Club's breeding
-database independently of the calendar.
+Publishing shows the results only on the calendar's start list. In an official trial the organizer can
+send the results from the calendar to the Kennel Club's Omakoira as a separate step, and they reach the
+breeding database from there. In Koiranet a result shows dimmed on the dog until the judge has confirmed
+it.
