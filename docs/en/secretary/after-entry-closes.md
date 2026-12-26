@@ -22,7 +22,7 @@ covers:
   - src/pages/admin/StartListPreviewPage.tsx
   - src/pages/admin/startListPage/**
   - src/pages/ClassStartNumbersPage.tsx
-sourceHash: c5516d
+sourceHash: afee29
 ---
 
 Once entry has closed, the secretary's work goes step by step: picking the participants, the
@@ -82,9 +82,11 @@ The order within a group is the dogs' running order. It can be changed by draggi
 row's menu (⋮) with **{t:registration.moveToPositionDialog.moveToPosition}**, which asks for the day and the position number.
 A dog that already has a start number keeps it when it is moved to the other half of the same day, or to
 a day on which its class already has start numbers. If the class has none on that day yet, the number is
-released, and the dog gets a new one in that day's draw. The dog's day changes on the public start list and
-in the results too. The public start list shows the number only if that day's start numbers have been
-published.
+released, and the dog gets a new one in that day's draw. The same goes for a change of class: the dog
+keeps its number if the new class already has start numbers on the dog's day, and otherwise the number is
+released and the dog gets a new one in the class's draw. The release is recorded in the registration's
+audit trail. The dog's day and class change on the public start list and in the results too. The public
+start list shows the number only if the class's start numbers for that day have been published.
 If results have already been recorded for the dogs, they can block the move
 ([Entering results](/docs/secretary/trial-day)).
 

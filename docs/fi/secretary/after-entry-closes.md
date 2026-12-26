@@ -80,9 +80,11 @@ Ryhmän sisäinen järjestys on koirakoiden starttijärjestys. Sitä voi muuttaa
 valikosta (⋮) valinnalla **{t:registration.moveToPositionDialog.moveToPosition}**, joka kysyy päivän ja paikan numeron.
 Jos koiralla on jo starttinumero, se säilyy, kun koira siirretään saman päivän toiseen vuoroon tai
 päivään, jonka starttinumeroita luokalla jo on. Jos luokalla ei vielä ole starttinumeroita sinä päivänä,
-numero vapautuu, ja koira saa uuden sen päivän arvonnassa. Koiran päivä vaihtuu myös julkisella
-starttilistalla ja tuloksissa. Julkisella starttilistalla numero näkyy vain, jos kyseisen päivän
-starttinumerot on julkaistu.
+numero vapautuu, ja koira saa uuden sen päivän arvonnassa. Sama koskee luokan vaihtoa: koira pitää
+numeronsa, jos uudella luokalla on jo starttinumeroita koiran päivänä, ja muuten numero vapautuu ja koira
+saa uuden luokan arvonnassa. Numeron vapautuminen näkyy ilmoittautumisen muutoshistoriassa. Koiran päivä
+ja luokka vaihtuvat myös julkisella starttilistalla ja tuloksissa. Julkisella starttilistalla numero
+näkyy vain, jos luokan starttinumerot on sinä päivänä julkaistu.
 Jos koirille on jo kirjattu tuloksia, siirto voi estyä niiden vuoksi
 ([Tulosten syöttö](/docs/secretary/trial-day)).
 

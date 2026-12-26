@@ -134,39 +134,53 @@ export const getDrawnNumberDays = (
       .map((registration) => getRegistrationGroupDay(registration.startGroup?.date))
   )
 
-/** Whether the moves brought a numbered dog to another day or half of a day than it was on. */
-const changedStartPlace = (item: GroupedRegistration, before: GroupedRegistration | undefined): boolean => {
-  if (!before || !item.startGroup) return false
+const inSameClass = (a: GroupedRegistration, b: GroupedRegistration): boolean =>
+  (a.class ?? undefined) === (b.class ?? undefined)
+
+/** Whether a dog among the participants is on another day or half of a day than its number is. */
+const isOffStartPlace = ({ startGroup, ...item }: GroupedRegistration): boolean => {
   const key = getRegistrationGroupKey(item)
-  return (
-    isParticipantGroup(key) &&
-    key !== getRegistrationGroupKey(before) &&
-    key !== deriveParticipantGroupKey(item.startGroup)
-  )
+  return !!startGroup && isParticipantGroup(key) && key !== deriveParticipantGroupKey(startGroup)
 }
 
+/** The day a numbered dog needs its number on: its group's, or its number's own when it is off the participants' list. */
+const startDayOf = (item: GroupedRegistration): string =>
+  getRegistrationGroupDay((isParticipantGroup(getRegistrationGroupKey(item)) ? item.group : item.startGroup)?.date)
+
 /**
- * The published start placements after the moves (KOE-1705). A dog moved within its day keeps its number
- * under the new time. One moved to another day takes its number along, which no other dog of the trial
- * holds, only when that day of its class already has numbers. Otherwise the number is released and the
- * dog gets one in that day's draw: a single number there would make the whole day read as drawn. The
- * dogs that change day do not count for each other, so the order of the moves does not matter. A
- * cancelled dog keeps its placement, as its row stays on its day.
+ * Settles in place the start placements of the dogs moved to another day or half of a day (KOE-1705) or
+ * to another class (KOE-1781). A dog moved within its day and class keeps its number under the new time.
+ * One that comes to another day or class takes its number along, which no other dog of the trial holds,
+ * only when its class already has numbers on its day. Otherwise the number is released and the dog gets
+ * one in that draw: a single number there would make the whole day of the class read as drawn. The
+ * dogs that change day or class do not count for each other, so the order of the moves does not matter.
+ * A dog cancelled in its class keeps its placement, as its row stays on its day; a change of class
+ * settles a cancelled dog's number by the same rule.
  */
-const moveStartGroups = (source: readonly GroupedRegistration[], items: readonly GroupedRegistration[]): void => {
+export const moveStartGroups = (
+  source: readonly GroupedRegistration[],
+  items: readonly GroupedRegistration[]
+): void => {
   const sourceById = new Map(source.map((item) => [item.id, item]))
-  const moved = items.filter((item) => changedStartPlace(item, sourceById.get(item.id)))
+  const changesClass = (item: GroupedRegistration): boolean => {
+    const before = sourceById.get(item.id)
+    return !!before && !inSameClass(before, item)
+  }
+  const changesPlace = (item: GroupedRegistration): boolean => {
+    const before = sourceById.get(item.id)
+    return !!before && getRegistrationGroupKey(before) !== getRegistrationGroupKey(item) && isOffStartPlace(item)
+  }
+  const moved = items.filter((item) => item.startGroup && (changesClass(item) || changesPlace(item)))
   const newcomers = new Set(
-    moved.filter((item) => getRegistrationGroupDay(item.startGroup?.date) !== getRegistrationGroupDay(item.group?.date))
+    moved.filter((item) => changesClass(item) || getRegistrationGroupDay(item.startGroup?.date) !== startDayOf(item))
   )
   const holders = items.filter((item) => !newcomers.has(item))
 
   for (const item of moved) {
     const { group, startGroup } = item
-    const classHolders = holders.filter((holder) => holder.class === item.class)
-    const goesAlong = !newcomers.has(item) || getDrawnNumberDays(classHolders).has(getRegistrationGroupDay(group?.date))
-    if (group && startGroup && goesAlong) item.startGroup = { ...group, number: startGroup.number }
-    else delete item.startGroup
+    const classHolders = holders.filter((holder) => inSameClass(holder, item))
+    if (newcomers.has(item) && !getDrawnNumberDays(classHolders).has(startDayOf(item))) delete item.startGroup
+    else if (group && startGroup && isOffStartPlace(item)) item.startGroup = { ...group, number: startGroup.number }
   }
 }
 

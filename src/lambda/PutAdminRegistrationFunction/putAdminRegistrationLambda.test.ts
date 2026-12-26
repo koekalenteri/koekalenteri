@@ -59,12 +59,14 @@ vi.doMock('../lib/audit', async () => ({
 
 // Mounted before lib/registration and lib/email load below, so that they bind these.
 const mockClearRegistrationEmailDeliveryStatus = vi.fn()
+const mockRemoveRegistrationField = vi.fn()
 const mockUpdateRegistrationField = vi.fn()
 const mockWriteEventResult = vi.fn()
 vi.doMock('../lib/repositories/registrationRepository', () => ({
   claimNewRegistrationPostProcessing: mockClaimNewRegistrationPostProcessing,
   clearRegistrationEmailDeliveryStatus: mockClearRegistrationEmailDeliveryStatus,
   markNewRegistrationPhase: mockMarkNewRegistrationPhase,
+  removeRegistrationField: mockRemoveRegistrationField,
   updateRegistrationField: mockUpdateRegistrationField,
   writeEventResult: mockWriteEventResult,
   writeRegistration: mockWriteRegistration,
@@ -1600,6 +1602,69 @@ describe('putAdminRegistrationLambda', () => {
 
       expect(result.statusCode).toBe(200)
       expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    describe('the start number of a dog that changes class (KOE-1781)', () => {
+      const drawn = (number: number, overrides: Partial<JsonRegistration> = {}) => ({
+        startGroup: participantGroup(SCORED_DAYS.first, number),
+        ...overrides,
+      })
+      const numbered = stored(drawn(7, { eventResult: undefined }))
+      const released = expect.objectContaining({
+        messageKey: 'audit.messages.startNumberReleased',
+        messageParams: { number: 7 },
+      })
+
+      it.each<[string, Partial<JsonRegistration>[]]>([
+        ['nobody has', []],
+        ['only a cancelled dog has', [drawn(8, { cancelled: true, group: { key: 'cancelled', number: 1 } })]],
+        ['only a dog of another day has', [{ startGroup: participantGroup(SCORED_DAYS.second, 8) }]],
+        ['only the class it leaves has', [drawn(8, { class: 'ALO' })]],
+      ])('is released when the new class has no number on the day: %s one', async (_case, others) => {
+        const result = await save(
+          numbered,
+          toClass('VOI'),
+          others.map((other, index) =>
+            scoredDog({ class: 'VOI', eventResult: undefined, id: `other-${index}`, ...other })
+          )
+        )
+
+        expect(result.statusCode).toBe(200)
+        expect(mockRemoveRegistrationField).toHaveBeenCalledTimes(1)
+        expect(mockRemoveRegistrationField).toHaveBeenCalledWith('scored-trial', 'dog-a', 'startGroup')
+        expect(mockWriteAudit).toHaveBeenCalledWith(released)
+        expect(JSON.parse(result.body)).not.toHaveProperty('startGroup')
+        // The open pages delete the number on a null, and keep it on a missing key.
+        expect(mockPublishRegistrationPatches).toHaveBeenCalledWith(
+          'scored-trial',
+          [expect.objectContaining({ class: 'VOI', id: 'dog-a', startGroup: null })],
+          'org-1'
+        )
+        // Before the class: a save stopped between the two is finished by saving the class again.
+        const [release] = mockRemoveRegistrationField.mock.invocationCallOrder
+        const [rowWrite] = mockPatchRegistration.mock.invocationCallOrder
+        expect(release).toBeLessThan(rowWrite)
+      })
+
+      it('goes along when the new class has numbers on the day', async () => {
+        const holder = scoredDog({ class: 'VOI', eventResult: undefined, id: 'holder', ...drawn(8) })
+
+        const result = await save(numbered, toClass('VOI'), [holder])
+
+        expect(result.statusCode).toBe(200)
+        expect(mockRemoveRegistrationField).not.toHaveBeenCalled()
+        expect(mockWriteAudit).not.toHaveBeenCalledWith(released)
+        expect(JSON.parse(result.body)).toMatchObject({ class: 'VOI', startGroup: { number: 7 } })
+      })
+
+      it('is gone before the result is worked out, which would lose a score under the old number', async () => {
+        // ALO's numbers 10-19 do two exercises; the dog's place without a number is among those that do three.
+        const result = await save(stored(drawn(15, { class: 'VOI' })), toClass('ALO'))
+
+        expect(result.statusCode).toBe(200)
+        expect(JSON.parse(result.body)).toMatchObject({ class: 'ALO', eventResult: { points: 48 } })
+        expect(mockRemoveRegistrationField).toHaveBeenCalledWith('scored-trial', 'dog-a', 'startGroup')
+      })
     })
 
     it('leaves the result of an edit that moves nothing', async () => {

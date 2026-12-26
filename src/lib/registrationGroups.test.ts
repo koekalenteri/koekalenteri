@@ -6,6 +6,7 @@ import {
   applyRegistrationGroupMoves,
   getDrawnNumberDays,
   groupMoveError,
+  moveStartGroups,
   normalizeRegistrationGroups,
 } from './registrationGroups'
 
@@ -418,6 +419,78 @@ describe("a WT trial's shared reserve list", () => {
       ['voi-1', 'reserve', 2],
       ['alo-1', '2021-02-10-kp', 1],
     ])
+  })
+})
+
+describe('moveStartGroups, on a change of class (KOE-1781)', () => {
+  const first = { date: '2026-09-12' as const, key: '2026-09-12-ap', time: 'ap' as const }
+  const second = { date: '2026-09-13' as const, key: '2026-09-13-ip', time: 'ip' as const }
+  const numbered = (id: string, group: RegistrationGroupMove['group'], number: number): JsonRegistration => ({
+    ...registration(id, 1),
+    group: { ...group, number: 1 },
+    startGroup: { ...group, number },
+  })
+  const inClass = (dog: JsonRegistration, cls: JsonRegistration['class']): JsonRegistration => ({ ...dog, class: cls })
+  const cancelled = (dog: JsonRegistration): JsonRegistration => ({
+    ...dog,
+    cancelled: true,
+    group: { key: GROUP_KEY_CANCELLED, number: 1 },
+  })
+  const dog = numbered('b', first, 7)
+  /** Where each dog's number is after the dogs change to the classes given, by the dog. */
+  const placementsAfter = (source: JsonRegistration[], classes: Record<string, JsonRegistration['class']>) => {
+    const items = source.map((item) => (item.id in classes ? inClass(item, classes[item.id]) : { ...item }))
+    moveStartGroups(source, items)
+    return Object.fromEntries(items.map(({ id, startGroup }) => [id, startGroup]))
+  }
+
+  it.each([
+    ['nobody has', []],
+    ['only a cancelled dog has', [inClass(cancelled(numbered('x', first, 8)), 'AVO')]],
+    ['only a dog of another day has', [inClass(numbered('x', second, 8), 'AVO')]],
+    ['only the class it leaves has', [numbered('x', first, 8)]],
+  ])('releases the number when the new class has none on the day: %s one', (_case, others) => {
+    expect(placementsAfter([dog, ...others], { b: 'AVO' }).b).toBeUndefined()
+  })
+
+  it('leaves the number where it was when the new class has numbers on the day', () => {
+    expect(placementsAfter([dog, inClass(numbered('x', first, 8), 'AVO')], { b: 'AVO' }).b).toBe(dog.startGroup)
+  })
+
+  it('releases the numbers of two dogs that change classes with each other', () => {
+    const source = [dog, inClass(numbered('x', first, 8), 'AVO')]
+
+    expect(placementsAfter(source, { b: 'AVO', x: 'ALO' })).toEqual({ b: undefined, x: undefined })
+  })
+
+  it("settles a cancelled dog's number by the day of the number, and keeps its placement", () => {
+    const holder = (group: RegistrationGroupMove['group']) => inClass(numbered('x', group, 8), 'AVO')
+
+    expect(placementsAfter([cancelled(dog)], { b: 'AVO' }).b).toBeUndefined()
+    expect(placementsAfter([cancelled(dog), holder(second)], { b: 'AVO' }).b).toBeUndefined()
+    expect(placementsAfter([cancelled(dog), holder(first)], { b: 'AVO' }).b).toEqual({ ...first, number: 7 })
+  })
+
+  it('goes by the day the dog is on, also when it moved there before numbers went along', () => {
+    const movedEarlier = { ...dog, group: { ...second, number: 1 } }
+    const holder = (group: RegistrationGroupMove['group']) => inClass(numbered('x', group, 8), 'AVO')
+
+    expect(placementsAfter([movedEarlier, holder(first)], { b: 'AVO' }).b).toBeUndefined()
+    expect(placementsAfter([movedEarlier, holder(second)], { b: 'AVO' }).b).toEqual({ ...second, number: 7 })
+  })
+
+  it('reads a missing class and a null one as the same', () => {
+    // Not a change of class, so the only number of the day stays.
+    expect(placementsAfter([inClass(dog, undefined)], { b: null }).b).toEqual({ ...first, number: 7 })
+    // And a holder of the class the dog comes to.
+    const holder = inClass(numbered('x', first, 8), undefined)
+    expect(placementsAfter([dog, holder], { b: null }).b).toEqual({ ...first, number: 7 })
+  })
+
+  it('gives no number to a dog without one', () => {
+    const source = [{ ...dog, startGroup: undefined }, inClass(numbered('x', first, 8), 'AVO')]
+
+    expect(placementsAfter(source, { b: 'AVO' }).b).toBeUndefined()
   })
 })
 

@@ -43,7 +43,7 @@ import {
   sendTemplatedEmailToEventRegistrations,
   updateReserveNotified,
 } from '../lib/registration'
-import { moveStartNumber, releaseStartNumber } from '../lib/startNumbers'
+import { settleStartNumber } from '../lib/startNumbers'
 import { publishEventCounts, publishPublicStartList, publishRegistrationPatches } from '../lib/ws/actions'
 
 const isEventOrClassState = (event: JsonConfirmedEvent, cls: string | null | undefined, state: EventState): boolean =>
@@ -125,14 +125,8 @@ const saveChangedGroup = async (
   // update cancellation status, so the counts get right in updateRegistrations
   reg.cancelled = reg.group?.key === GROUP_KEY_CANCELLED
 
-  // The move decided whether the number goes along or is gone (KOE-1428, KOE-1705). Written before the
-  // group: a save stopped between the two is finished by moving again, which the same group would not be.
-  if (old?.startGroup && !reg.startGroup) {
-    await releaseStartNumber(reg.eventId, reg, old.startGroup.number, user.name)
-  } else if (old?.startGroup && reg.startGroup && reg.startGroup.key !== old.startGroup.key) {
-    await moveStartNumber(reg, reg.startGroup, user.name)
-  }
-
+  // The move decided whether the number goes along or is gone (KOE-1428, KOE-1705).
+  await settleStartNumber(old, reg, user)
   await saveGroup(reg, old?.group, user, reason, reg.cancelReason)
 }
 

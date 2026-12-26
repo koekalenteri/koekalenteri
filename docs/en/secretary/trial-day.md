@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 0536c0
+sourceHash: cf964f
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -193,7 +193,8 @@ trials only pass or fail. Beside it is *{t:results.judge}*, when the class has m
 
 **Moving a dog that has a result.** When a dog is moved to another day or class, or its start number
 changes, the result of a trial scored by exercise is worked out again by itself for the new group's
-exercises. The change can also concern dogs whose number shifts with the move. If any dog would lose
+exercises. A change of class or day can also release the dog's start number
+([After entry closes](/docs/secretary/after-entry-closes)). The change can also concern dogs whose number shifts with the move. If any dog would lose
 recorded points, because the new group does not have the same exercise or splits it another way, nothing
 of the change is saved. The message names the dogs and the exercises whose points would go. Clear
 those points on the **{t:results.title}** page then, and make the change again. In other event types the

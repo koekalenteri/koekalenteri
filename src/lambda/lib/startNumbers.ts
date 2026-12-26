@@ -1,7 +1,8 @@
-import type { AuditMessage } from '../../lib/audit'
+import type { AuditActor, AuditMessage } from '../../lib/audit'
 import type { StartNumbersTime } from '../../lib/event'
 import type { ClassKey, JsonConfirmedEvent, JsonRegistration, Patch, StartNumbersDayScope } from '../../types'
 import {
+  auditUser,
   startNumberMovedAudit,
   startNumberPublishedAudit,
   startNumberReleasedAudit,
@@ -77,8 +78,8 @@ const inScope = (registration: JsonRegistration, eventClass?: ClassKey, date?: s
  * line for the whole class, which does not answer the secretary's question about one dog: the work
  * list shows number 13, and the trail has to say where that came from and when it went public.
  */
-const auditStartNumber = (registration: JsonRegistration, message: AuditMessage, user: string) =>
-  audit({ auditKey: registrationAuditKey(registration), ...message, user })
+const auditStartNumber = (registration: JsonRegistration, message: AuditMessage, user: AuditActor) =>
+  audit({ auditKey: registrationAuditKey(registration), ...message, ...auditUser(user) })
 
 /**
  * Freeze the published order: each scorable participant's current group becomes its `startGroup`.
@@ -153,7 +154,7 @@ const publishStartNumber = async (
     patch = { id: registration.id, startGroup }
   }
 
-  await auditStartNumber(registration, startNumberPublishedAudit(startGroup.number), user)
+  await auditStartNumber(registration, startNumberPublishedAudit(startGroup.number), { name: user })
   return patch
 }
 
@@ -164,30 +165,46 @@ const publishStartNumber = async (
  *
  * Three roads lead here. A dog moved back to the reserve list releases its number on the move
  * (KOE-1428): it will not start under it, and a number held by a dog off the list was unusable by
- * anyone and, on the reserve list, looked like the dog's still. A dog
- * moved to a day of its class that has no numbers yet releases it too (KOE-1705) and gets one in that
- * day's draw. A cancelled dog keeps its number
- * for the POISSA row and releases it only when the secretary hands the number to another dog.
+ * anyone and, on the reserve list, looked like the dog's still. A dog that comes to a day (KOE-1705) or
+ * to a class (KOE-1781) where its class has no numbers on its day yet releases it too, and gets one in
+ * that draw. And a dog no longer running releases its number when the secretary hands it to another dog.
+ * A cancellation alone releases nothing: the number stays for the POISSA row, until it is handed over or
+ * the cancelled dog's class changes to one without numbers on that day.
  */
-export const releaseStartNumber = async (
+const releaseStartNumber = async (
   eventId: string,
   registration: JsonRegistration,
   number: number,
-  user: string
+  user: AuditActor
 ): Promise<Patch<JsonRegistration>> => {
   await removeRegistrationField(eventId, registration.id, 'startGroup')
   await auditStartNumber(registration, startNumberReleasedAudit(number), user)
   return { id: registration.id, startGroup: null }
 }
 
-/** Saves the placement a dog's published number took along to another day or half of a day (`applyRegistrationGroupMoves`). */
-export const moveStartNumber = async (
-  registration: JsonRegistration,
-  startGroup: NonNullable<JsonRegistration['startGroup']>,
-  user: string
-): Promise<void> => {
-  await updateRegistrationField(registration.eventId, registration.id, 'startGroup', startGroup)
-  await auditStartNumber(registration, startNumberMovedAudit(startGroup.number, startGroup), user)
+/**
+ * Saves what a move or a change of class decided of the dog's number (`moveStartGroups`): released, or
+ * taken along to another day or half of a day. Answers whether there was anything to save. Written before
+ * the move itself: a save stopped between the two is finished by making the move again, which a dog
+ * already in its new place would not be.
+ */
+export const settleStartNumber = async (
+  before: JsonRegistration | undefined,
+  after: JsonRegistration,
+  user: AuditActor
+): Promise<boolean> => {
+  if (!before?.startGroup) return false
+
+  const { startGroup } = after
+  if (!startGroup) {
+    await releaseStartNumber(after.eventId, after, before.startGroup.number, user)
+    return true
+  }
+  if (startGroup.key === before.startGroup.key) return false
+
+  await updateRegistrationField(after.eventId, after.id, 'startGroup', startGroup)
+  await auditStartNumber(after, startNumberMovedAudit(startGroup.number, startGroup), user)
+  return true
 }
 
 /**
@@ -240,7 +257,7 @@ export const planStartNumbers = async (
     }
 
     for (const holder of yieldingHolders(entry, registrations, requested)) {
-      writes.push(() => releaseStartNumber(event.id, holder, entry.startNumber, user))
+      writes.push(() => releaseStartNumber(event.id, holder, entry.startNumber, { name: user }))
     }
 
     const startGroup = { ...placement, number: entry.startNumber }
@@ -304,7 +321,9 @@ const writeStartNumber = async (
 
   // The previous number is part of the answer: a corrected entry reads as the correction it is,
   // not as a number that has always been the dog's (KOE-1355).
-  await auditStartNumber(registration, startNumberSavedAudit(startGroup.number, registration.startGroup?.number), user)
+  await auditStartNumber(registration, startNumberSavedAudit(startGroup.number, registration.startGroup?.number), {
+    name: user,
+  })
   return { id: registration.id, startGroup }
 }
 
