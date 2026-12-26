@@ -41,6 +41,7 @@ import {
   resultSentToKennelliittoAudit,
   resultsPublishedAudit,
   startListAudit,
+  startNumberMovedAudit,
   startNumberPublishedAudit,
   startNumberReleasedAudit,
   startNumberSavedAudit,
@@ -633,6 +634,23 @@ describe('resultRecomputedAudit (KOE-1666)', () => {
     expect(resultRecomputedAudit('ALO3, 20/40 p', 2)).toEqual({
       messageKey: 'audit.messages.resultRecomputedDropped',
       messageParams: { dropped: 2, result: 'ALO3, 20/40 p' },
+    })
+  })
+
+  it.each([
+    ['event', 'audit.messages.resultRecomputed'],
+    ['class', 'audit.messages.resultRecomputedClass'],
+    ['place', 'audit.messages.resultRecomputedPlace'],
+  ] as const)('says what it was worked out again for: %s (KOE-1705)', (cause, messageKey) => {
+    expect(resultRecomputedAudit('VOI1', 0, cause)).toEqual({ messageKey, messageParams: { result: 'VOI1' } })
+  })
+})
+
+describe('startNumberMovedAudit (KOE-1705)', () => {
+  it('names the number and the day and half it moved to', () => {
+    expect(startNumberMovedAudit(7, { date: '2030-06-03', time: 'ip' })).toEqual({
+      messageKey: 'audit.messages.startNumberMoved',
+      messageParams: { date: '2030-06-03', number: 7, timeKey: 'audit.time.ip' },
     })
   })
 })

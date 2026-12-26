@@ -31,6 +31,8 @@ import {
   sendKennelliittoResults,
 } from '@/api/registration'
 import { reportError } from '@/lib/client/error'
+import { resultMoveRefusal } from '@/lib/client/resultMoveRefusal'
+import { errorSnackbarOptions } from '@/lib/client/snackbar'
 import { isTestEnv } from '@/lib/env'
 import { latestCollectionUpdate, reconcileCollection } from '@/lib/incremental'
 import { createPatchOperations } from '@/lib/patch'
@@ -529,9 +531,12 @@ export const useAdminRegistrationActions = (eventId: string) => {
         }
         setBackgroundActionsRunning(false)
         // A move the class does not allow is refused with its reason (`groupMoveError`, KOE-1722): the
-        // secretary is told why, rather than the move failing as an error.
+        // secretary is told why, rather than the move failing as an error. So is one its dogs' results
+        // refuse (KOE-1705), which names the dogs and stays until it is read.
         const refused = groupMoveRefusal(e)
+        const resultsRefusal = resultMoveRefusal(e, t)
         if (refused) enqueueSnackbar(t('registration.groupMoveRefused', { context: refused }), { variant: 'warning' })
+        else if (resultsRefusal) enqueueSnackbar(resultsRefusal, errorSnackbarOptions)
         else reportError(e)
         return false
       }

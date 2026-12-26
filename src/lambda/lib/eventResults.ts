@@ -1,5 +1,13 @@
+import type { RecomputeCause } from '../../lib/audit'
 import type { SubmittedEventResult, SubmittedTask } from '../../lib/results'
-import type { ComparedOutcome, ExerciseSlot, ResultTasksDroppedBody } from '../../lib/resultTasks'
+import type {
+  ComparedOutcome,
+  DroppedTasksDog,
+  ExerciseSlot,
+  MoveRefusedDog,
+  ResultMoveRefusedBody,
+  ResultTasksDroppedBody,
+} from '../../lib/resultTasks'
 import type {
   EventResultElimination,
   EventResultRetirement,
@@ -18,7 +26,7 @@ import { formatPoints, isOnPointStep, pointStep } from '../../lib/exerciseScorin
 import { makeArray } from '../../lib/judge'
 import { isResultsLocked } from '../../lib/kennelliittoResults'
 import { scoresAtPosts } from '../../lib/liveFormat'
-import { getRegistrationPlacement, isScorableRegistration } from '../../lib/registration'
+import { getRegistrationGroupDay, getRegistrationPlacement, isScorableRegistration } from '../../lib/registration'
 import {
   availableResultCodes,
   eliminatingFaults,
@@ -45,6 +53,7 @@ import {
   outcomeExercises,
   outcomeHeldElsewhere,
   reconcileRoundTasks,
+  recordedRound,
   repeatedAddress,
   roundsDiffer,
   sameStationTasks,
@@ -958,17 +967,35 @@ export const processResultSubmissions = async (
   return { conflicts, locked, patches, saved, unchanged }
 }
 
+/** A dog on one side of a change: its row, and the trial whose posts and running orders it runs by. */
+interface DogInTrial {
+  event: JsonConfirmedEvent
+  registration: JsonRegistration
+}
+
+/** Whom a recompute is attributed to, and when. */
+interface RecomputeStamp {
+  timestamp: string
+  userName: string
+}
+
 /**
- * A dog whose stored result a change of the event's posts, rotation or classes changes (KOE-1666): the
- * result as recomputed, and the recorded scores the change drops. An empty field the change leaves out is
- * gone from the result too, but is no score to ask about (`isRecordedTask`).
+ * A dog whose stored result a change changes: of the event's posts, rotation or classes (KOE-1666), or of
+ * the dog's own day, class or number (KOE-1705). The result as recomputed, and the recorded scores the
+ * change drops. An empty field the change leaves out is gone from the result too, but is no score to ask
+ * about (`isRecordedTask`).
  */
 interface RecomputedResult {
+  /** The dog as stored, which the secretary is told of and the result is written over. */
   registration: JsonRegistration & { eventResult: JsonEventResult }
+  /** The dog and its trial after the change. */
+  after: DogInTrial
   eventResult: JsonEventResult
   dropped: JsonEventResultTask[]
-  /** The exercises the dropped scores are of, which the secretary is told: a split exercise counts once. */
-  droppedExercises: number
+  /** The exercises the dropped scores are of, which the secretary is told: a split exercise is here once. */
+  droppedExercises: number[]
+  /** What the result was worked out again for, as the audit line says it. */
+  cause: RecomputeCause
 }
 
 /** The stored result as the submission it was saved from, with only the scores the new round keeps. */
@@ -986,50 +1013,59 @@ const storedAsSubmitted = (stored: JsonEventResult, tasks: JsonEventResultTask[]
   return { ...rest, tasks }
 }
 
-interface RecomputeContext {
-  before: JsonConfirmedEvent
-  after: JsonConfirmedEvent
-  timestamp: string
-  userName: string
+const roundOf = ({ event, registration }: DogInTrial): ExerciseSlot[] => dogRound(event, rotationDogOf(registration))
+
+const classChanges = (before: DogInTrial, after: DogInTrial): boolean =>
+  (before.registration.class ?? undefined) !== (after.registration.class ?? undefined)
+
+/** Whether the change brings the dog from the reserve list or the cancelled back among the participants. */
+const returns = (before: DogInTrial, after: DogInTrial): boolean =>
+  !isScorableRegistration(before.registration) && isScorableRegistration(after.registration)
+
+/** The event save changes the trial, and every other writer the dog's own class or place in it. */
+const recomputeCause = (before: DogInTrial, after: DogInTrial): RecomputeCause => {
+  if (before.event !== after.event) return 'event'
+  return classChanges(before, after) ? 'class' : 'place'
 }
 
 /**
- * One dog's result against the event as it is about to be saved, by the rule its save uses (`resolveFor`).
- * Only a dog whose round scores differently is looked at (another number of exercises, or an exercise
- * split another way), and only a result that comes out different is returned: the recompute is attributed
- * to whoever saved the change, and moves the version only where there is something new to see.
+ * One dog's result after a change, by the rule its save uses (`resolveFor`). Only a dog whose round scores
+ * differently is looked at (another number of exercises, or an exercise split another way), one whose
+ * class changes, which its result code names, and one that comes back among the participants, whose place
+ * at the time of the scores is not known (`recordedRound`). Only a result that comes out different is
+ * returned: the recompute is attributed to whoever saved the change, and moves the version only where
+ * there is something new to see. A dog on the reserve list or cancelled after the change keeps its result.
  */
-const recomputeFor = (registration: JsonRegistration, context: RecomputeContext): RecomputedResult | undefined => {
-  const stored = registration.eventResult
-  if (!stored || !isScorableRegistration(registration)) return undefined
+const recomputeFor = (before: DogInTrial, after: DogInTrial, stamp: RecomputeStamp): RecomputedResult | undefined => {
+  const stored = before.registration.eventResult
+  if (!stored || !isScorableRegistration(after.registration)) return undefined
 
-  const dog = rotationDogOf(registration)
-  const before: ExerciseSlot[] = dogRound(context.before, dog)
-  const after: ExerciseSlot[] = dogRound(context.after, dog)
-  if (!roundsDiffer(before, after)) return undefined
+  const comesBack = returns(before, after)
+  const round = roundOf(after)
+  const scoredRound = comesBack ? recordedRound(round, stored) : roundOf(before)
+  if (!comesBack && !classChanges(before, after) && !roundsDiffer(scoredRound, round)) return undefined
 
-  const { dropped, kept } = reconcileRoundTasks(before, after, stored.tasks)
+  const { dropped, kept } = reconcileRoundTasks(scoredRound, round, stored.tasks)
   const eventResult = resolveFor(
-    context.after,
-    registration,
+    after.event,
+    after.registration,
     storedAsSubmitted(stored, kept),
-    context.timestamp,
-    context.userName
+    stamp.timestamp,
+    stamp.userName
   )
   if (sameEventResult(stored, eventResult)) return undefined
 
   const recorded = dropped.filter(isRecordedTask)
   return {
+    after,
+    cause: recomputeCause(before, after),
     dropped: recorded,
     // What the secretary is told of is exercises: the parts of one exercise count once.
-    droppedExercises: new Set(recorded.map((task) => task.exercise)).size,
+    droppedExercises: [...new Set(recorded.map((task) => task.exercise))].sort((a, b) => a - b),
     eventResult,
-    registration: { ...registration, eventResult: stored },
+    registration: { ...before.registration, eventResult: stored },
   }
 }
-
-const planRecompute = (registrations: readonly JsonRegistration[], context: RecomputeContext): RecomputedResult[] =>
-  registrations.flatMap((registration) => recomputeFor(registration, context) ?? [])
 
 /** Each dropped score, named by its dog, its exercise and the version it was recorded in. */
 const dropKeys = (plan: readonly RecomputedResult[]): string[] =>
@@ -1045,20 +1081,22 @@ const dropKeys = (plan: readonly RecomputedResult[]): string[] =>
  */
 const dropConfirmation = (keys: readonly string[]): string => createHash('sha256').update(keys.join('\n')).digest('hex')
 
+/** A dog as the secretary is told of it: where it is before the change. */
+const namedDog = (registration: JsonRegistration): Omit<DroppedTasksDog, 'tasks'> => {
+  const number = getRegistrationPlacement(registration)?.number
+  return {
+    id: registration.id,
+    name: registration.dog.name ?? '',
+    ...(registration.class ? { class: registration.class } : {}),
+    ...(number === undefined ? {} : { number }),
+  }
+}
+
 const droppedTasksBody = (plan: readonly RecomputedResult[]): ResultTasksDroppedBody => ({
   confirmation: dropConfirmation(dropKeys(plan)),
   dogs: plan
     .filter(({ dropped }) => dropped.length > 0)
-    .map(({ droppedExercises, registration }) => {
-      const number = getRegistrationPlacement(registration)?.number
-      return {
-        id: registration.id,
-        name: registration.dog.name ?? '',
-        tasks: droppedExercises,
-        ...(registration.class ? { class: registration.class } : {}),
-        ...(number === undefined ? {} : { number }),
-      }
-    }),
+    .map(({ droppedExercises, registration }) => ({ ...namedDog(registration), tasks: droppedExercises.length })),
   error: 'resultTasksDropped',
 })
 
@@ -1083,8 +1121,8 @@ const eventResultPatch = (
  */
 const writeRecomputed = async (
   eventId: string,
-  { droppedExercises, eventResult, registration }: RecomputedResult,
-  context: RecomputeContext
+  { after, cause, droppedExercises, eventResult, registration }: RecomputedResult,
+  userName: string
 ): Promise<Patch<JsonRegistration>> => {
   if (await isEventLocked(eventId)) throw httpError(423, { error: 'resultsLocked' })
 
@@ -1099,10 +1137,11 @@ const writeRecomputed = async (
   await audit({
     auditKey: registrationAuditKey({ eventId, id }),
     ...resultRecomputedAudit(
-      auditResultText(eventResult, formatTypeOf(context.after), registration.class ?? undefined),
-      droppedExercises
+      auditResultText(eventResult, formatTypeOf(after.event), after.registration.class ?? undefined),
+      droppedExercises.length,
+      cause
     ),
-    user: context.userName,
+    user: userName,
   })
   return { eventResult: eventResultPatch(registration.eventResult, eventResult), id }
 }
@@ -1136,8 +1175,11 @@ export const recomputeEventResults = async ({
   if (!existing || !scoresAtPosts(formatTypeOf(data))) return []
   if (!objectsDiffer(roundInputsOf(existing), roundInputsOf(data))) return []
 
-  const context: RecomputeContext = { after: data, before: existing, timestamp, userName }
-  const plan = planRecompute(await readEventRegistrations(data.id, true), context)
+  const registrations = await readEventRegistrations(data.id, true)
+  const plan = registrations.flatMap(
+    (registration) =>
+      recomputeFor({ event: existing, registration }, { event: data, registration }, { timestamp, userName }) ?? []
+  )
   if (plan.length === 0) return []
 
   if (await isEventLocked(data.id)) throw httpError(423, { error: 'resultsLocked' })
@@ -1145,5 +1187,114 @@ export const recomputeEventResults = async ({
   const keys = dropKeys(plan)
   if (keys.length && confirmDrops !== dropConfirmation(keys)) throw httpError(409, droppedTasksBody(plan))
 
-  return mapWithConcurrency(plan, 1, (entry) => writeRecomputed(data.id, entry, context))
+  return mapWithConcurrency(plan, 1, (entry) => writeRecomputed(data.id, entry, userName))
+}
+
+/**
+ * What of a stored result belongs to the class it was given in and cannot follow the dog to another
+ * (KOE-1705), as the secretary is told of it, or none. This is the one place that says so:
+ * - the judge's result of a type judged as a whole: the server does not work out another;
+ * - a certificate, where the class the dog comes to awards none (`classAwardsCertificates`).
+ * A result scored at posts is worked out again instead (`recomputeFor`), so of it only the certificate is
+ * told. It holds for a dog on the reserve list or cancelled too, so one that comes back is in the class its
+ * result was given in.
+ */
+const resultOfItsClass = (before: DogInTrial, after: DogInTrial): string | undefined => {
+  const stored = before.registration.eventResult
+  if (!stored || !classChanges(before, after)) return undefined
+
+  const format = formatTypeOf(after.event)
+  const certificates = [stored.cert && 'SERT', stored.resCert && 'vara-SERT']
+  if (scoresAtPosts(format)) {
+    if (classAwardsCertificates(after.event, after.registration.class)) return undefined
+    return certificates.filter(Boolean).join(' ') || undefined
+  }
+  const result = shownEventResult(stored.result, format, before.registration.class ?? undefined)
+  return [result, ...certificates].filter(Boolean).join(' ') || undefined
+}
+
+/**
+ * A dog a move would take something recorded from, or nothing. One that is off the participants' list is
+ * told as such: its number there is a place in a queue, and the results page does not show it.
+ */
+const refusedDog = (
+  registration: JsonRegistration,
+  exercises: number[],
+  result: string | undefined
+): MoveRefusedDog | undefined => {
+  if (exercises.length === 0 && !result) return undefined
+
+  const { number, ...dog } = namedDog(registration)
+  const participant = isScorableRegistration(registration)
+  return {
+    ...dog,
+    exercises,
+    ...(participant && number !== undefined ? { number } : {}),
+    ...(participant ? {} : { waiting: true }),
+    ...(result ? { result } : {}),
+  }
+}
+
+interface ResultMove {
+  /** The trial, which the move leaves as it is. */
+  event: JsonConfirmedEvent
+  /** The dogs as stored, read as last written. */
+  before: readonly JsonRegistration[]
+  /** The same dogs as the request is about to leave them, the ones it only renumbers among them. */
+  after: readonly JsonRegistration[]
+  userName: string
+}
+
+/**
+ * Whether a dog with a result runs on another day after the move. Its result, its placement and the day
+ * sent to Kennelliitto are read by that day, so the move changes them though the result itself stays.
+ */
+const changesResultDay = (before: DogInTrial, after: DogInTrial): boolean =>
+  isScorableRegistration(after.registration) &&
+  getRegistrationGroupDay(getRegistrationPlacement(before.registration)?.date) !==
+    getRegistrationGroupDay(getRegistrationPlacement(after.registration)?.date)
+
+/**
+ * The stored results through a move of dogs to another day, class, group or number (KOE-1705): the one
+ * rule of every writer that moves them. The whole plan is made and checked here, before the caller writes
+ * anything: a trial whose results are handed over does not change, nor do the days its results are read
+ * by (423 `resultsLocked`), and a move that would lose something recorded is refused (409
+ * `resultMoveRefused`, naming the dogs) until the secretary has removed it from the results. Unlike a
+ * change of the posts, there is no confirming it.
+ *
+ * Answers the writes, for the caller to run before it writes the move: a move that stops halfway is
+ * finished by making it again. They answer the patches for the open pages, one per dog changed.
+ */
+export const planMovedResults = async ({
+  after,
+  before,
+  event,
+  userName,
+}: ResultMove): Promise<() => Promise<Patch<JsonRegistration>[]>> => {
+  const stamp: RecomputeStamp = { timestamp: new Date().toISOString(), userName }
+  const movedById = new Map(after.map((registration) => [registration.id, registration]))
+  const plan: RecomputedResult[] = []
+  const refused: MoveRefusedDog[] = []
+  let otherDay = false
+
+  for (const registration of before) {
+    const moved = movedById.get(registration.id)
+    if (!moved || !registration.eventResult) continue
+    const from: DogInTrial = { event, registration }
+    const to: DogInTrial = { event, registration: moved }
+    const recomputed = scoresAtPosts(formatTypeOf(event)) ? recomputeFor(from, to, stamp) : undefined
+    const dog = refusedDog(registration, recomputed?.droppedExercises ?? [], resultOfItsClass(from, to))
+    if (dog) refused.push(dog)
+    if (recomputed) plan.push(recomputed)
+    otherDay ||= changesResultDay(from, to)
+  }
+
+  if (plan.length === 0 && refused.length === 0 && !otherDay) return () => Promise.resolve([])
+  if (await isEventLocked(event.id)) throw httpError(423, { error: 'resultsLocked' })
+  if (refused.length > 0) {
+    const body: ResultMoveRefusedBody = { dogs: refused, error: 'resultMoveRefused' }
+    throw httpError(409, body)
+  }
+
+  return () => mapWithConcurrency(plan, 1, (entry) => writeRecomputed(event.id, entry, userName))
 }

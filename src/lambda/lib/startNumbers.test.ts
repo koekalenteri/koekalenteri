@@ -1,5 +1,6 @@
 import type { JsonConfirmedEvent, JsonRegistration } from '../../types'
 import type { LambdaError } from '../lib/lambda'
+import type { StartNumberEntry } from './startNumbers'
 import { vi } from 'vitest'
 import { asJsonConfirmedEvent } from '../test-utils/helpers'
 
@@ -20,7 +21,7 @@ vi.doMock('./repositories/eventRepository', () => ({
   writeEventFields: mockWriteEventFields,
 }))
 
-const { assignStartNumbers, freezeStartNumbers, parseStartNumberEntries, setStartNumbersPublishedState } = await import(
+const { freezeStartNumbers, parseStartNumberEntries, planStartNumbers, setStartNumbersPublishedState } = await import(
   './startNumbers'
 )
 
@@ -231,13 +232,20 @@ describe('startNumbers', () => {
     })
   })
 
-  describe('assignStartNumbers', () => {
+  describe('planStartNumbers', () => {
+    const event = asJsonConfirmedEvent({ eventType: 'NOME-B', id: 'event-1' })
+    /** Plans the numbers and writes them, as the handlers do. */
+    const enterNumbers = async (registrations: JsonRegistration[], entries: StartNumberEntry[], user: string) => {
+      const write = await planStartNumbers(event, registrations, entries, user)
+      return write()
+    }
+
     it('writes the drawn number over the frozen placement', async () => {
       const frozen = registration('run-1', {
         startGroup: { date: '2026-09-12', key: 'ALO-AP', number: 1, time: 'ap' },
       })
 
-      const patches = await assignStartNumbers('event-1', [frozen], [{ id: 'run-1', startNumber: 7 }], USER)
+      const patches = await enterNumbers([frozen], [{ id: 'run-1', startNumber: 7 }], USER)
 
       expect(patches).toEqual([
         { id: 'run-1', startGroup: { date: '2026-09-12', key: 'ALO-AP', number: 7, time: 'ap' } },
@@ -250,16 +258,15 @@ describe('startNumbers', () => {
         registration('run-2', { startGroup: { date: '2026-09-12', key: 'ALO-AP', number: 7, time: 'ap' } }),
       ]
 
-      await expect(assignStartNumbers('event-1', regs, [{ id: 'nobody', startNumber: 1 }], USER)).rejects.toThrow(
+      await expect(enterNumbers(regs, [{ id: 'nobody', startNumber: 1 }], USER)).rejects.toThrow(
         "Registration 'nobody' not found"
       )
       // The duplicate the server refuses is the one two phones would otherwise both claim.
-      await expect(assignStartNumbers('event-1', regs, [{ id: 'run-1', startNumber: 7 }], USER)).rejects.toThrow(
+      await expect(enterNumbers(regs, [{ id: 'run-1', startNumber: 7 }], USER)).rejects.toThrow(
         'Start number 7 is already taken'
       )
       await expect(
-        assignStartNumbers(
-          'event-1',
+        enterNumbers(
           regs,
           [
             { id: 'run-1', startNumber: 3 },
@@ -280,12 +287,12 @@ describe('startNumbers', () => {
       const otherClass = registration('run-3', { class: 'AVO' })
 
       // Friday 1–24, Saturday 25–48: one number, one dog, whichever day or class it runs in.
-      await expect(
-        assignStartNumbers('event-1', [friday, saturday], [{ id: 'run-2', startNumber: 7 }], USER)
-      ).rejects.toThrow('Start number 7 is already taken')
-      await expect(
-        assignStartNumbers('event-1', [friday, otherClass], [{ id: 'run-3', startNumber: 7 }], USER)
-      ).rejects.toThrow('Start number 7 is already taken')
+      await expect(enterNumbers([friday, saturday], [{ id: 'run-2', startNumber: 7 }], USER)).rejects.toThrow(
+        'Start number 7 is already taken'
+      )
+      await expect(enterNumbers([friday, otherClass], [{ id: 'run-3', startNumber: 7 }], USER)).rejects.toThrow(
+        'Start number 7 is already taken'
+      )
     })
 
     /**
@@ -300,7 +307,7 @@ describe('startNumbers', () => {
       })
       const asking = registration('run-2', { class: 'ALO' })
 
-      const taken = await assignStartNumbers('event-1', [holder, asking], [{ id: 'run-2', startNumber: 3 }], USER)
+      const taken = await enterNumbers([holder, asking], [{ id: 'run-2', startNumber: 3 }], USER)
         .then(() => undefined)
         .catch((error: LambdaError) => error)
 
@@ -311,8 +318,7 @@ describe('startNumbers', () => {
         number: 3,
       })
 
-      const twice = await assignStartNumbers(
-        'event-1',
+      const twice = await enterNumbers(
         [registration('run-3'), registration('run-4')],
         [
           { id: 'run-3', startNumber: 5 },
@@ -337,7 +343,7 @@ describe('startNumbers', () => {
       })
       const riser = registration('run-1')
 
-      const patches = await assignStartNumbers('event-1', [riser, cancelled], [{ id: 'run-1', startNumber: 5 }], USER)
+      const patches = await enterNumbers([riser, cancelled], [{ id: 'run-1', startNumber: 5 }], USER)
 
       // The POISSA row disappears from the public list "kunnolla": the number now belongs to the
       // dog that took the place. Yielding is a REMOVE expression — DynamoDB refuses a SET to
@@ -371,7 +377,7 @@ describe('startNumbers', () => {
       })
       const riser = registration('run-1')
 
-      const patches = await assignStartNumbers('event-1', [riser, demoted], [{ id: 'run-1', startNumber: 5 }], USER)
+      const patches = await enterNumbers([riser, demoted], [{ id: 'run-1', startNumber: 5 }], USER)
 
       expect(patches).toEqual([
         { id: 'res-2', startGroup: null },
@@ -395,7 +401,7 @@ describe('startNumbers', () => {
       })
 
       await expect(
-        assignStartNumbers('event-1', [registration('run-1'), holder], [{ id: 'run-1', startNumber: 5 }], USER)
+        enterNumbers([registration('run-1'), holder], [{ id: 'run-1', startNumber: 5 }], USER)
       ).rejects.toMatchObject({ body: { error: 'startNumberTaken', eventClass: 'AVO', number: 5 }, status: 422 })
       expect(mockRemoveRegistrationField).not.toHaveBeenCalled()
     })
@@ -406,8 +412,7 @@ describe('startNumbers', () => {
         startGroup: { date: '2026-09-12', key: 'ALO-AP', number: 9, time: 'ap' },
       })
 
-      await assignStartNumbers(
-        'event-1',
+      await enterNumbers(
         [undrawn, corrected],
         [
           { id: 'run-1', startNumber: 4 },

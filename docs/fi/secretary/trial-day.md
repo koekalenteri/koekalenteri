@@ -196,6 +196,20 @@ palkintosija 1–3, nolla tai viiva, NOU- ja NKM-kokeessa vain hyväksytty tai h
 
 !shot[ResultsTable/results-entry-nou] NOU-kokeen tulokset: tuomari ja tulos
 
+**Tuloksen saaneen koiran siirto.** Kun koira siirretään toiseen päivään tai luokkaan tai sen
+starttinumero vaihtuu, rasteilla pisteytettävän kokeen tulos lasketaan itsestään uudelleen uuden ryhmän
+rastien mukaan. Muutos voi koskea myös koiria, joiden numero siirrossa vaihtuu. Jos joltakin koiralta
+katoaisi kirjattuja pisteitä, koska uudessa ryhmässä ei ole samaa rastia tai se on jaettu eri tavalla,
+muutosta ei tallenneta lainkaan. Ilmoitus nimeää koirat ja kertoo, minkä rastien pisteet katoaisivat.
+Tyhjennä silloin ne pisteet sivulla **{t:results.title}** ja tee muutos uudelleen. Muissa koemuodoissa
+tulos säilyy päivän vaihtuessa, mutta luokkaa ei voi vaihtaa ennen kuin tuomarin antama tulos on
+poistettu, koska se on annettu vanhassa luokassa. Rasteilla pisteytettävässä kokeessa SERT ja vara-SERT
+on poistettava ennen siirtoa luokkaan, jossa niitä ei jaeta. Kun koira siirretään varasijalle tai peruneisiin, sen tulos jää
+ennalleen. Jos koiraa ei voi tuloksensa vuoksi palauttaa osallistujiin uuteen paikkaan, palauta se
+ensin entiselle paikalleen (sama päivä, luokka ja numero ryhmässä), poista tulos ja siirrä koira vasta sitten. Kun tulokset on luovutettu
+ylituomarille, muutos, joka muuttaisi tuloksia, ei enää onnistu, eikä tuloksen saanutta koiraa voi
+siirtää toiseen päivään.
+
 **Keskeytys.** Kentästä *{t:results.interruption}* kirjataan, jos koirakon koe päättyi kesken.
 Taulukossa kenttä näkyy rivillä pelkkänä viivana, kunnes keskeytys valitaan.
 Working testissä (NOWT) vaihtoehdot ja niiden tulokset sääntöjen mukaan ovat:

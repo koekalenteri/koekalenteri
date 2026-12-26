@@ -87,7 +87,7 @@ export default function MoveToGroupDialog({
       onClose()
     } catch (error) {
       console.error('Failed to move registration:', error)
-      enqueueSnackbar('Virhe siirrossa', errorSnackbarOptions)
+      enqueueSnackbar(t('registration.moveFailed'), errorSnackbarOptions)
     } finally {
       setSaving(false)
     }

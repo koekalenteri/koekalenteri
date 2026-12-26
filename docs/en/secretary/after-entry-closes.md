@@ -22,7 +22,7 @@ covers:
   - src/pages/admin/StartListPreviewPage.tsx
   - src/pages/admin/startListPage/**
   - src/pages/ClassStartNumbersPage.tsx
-sourceHash: 43c7ef
+sourceHash: c3d99d
 ---
 
 Once entry has closed, the secretary's work goes step by step: picking the participants, the
@@ -80,6 +80,13 @@ dragged back to the entered list.
 
 The order within a group is the dogs' running order. It can be changed by dragging, or from the
 row's menu (⋮) with **{t:registration.moveToPositionDialog.moveToPosition}**, which asks for the day and the position number.
+A dog that already has a start number keeps it when it is moved to the other half of the same day, or to
+a day on which its class already has start numbers. If the class has none on that day yet, the number is
+released, and the dog gets a new one in that day's draw. The dog's day changes on the public start list and
+in the results too. The public start list shows the number only if that day's start numbers have been
+published.
+If results have already been recorded for the dogs, they can block the move
+([Entering results](/docs/secretary/trial-day)).
 
 The dogs left under *Ilmoittautuneet* are on the reserve list in the order they appear. That order
 can be changed by dragging until the reserve notifications have been sent; after that the list locks,
@@ -155,7 +162,9 @@ button in the panel's *{t:eventManagement.startList.numbersPublishing}* section.
 as rows, and the number each drew is typed in. If the day has morning and afternoon groups, the
 rows are divided by headings for the two. A number belongs to one dog in the whole trial: in a
 two-day trial, for example, Friday 1–24 and Saturday 25–48, and the same number twice blocks the
-save.
+save. So does a change of number that would lose points already recorded for a dog
+([Entering results](/docs/secretary/trial-day)). A class secretary cannot
+remove points through the link, and asks the trial's secretary to do it.
 
 !shot[StartNumbersEntry/start-numbers-entry-secretary] Entering the start numbers for a day's and class's dogs
 

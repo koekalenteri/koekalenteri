@@ -181,7 +181,7 @@ describe('MoveToGroupDialog', () => {
     await user.click(screen.getByRole('button', { name: 'registration.moveToGroupDialog.moveToGroup' }))
     await flushPromises()
 
-    expect(enqueueSnackbar).toHaveBeenCalledWith('Virhe siirrossa', { persist: true, variant: 'error' })
+    expect(enqueueSnackbar).toHaveBeenCalledWith('registration.moveFailed', { persist: true, variant: 'error' })
     expect(onClose).toHaveBeenCalledTimes(0)
     expect(mockConsoleError).toHaveBeenCalled()
 

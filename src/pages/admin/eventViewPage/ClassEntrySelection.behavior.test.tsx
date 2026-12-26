@@ -8,6 +8,8 @@ import { ConfirmProvider } from 'material-ui-confirm'
 import { Suspense } from 'react'
 import { eventWithStaticDatesAnd3Classes } from '@/__mockData__/events'
 import { registrationWithStaticDates, registrationWithStaticDatesCancelled } from '@/__mockData__/registrations'
+import { putStartNumbers } from '@/api/event'
+import { APIError } from '@/api/http'
 import { GROUP_KEY_CANCELLED, GROUP_KEY_RESERVE } from '@/lib/registration'
 import { noonOfFinnishDay } from '@/test-utils/finnishDays'
 import { flushPromises, renderWithUserEvents } from '@/test-utils/utils'
@@ -16,6 +18,8 @@ import ClassEntrySelection from './ClassEntrySelection'
 
 const mockSaveGroups = vi.fn().mockResolvedValue(undefined)
 const mockHandleOpen = vi.fn()
+/** What the last move answered its dialog: false reports nothing done. */
+let mockMoveAnswer: Promise<false | undefined> | undefined
 const mockHandleCancel = vi.fn()
 const activeEvent: ConfirmedEvent = {
   ...eventWithStaticDatesAnd3Classes,
@@ -40,6 +44,8 @@ const callback = (name: CallbackName) => {
   if (!fn) throw new Error(`no ${name} callback was passed to the columns`)
   return fn
 }
+
+vi.mock('@/api/event')
 
 vi.mock('@/hooks/useAdminEventRegistrationDates', () => ({
   useAdminEventRegistrationDates: () => mockedGroups,
@@ -99,7 +105,12 @@ vi.mock('../../components/NullComponent', () => ({ NullComponent: () => <div /> 
 vi.mock('./MoveToGroupDialog', () => ({
   default: (props: ComponentProps<typeof import('./MoveToGroupDialog').default>) =>
     props.open ? (
-      <button onClick={() => props.onMove('2021-02-10-ip')} type="button">
+      <button
+        onClick={() => {
+          mockMoveAnswer = props.onMove('2021-02-10-ip')
+        }}
+        type="button"
+      >
         move-group
       </button>
     ) : null,
@@ -109,7 +120,12 @@ vi.mock('./MoveToPositionDialog', () => ({
   default: (props: ComponentProps<typeof import('./MoveToPositionDialog').default>) =>
     props.open ? (
       <>
-        <button onClick={() => props.onMove(2.5)} type="button">
+        <button
+          onClick={() => {
+            mockMoveAnswer = props.onMove(2.5)
+          }}
+          type="button"
+        >
           move-position
         </button>
         <div data-testid="move-position-max">{props.positions?.join(',')}</div>
@@ -595,6 +611,78 @@ describe('ClassEntrySelection behavior coverage', () => {
       expect(mockSaveGroups).toHaveBeenCalledWith(eventWithStaticDatesAnd3Classes.id, [
         expect.objectContaining({ group: expect.objectContaining({ key: '2021-02-10-ip' }), id: 'participant-1' }),
       ])
+    })
+  })
+
+  describe('a move the server refuses (KOE-1705)', () => {
+    const place = { date: mockedGroups[0].date, key: '2021-02-10-ap', number: 1, time: 'ap' as const }
+    const dog = (id: string, overrides: Partial<Registration> = {}): Registration => ({
+      ...registrationWithStaticDates,
+      class: 'ALO',
+      dates: mockedGroups.map(({ date, time }) => ({ date, time })),
+      group: place,
+      id,
+      ...overrides,
+    })
+    const numbered = dog('numbered-1', { startGroup: { ...place, number: 7 } })
+    const refusal = new APIError(new Response(null, { status: 409 }), {
+      dogs: [{ class: 'ALO', exercises: [3], id: 'numbered-1', name: 'Koira A', number: 7 }],
+      error: 'resultMoveRefused',
+    })
+
+    const move = async (action: 'moveToGroup' | 'moveToPosition', id: string, registrations: Registration[]) => {
+      const { user } = renderWithUserEvents(
+        <ClassEntrySelection event={activeEvent} eventClass="ALO" registrations={registrations} />,
+        { wrapper: Wrapper },
+        { advanceTimers: vi.advanceTimersByTime }
+      )
+      await flushPromises()
+      await act(async () => callback(action)(id))
+      await flushPromises()
+      await user.click(screen.getByRole('button', { name: action === 'moveToGroup' ? 'move-group' : 'move-position' }))
+      await flushPromises()
+      return mockMoveAnswer
+    }
+
+    beforeEach(() => {
+      mockMoveAnswer = undefined
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    })
+
+    it.each(['moveToGroup', 'moveToPosition'] as const)('is not reported done by %s', async (action) => {
+      mockSaveGroups.mockResolvedValueOnce(false)
+
+      const others = [2, 3].map((number) => dog(`participant-${number}`, { group: { ...place, number } }))
+      expect(await move(action, 'participant-1', [dog('participant-1'), ...others])).toBe(false)
+    })
+
+    it("tells why a participant's number was refused", async () => {
+      vi.mocked(putStartNumbers).mockRejectedValueOnce(refusal)
+
+      expect(await move('moveToPosition', 'numbered-1', [numbered])).toBe(false)
+
+      expect(screen.getByText(/event\.resultMoveRefused\.notSaved.*event\.resultMoveRefused\.lost/)).toBeInTheDocument()
+      expect(mockSaveGroups).not.toHaveBeenCalled()
+    })
+
+    it('says that a reserve dog is on the day though its number was refused, and closes the dialog', async () => {
+      vi.mocked(putStartNumbers).mockRejectedValueOnce(refusal)
+      const reserve = dog('reserve-1', { group: { key: GROUP_KEY_RESERVE, number: 1 } })
+
+      expect(await move('moveToPosition', 'reserve-1', [numbered, reserve])).toBe(false)
+
+      expect(mockSaveGroups).toHaveBeenCalledTimes(1)
+      expect(screen.getByText(/^startNumbers\.movedWithoutNumber.*event\.resultMoveRefused\.lost/)).toBeInTheDocument()
+      expect(screen.queryByText(/event\.resultMoveRefused\.notSaved/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'move-position' })).not.toBeInTheDocument()
+    })
+
+    it('leaves the number unasked when the day itself was refused', async () => {
+      mockSaveGroups.mockResolvedValueOnce(false)
+      const reserve = dog('reserve-1', { group: { key: GROUP_KEY_RESERVE, number: 1 } })
+
+      expect(await move('moveToPosition', 'reserve-1', [numbered, reserve])).toBe(false)
+      expect(putStartNumbers).not.toHaveBeenCalled()
     })
   })
 })

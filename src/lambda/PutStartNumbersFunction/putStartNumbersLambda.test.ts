@@ -3,6 +3,14 @@ import type { JsonRegistration } from '../../types'
 import { vi } from 'vitest'
 import { answerRejections, asJsonConfirmedEvent, constructPartialAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
+import {
+  participantGroup,
+  refusedMove,
+  SCORED_AT,
+  SCORED_DAYS,
+  scoredDog,
+  scoredTrial,
+} from '../test-utils/scoredTrial'
 
 const mockLambda = vi.fn((_name, fn) => answerRejections(fn, mockResponse))
 const mockResponse = vi.fn()
@@ -16,6 +24,8 @@ const mockLockRegistrationGroups = vi.fn()
 const mockReleaseLock = vi.fn()
 const mockReadEventRegistrations = vi.fn()
 const mockUpdateRegistrationField = vi.fn()
+const mockWriteEventResult = vi.fn()
+const mockGetEvent = vi.fn()
 const mockWriteEventFields = vi.fn()
 const mockPublishRegistrationPatches = vi.fn()
 const mockPublishEventPatch = vi.fn()
@@ -43,10 +53,11 @@ vi.doMock('../lib/audit', () => ({
 }))
 vi.doMock('../lib/auth', () => ({ authorizeWithMemberOf: mockAuthorizeWithMemberOf }))
 vi.doMock('../lib/eventAuth', () => ({ getAuthorizedEvent: mockGetAuthorizedEvent }))
-vi.doMock('../lib/event', () => ({ lockRegistrationGroups: mockLockRegistrationGroups }))
+vi.doMock('../lib/event', () => ({ getEvent: mockGetEvent, lockRegistrationGroups: mockLockRegistrationGroups }))
 vi.doMock('../lib/repositories/registrationRepository', () => ({
   readEventRegistrations: mockReadEventRegistrations,
   updateRegistrationField: mockUpdateRegistrationField,
+  writeEventResult: mockWriteEventResult,
 }))
 vi.doMock('../lib/repositories/eventRepository', () => ({ writeEventFields: mockWriteEventFields }))
 // The real publishers run, their guard included (KOE-1583); the connection scan below them is the boundary.
@@ -485,5 +496,60 @@ describe('putStartNumbersLambda', () => {
     expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
     expect(mockWriteEventFields).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  describe('the stored result of a dog given another number (KOE-1705)', () => {
+    const number = (startNumber: number, extra: object = {}) => {
+      mockGetAuthorizedEvent.mockResolvedValue(scoredTrial({ startListPublished: { ALO: true }, state: 'invited' }))
+      mockGetEvent.mockResolvedValue(scoredTrial())
+      mockReadEventRegistrations.mockResolvedValue([scoredDog()])
+      return putStartNumbersLambda(apiEvent({ eventClass: 'ALO', numbers: [{ id: 'dog-a', startNumber }], ...extra }))
+    }
+
+    it('refuses a number that would lose scores, before it publishes or writes anything', async () => {
+      await number(12, { published: true })
+
+      expect(mockResponse).toHaveBeenCalledWith(409, refusedMove, expect.anything())
+      expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+      expect(mockWriteEventFields).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+      expect(mockReleaseLock).toHaveBeenCalledTimes(1)
+    })
+
+    it('holds every dog of the draw to its result, not only the first', async () => {
+      const unscored = scoredDog({ eventResult: undefined, group: participantGroup(SCORED_DAYS.first, 2), id: 'dog-b' })
+      mockGetAuthorizedEvent.mockResolvedValue(scoredTrial())
+      mockGetEvent.mockResolvedValue(scoredTrial())
+      mockReadEventRegistrations.mockResolvedValue([scoredDog(), unscored])
+      const numbers = [
+        { id: 'dog-b', startNumber: 13 },
+        { id: 'dog-a', startNumber: 12 },
+      ]
+
+      await putStartNumbersLambda(apiEvent({ eventClass: 'ALO', numbers }))
+
+      expect(mockResponse).toHaveBeenCalledWith(409, refusedMove, expect.anything())
+      expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+      expect(mockWriteEventResult).not.toHaveBeenCalled()
+    })
+
+    it("works the result out against the new number's running order, written before the number", async () => {
+      const steps: string[] = []
+      mockWriteEventResult.mockImplementationOnce(async () => steps.push('result'))
+      mockUpdateRegistrationField.mockImplementationOnce(async () => steps.push('number'))
+
+      await number(20)
+
+      expect(steps).toEqual(['result', 'number'])
+      expect(mockReadEventRegistrations).toHaveBeenCalledWith('event-1', true)
+      const written = expect.objectContaining({ maxPoints: 80, points: 48, updatedBy: 'Sihteeri' })
+      expect(mockWriteEventResult).toHaveBeenCalledWith('scored-trial', 'dog-a', written, SCORED_AT)
+      const patch = {
+        eventResult: expect.objectContaining({ maxPoints: 80, result: null }),
+        id: 'dog-a',
+        startGroup: expect.objectContaining({ number: 20 }),
+      }
+      expect(mockPublishRegistrationPatches).toHaveBeenCalledWith('event-1', [patch], 'org-1')
+    })
   })
 })

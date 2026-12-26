@@ -14,9 +14,9 @@ import { parseJSONWithFallback } from '../lib/json'
 import { getParam, httpError, lambda, response } from '../lib/lambda'
 import { readEventRegistrations } from '../lib/repositories/registrationRepository'
 import {
-  assignStartNumbers,
   freezeStartNumbers,
   parseStartNumberEntries,
+  planStartNumbers,
   setStartNumbersPublishedState,
 } from '../lib/startNumbers'
 import { publishEventPatch, publishPublicStartList, publishRegistrationPatches } from '../lib/ws/actions'
@@ -76,7 +76,8 @@ const putStartNumbersLambda = lambda('putStartNumbers', async (event) => {
   const patches: Patch<JsonRegistration>[] = []
   let publicationChanged = false
   try {
-    const registrations = await readEventRegistrations(eventId)
+    // As last written: a dog's stored result may follow its number, and is written over the one read here.
+    const registrations = await readEventRegistrations(eventId, true)
 
     // Numbers ride the start list, and wait on everything it does: the same rules the panel greys its
     // buttons by (KOE-1466). Hiding is always allowed.
@@ -86,6 +87,11 @@ const putStartNumbersLambda = lambda('putStartNumbers', async (event) => {
       const reason = getStartNumbersBlocker(confirmedEvent, eventClass, participants)
       if (reason) throw httpError(422, { error: 'publishBlocked', eventClass, publish: 'startNumbers', reason })
     }
+
+    // Checked before the freeze below, so a refused draw publishes nothing either (KOE-1705).
+    const writeNumbers = numbers.length
+      ? await planStartNumbers(confirmedEvent, registrations, numbers, user.name)
+      : undefined
 
     if (typeof body.published === 'boolean') {
       if (body.published) {
@@ -119,8 +125,8 @@ const putStartNumbersLambda = lambda('putStartNumbers', async (event) => {
       })
     }
 
-    if (numbers.length) {
-      patches.push(...(await assignStartNumbers(eventId, registrations, numbers, user.name)))
+    if (writeNumbers) {
+      patches.push(...(await writeNumbers()))
       await audit({
         auditKey: eventAuditKey(confirmedEvent),
         ...startNumbersEnteredAudit(numbers.length, eventClass),

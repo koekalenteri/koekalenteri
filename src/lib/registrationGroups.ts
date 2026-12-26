@@ -122,6 +122,55 @@ const applyRegistrationGroupMove = <T extends GroupedRegistration>(
 }
 
 /**
+ * Days of a class whose draw has begun: some participant already holds an entered number. The class view
+ * asks it to offer a number instead of a place, and a moved dog's number to see whether it goes along.
+ */
+export const getDrawnNumberDays = (
+  registrations: readonly Pick<GroupedRegistration, 'cancelled' | 'startGroup'>[]
+): Set<string> =>
+  new Set(
+    registrations
+      .filter((registration) => !registration.cancelled && registration.startGroup?.date)
+      .map((registration) => getRegistrationGroupDay(registration.startGroup?.date))
+  )
+
+/** Whether the moves brought a numbered dog to another day or half of a day than it was on. */
+const changedStartPlace = (item: GroupedRegistration, before: GroupedRegistration | undefined): boolean => {
+  if (!before || !item.startGroup) return false
+  const key = getRegistrationGroupKey(item)
+  return (
+    isParticipantGroup(key) &&
+    key !== getRegistrationGroupKey(before) &&
+    key !== deriveParticipantGroupKey(item.startGroup)
+  )
+}
+
+/**
+ * The published start placements after the moves (KOE-1705). A dog moved within its day keeps its number
+ * under the new time. One moved to another day takes its number along, which no other dog of the trial
+ * holds, only when that day of its class already has numbers. Otherwise the number is released and the
+ * dog gets one in that day's draw: a single number there would make the whole day read as drawn. The
+ * dogs that change day do not count for each other, so the order of the moves does not matter. A
+ * cancelled dog keeps its placement, as its row stays on its day.
+ */
+const moveStartGroups = (source: readonly GroupedRegistration[], items: readonly GroupedRegistration[]): void => {
+  const sourceById = new Map(source.map((item) => [item.id, item]))
+  const moved = items.filter((item) => changedStartPlace(item, sourceById.get(item.id)))
+  const newcomers = new Set(
+    moved.filter((item) => getRegistrationGroupDay(item.startGroup?.date) !== getRegistrationGroupDay(item.group?.date))
+  )
+  const holders = items.filter((item) => !newcomers.has(item))
+
+  for (const item of moved) {
+    const { group, startGroup } = item
+    const classHolders = holders.filter((holder) => holder.class === item.class)
+    const goesAlong = !newcomers.has(item) || getDrawnNumberDays(classHolders).has(getRegistrationGroupDay(group?.date))
+    if (group && startGroup && goesAlong) item.startGroup = { ...group, number: startGroup.number }
+    else delete item.startGroup
+  }
+}
+
+/**
  * Applies placement commands and normalizes the affected snapshot. This is
  * deliberately pure so the admin UI and Lambda persist exactly the same
  * ordering decision.
@@ -143,6 +192,7 @@ export const applyRegistrationGroupMoves = <T extends GroupedRegistration>(
     }
   }
 
+  moveStartGroups(source, items)
   normalizeRegistrationGroups(items, event)
 
   return {

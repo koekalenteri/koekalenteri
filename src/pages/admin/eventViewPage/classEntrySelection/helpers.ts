@@ -107,23 +107,9 @@ export const buildRegistrationsByGroup = (
   return byGroup
 }
 
-/** The Finnish day a draw belongs to, as the start list keys its days. */
-const drawDayKey = eventDayKey
-
 const registrationDrawDay = (registration: Registration): string | undefined => {
   const date = registration.startGroup?.date ?? registration.group?.date
-  return date ? drawDayKey(date) : undefined
-}
-
-/** Days of this class whose draw has begun: some participant already holds an entered number. */
-export const getDrawnNumberDays = (registrations: Registration[]): Set<string> => {
-  const days = new Set<string>()
-  for (const registration of registrations) {
-    if (!registration.cancelled && registration.startGroup?.date) {
-      days.add(drawDayKey(registration.startGroup.date))
-    }
-  }
-  return days
+  return date ? eventDayKey(date) : undefined
 }
 
 /**
@@ -145,7 +131,7 @@ export const buildDrawnNumberOptions = (
   registrations: Registration[],
   date?: DayKey
 ): number[] => {
-  const day = date ? drawDayKey(date) : registrationDrawDay(registration)
+  const day = date ? eventDayKey(date) : registrationDrawDay(registration)
   if (!day) return []
 
   const sameDay = registrations.filter((candidate) => isStarter(candidate) && registrationDrawDay(candidate) === day)
@@ -200,7 +186,7 @@ export const buildMoveToPositionDays = (
 
   const days = getAllowedParticipantGroups(registration, groups).flatMap((group) =>
     group.date
-      ? [{ date: group.date, drawn: drawnDays.has(drawDayKey(group.date)), key: group.key, time: group.time }]
+      ? [{ date: group.date, drawn: drawnDays.has(eventDayKey(group.date)), key: group.key, time: group.time }]
       : []
   )
   return days.some((day) => day.drawn) ? days : []

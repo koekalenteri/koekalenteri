@@ -1,8 +1,13 @@
-import type { DogEvent, JsonRegistration, OwnClass } from '../types'
+import type { DayKey, DogEvent, JsonRegistration, OwnClass, RegistrationGroupMove } from '../types'
 import type { FormatOwner } from './event'
 import { legacyDayValue } from '../test-utils/finnishDays'
 import { GROUP_KEY_CANCELLED } from './registration'
-import { applyRegistrationGroupMoves, groupMoveError, normalizeRegistrationGroups } from './registrationGroups'
+import {
+  applyRegistrationGroupMoves,
+  getDrawnNumberDays,
+  groupMoveError,
+  normalizeRegistrationGroups,
+} from './registrationGroups'
 
 /** The event the snapshots belong to: its format decides how the reserves are numbered. */
 const NOME_B = { eventType: 'NOME-B' }
@@ -197,6 +202,96 @@ describe('applyRegistrationGroupMoves', () => {
     expect(moved.items.find((item) => item.id === 'b')?.startGroup).toEqual(startGroup)
   })
 
+  describe('the published start placement of a dog moved to another day (KOE-1705)', () => {
+    const first = { date: '2026-09-12' as const, key: '2026-09-12-ap', time: 'ap' as const }
+    const firstAfternoon = { date: '2026-09-12' as const, key: '2026-09-12-ip', time: 'ip' as const }
+    const second = { date: '2026-09-13' as const, key: '2026-09-13-ip', time: 'ip' as const }
+    const secondMorning = { date: '2026-09-13' as const, key: '2026-09-13-ap', time: 'ap' as const }
+    const numbered = (id: string, group: RegistrationGroupMove['group'], number: number): JsonRegistration => ({
+      ...registration(id, 1),
+      group: { ...group, number: 1 },
+      startGroup: { ...group, number },
+    })
+    const cancelled = (dog: JsonRegistration): JsonRegistration => ({
+      ...dog,
+      cancelled: true,
+      group: { key: GROUP_KEY_CANCELLED, number: 1 },
+    })
+    const dog = numbered('b', first, 7)
+    /** Where each dog's number is after the moves, by the dog. */
+    const placementsAfter = (source: JsonRegistration[], ...moves: [string, RegistrationGroupMove['group']][]) => {
+      const { items } = applyRegistrationGroupMoves(
+        source,
+        moves.map(([id, group]) => ({ group, id })),
+        NOME_B
+      )
+      return Object.fromEntries(items.map(({ id, startGroup }) => [id, startGroup]))
+    }
+
+    it('takes the new day and time under its number when that day has numbers', () => {
+      // The other dog drew for the morning: the numbers are the day's, not the half's.
+      const { b } = placementsAfter([dog, numbered('x', secondMorning, 21)], ['b', second])
+
+      expect(b).toEqual({ ...second, number: 7 })
+      expect(dog.startGroup).toEqual({ ...first, number: 7 })
+    })
+
+    it.each([
+      ['nobody has', []],
+      ['only a cancelled dog has', [cancelled(numbered('x', second, 21))]],
+      ['only another class has', [{ ...numbered('x', second, 21), class: 'AVO' as const }]],
+      ['only a dog the same request takes away has', [numbered('away', second, 21)]],
+    ])('releases the number when the new day has none: %s one', (_case, others) => {
+      const away: [string, RegistrationGroupMove['group']][] = others.some(({ id }) => id === 'away')
+        ? [['away', { key: GROUP_KEY_CANCELLED }]]
+        : []
+
+      expect(placementsAfter([dog, ...others], ['b', second], ...away).b).toBeUndefined()
+      expect(placementsAfter([dog, ...others], ...away, ['b', second]).b).toBeUndefined()
+    })
+
+    it('releases every dog moved in one request to a day without numbers, in either order', () => {
+      const source = [dog, numbered('c', first, 8), numbered('x', first, 9)]
+      const released = { b: undefined, c: undefined, x: { ...first, number: 9 } }
+
+      expect(placementsAfter(source, ['b', second], ['c', second])).toEqual(released)
+      expect(placementsAfter(source, ['c', second], ['b', second])).toEqual(released)
+    })
+
+    it('stays with the dog within the day, also when it is the only one with a number', () => {
+      expect(placementsAfter([dog], ['b', firstAfternoon]).b).toEqual({ ...firstAfternoon, number: 7 })
+    })
+
+    it('follows the same rule for a cancelled dog brought back, which keeps it on its own day', () => {
+      const back = cancelled(dog)
+
+      expect(placementsAfter([back], ['b', first]).b).toEqual({ ...first, number: 7 })
+      expect(placementsAfter([back], ['b', second]).b).toBeUndefined()
+      expect(placementsAfter([back, numbered('x', second, 21)], ['b', second]).b).toEqual({ ...second, number: 7 })
+    })
+
+    it('is released from two dogs that change days with each other, in either order', () => {
+      const source = [dog, numbered('x', second, 21)]
+      const released = { b: undefined, x: undefined }
+
+      expect(placementsAfter(source, ['b', second], ['x', first])).toEqual(released)
+      expect(placementsAfter(source, ['x', first], ['b', second])).toEqual(released)
+    })
+
+    it('leaves a dog the request does not move, also one moved to its day before numbers went along', () => {
+      const movedEarlier = { ...numbered('old', second, 3), startGroup: { ...first, number: 3 } }
+
+      expect(placementsAfter([dog, movedEarlier], ['b', firstAfternoon]).old).toEqual({ ...first, number: 3 })
+    })
+
+    it('stays within the group, and gives no number to a dog without one', () => {
+      expect(placementsAfter([dog], ['b', first]).b).toEqual({ ...first, number: 7 })
+      expect(
+        placementsAfter([{ ...dog, startGroup: undefined }, numbered('x', second, 21)], ['b', second]).b
+      ).toBeUndefined()
+    })
+  })
+
   it('applies a batch of moves before normalizing all affected groups', () => {
     const source = [registration('a', 1), registration('b', 2), registration('c', 3)]
 
@@ -323,6 +418,24 @@ describe("a WT trial's shared reserve list", () => {
       ['voi-1', 'reserve', 2],
       ['alo-1', '2021-02-10-kp', 1],
     ])
+  })
+})
+
+describe('getDrawnNumberDays', () => {
+  const numbered = (id: string, date: DayKey, cancelled = false): JsonRegistration => ({
+    ...registration(id, 1),
+    cancelled,
+    startGroup: { date, key: `${date}-ap`, number: 3, time: 'ap' },
+  })
+
+  it('is empty while no number has been entered', () => {
+    expect(getDrawnNumberDays([registration('a', 1), registration('b', 2)])).toEqual(new Set())
+  })
+
+  it('has the days on which a dog that takes part holds a number', () => {
+    expect(getDrawnNumberDays([numbered('a', '2026-08-01'), numbered('b', '2026-08-02', true)])).toEqual(
+      new Set(['2026-08-01'])
+    )
   })
 })
 

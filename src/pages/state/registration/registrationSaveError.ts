@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import type { OptionsObject, SnackbarMessage } from 'notistack'
 import type { ContactInfo, Registration } from '@/types'
 import { APIError } from '@/api/http'
+import { resultMoveRefusal } from '@/lib/client/resultMoveRefusal'
 import { errorSnackbarOptions } from '@/lib/client/snackbar'
 import { isObject, printContactInfo } from '@/lib/utils'
 
@@ -16,6 +17,12 @@ export const showRegistrationSaveConflict = (
   error: unknown,
   { enqueueSnackbar, event, registration, t }: RegistrationSaveErrorOptions
 ) => {
+  const resultsRefusal = resultMoveRefusal(error, t)
+  if (resultsRefusal) {
+    enqueueSnackbar(resultsRefusal, errorSnackbarOptions)
+    return true
+  }
+
   if (!(error instanceof APIError) || error.status !== 409) return false
 
   if (isObject(error.body) && error.body.error === 'emailSuppressed') {

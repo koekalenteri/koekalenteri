@@ -73,7 +73,10 @@ const applyAdminRegistrationOperations = async (operationRequest: JsonRegistrati
   }
 }
 
-/** Stamps the edit, checks the addresses and writes the registration with its group. */
+/**
+ * Stamps the edit, checks the addresses and writes the registration with its group. The stored results of
+ * the dogs it moves, its own on a change of class, follow (KOE-1705).
+ */
 const saveAdminRegistration = async (
   data: JsonRegistration,
   existing: JsonRegistration | undefined,
@@ -95,7 +98,9 @@ const saveAdminRegistration = async (
     delete data.emailDeliveryStatus
   }
 
-  const persisted = await persistRegistrationWithGroups(data, existing, confirmedEvent, user)
+  const persisted = await persistRegistrationWithGroups(data, existing, confirmedEvent, user, {
+    resultsOf: confirmedEvent,
+  })
   if (persisted.kind === 'conflict') throw httpError(409, registrationConflictBody(persisted.conflict))
   return persisted
 }

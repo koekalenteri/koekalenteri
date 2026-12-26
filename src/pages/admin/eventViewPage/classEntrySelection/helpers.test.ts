@@ -15,7 +15,6 @@ import {
   buildSelectedAdditionalCostsByGroup,
   buildSelectedAdditionalCostsTotal,
   findMoveToPositionTargetGroup,
-  getDrawnNumberDays,
   getNouGroupRuleIssues,
   isDrawnNumberMove,
   listKey,
@@ -392,17 +391,6 @@ describe('helpers', () => {
           : { startGroup: { date: day, key: groupKey, number: startNumber, time: 'ap' } }),
         ...extra,
       }) as Partial<Registration> as Registration
-
-    describe('getDrawnNumberDays', () => {
-      it('is empty while no number has been entered', () => {
-        expect(getDrawnNumberDays([dog('a', 1), dog('b', 2)]).size).toBe(0)
-      })
-
-      it('includes the day once a dog holds an entered number, ignoring cancelled dogs', () => {
-        const days = getDrawnNumberDays([dog('a', 1, 3), dog('b', 2, 9, { cancelled: true })])
-        expect(days).toEqual(new Set([finnishDayOf(day)]))
-      })
-    })
 
     describe('isDrawnNumberMove', () => {
       const drawnDays = new Set([finnishDayOf(day)])

@@ -1,7 +1,12 @@
 import type { AuditMessage } from '../../lib/audit'
 import type { StartNumbersTime } from '../../lib/event'
 import type { ClassKey, JsonConfirmedEvent, JsonRegistration, Patch, StartNumbersDayScope } from '../../types'
-import { startNumberPublishedAudit, startNumberReleasedAudit, startNumberSavedAudit } from '../../lib/audit'
+import {
+  startNumberMovedAudit,
+  startNumberPublishedAudit,
+  startNumberReleasedAudit,
+  startNumberSavedAudit,
+} from '../../lib/audit'
 import {
   eventDayKey,
   foldDayScope,
@@ -15,6 +20,7 @@ import {
 import { isScorableRegistration, REGISTRATION_WRITE_CONCURRENCY } from '../../lib/registration'
 import { isObject, mapWithConcurrency } from '../../lib/utils'
 import { audit, registrationAuditKey } from './audit'
+import { planMovedResults } from './eventResults'
 import { httpError, LambdaError } from './lambda'
 import { writeEventFields } from './repositories/eventRepository'
 import { removeRegistrationField, updateRegistrationField } from './repositories/registrationRepository'
@@ -156,9 +162,11 @@ const publishStartNumber = async (
  * refuses `SET startGroup = :undefined`, and `null` in the patch is what tells the clients'
  * patchMerge to delete the field rather than skip it.
  *
- * Two roads lead here. A dog moved back to the reserve list releases its number on the move
+ * Three roads lead here. A dog moved back to the reserve list releases its number on the move
  * (KOE-1428): it will not start under it, and a number held by a dog off the list was unusable by
- * anyone and, on the reserve list, looked like the dog's still. A cancelled dog keeps its number
+ * anyone and, on the reserve list, looked like the dog's still. A dog
+ * moved to a day of its class that has no numbers yet releases it too (KOE-1705) and gets one in that
+ * day's draw. A cancelled dog keeps its number
  * for the POISSA row and releases it only when the secretary hands the number to another dog.
  */
 export const releaseStartNumber = async (
@@ -170,6 +178,16 @@ export const releaseStartNumber = async (
   await removeRegistrationField(eventId, registration.id, 'startGroup')
   await auditStartNumber(registration, startNumberReleasedAudit(number), user)
   return { id: registration.id, startGroup: null }
+}
+
+/** Saves the placement a dog's published number took along to another day or half of a day (`applyRegistrationGroupMoves`). */
+export const moveStartNumber = async (
+  registration: JsonRegistration,
+  startGroup: NonNullable<JsonRegistration['startGroup']>,
+  user: string
+): Promise<void> => {
+  await updateRegistrationField(registration.eventId, registration.id, 'startGroup', startGroup)
+  await auditStartNumber(registration, startNumberMovedAudit(startGroup.number, startGroup), user)
 }
 
 /**
@@ -188,16 +206,22 @@ const refusedNumber = (error: string, number: number, reason: string, eventClass
   })
 
 /**
- * Write the numbers the venue drew, as `parseStartNumberEntries` read them: an integer from 1 up for
- * each dog once. Validated here rather than only on the form: unique in the whole trial, every class,
- * every day (KOE-1303). The duplicate the server refuses is the one two phones would otherwise both claim.
+ * The numbers the venue drew, as `parseStartNumberEntries` read them: an integer from 1 up for each dog
+ * once. Validated here rather than only on the form: unique in the whole trial, every class, every day
+ * (KOE-1303). The duplicate the server refuses is the one two phones would otherwise both claim. A dog's
+ * number may decide its running order, so its stored result follows the number (`planMovedResults`,
+ * KOE-1705).
+ *
+ * Everything is checked before anything is written, so a refused draw leaves the numbers as they were
+ * instead of half-entered. Answers the writes, which answer one patch for each dog written. The
+ * registrations must be read as last written, since the results are written over the ones read.
  */
-export const assignStartNumbers = async (
-  eventId: string,
+export const planStartNumbers = async (
+  event: JsonConfirmedEvent,
   registrations: JsonRegistration[],
   entries: StartNumberEntry[],
   user: string
-): Promise<Patch<JsonRegistration>[]> => {
+): Promise<() => Promise<Patch<JsonRegistration>[]>> => {
   const byId = new Map(registrations.map((registration) => [registration.id, registration]))
 
   for (const entry of entries) {
@@ -205,9 +229,7 @@ export const assignStartNumbers = async (
   }
 
   const requested = new Map(entries.map((entry) => [entry.id, entry.startNumber]))
-
-  // Every number is checked before any is written, so a refused draw leaves the numbers as they
-  // were instead of half-entered.
+  const numbered: JsonRegistration[] = []
   const writes: Array<() => Promise<Patch<JsonRegistration>>> = []
   for (const entry of entries) {
     const registration = byId.get(entry.id)
@@ -218,14 +240,22 @@ export const assignStartNumbers = async (
     }
 
     for (const holder of yieldingHolders(entry, registrations, requested)) {
-      writes.push(() => releaseStartNumber(eventId, holder, entry.startNumber, user))
+      writes.push(() => releaseStartNumber(event.id, holder, entry.startNumber, user))
     }
 
     const startGroup = { ...placement, number: entry.startNumber }
-    writes.push(() => writeStartNumber(eventId, registration, startGroup, user))
+    numbered.push({ ...registration, startGroup })
+    writes.push(() => writeStartNumber(event.id, registration, startGroup, user))
   }
 
-  return mapWithConcurrency(writes, REGISTRATION_WRITE_CONCURRENCY, (write) => write())
+  const writeResults = await planMovedResults({ after: numbered, before: registrations, event, userName: user })
+
+  return async () => {
+    const results = new Map((await writeResults()).map((patch) => [patch.id, patch]))
+    const patches = await mapWithConcurrency(writes, REGISTRATION_WRITE_CONCURRENCY, (write) => write())
+    // One patch a dog: the open pages apply the last one of each.
+    return patches.map((patch) => ({ ...results.get(patch.id), ...patch }))
+  }
 }
 
 /**

@@ -9,7 +9,7 @@ import { useParams } from 'react-router'
 import { getStartNumberLink } from '../../api/startNumbers'
 import { reportError } from '../../lib/client/error'
 import { errorSnackbarOptions } from '../../lib/client/snackbar'
-import { refusedStartNumber } from '../../lib/client/startNumberErrors'
+import { startNumberRefusal } from '../../lib/client/startNumberErrors'
 import { isEventClass } from '../../lib/eventClass'
 import { Path } from '../../routeConfig'
 import { idTokenAtom } from '../state'
@@ -50,9 +50,8 @@ export default function EventStartNumbersPage() {
       } catch (error) {
         // The server names the refused number (a duplicate, a taken slot); pass that on, and keep the
         // entries on screen so the one to change is still there (KOE-1267).
-        const refused = refusedStartNumber(error)
         reportError(error)
-        enqueueSnackbar(t(refused.key, refused.values), errorSnackbarOptions)
+        enqueueSnackbar(startNumberRefusal(error, t), errorSnackbarOptions)
         return false
       }
     },
