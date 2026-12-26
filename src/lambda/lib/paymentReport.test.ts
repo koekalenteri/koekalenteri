@@ -264,12 +264,76 @@ describe('getPaymentReport', () => {
 
       await expect(getPaymentReport('club-1', '2026-05')).rejects.toThrow('read failed')
     })
+  })
 
-    it('still fails when the registration of an own event is missing', async () => {
-      storeTransactions(lostPayment, payment())
+  describe('with transactions whose registration is gone', () => {
+    let warnSpy = vi.spyOn(console, 'warn')
+
+    beforeEach(() => {
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
       mockReadRegistration.mockResolvedValue(undefined)
+    })
+    afterEach(() => warnSpy.mockRestore())
 
-      await expect(getPaymentReport('club-1', '2026-05')).rejects.toThrow("Registration 'event-1:reg-1'")
+    it('lists the payment and its refund as rows of the club, with what the transactions record', async () => {
+      storeTransactions(payment(), refund({ statusAt: '2026-05-20T10:00:00.000Z' }))
+
+      const { eventMissing, rows } = await getPaymentReport('club-1', '2026-05')
+
+      const row = {
+        bankReference: '12344',
+        event: expect.objectContaining({ id: 'event-1', name: 'Kevätkoe' }),
+        payerName: 'Maija Maksaja',
+        provider: 'nordea',
+        reference: 'event-1:reg-1',
+        registrationMissing: true,
+      }
+      expect(rows).toEqual([
+        { ...row, amount: 5000, settledAt: '2026-05-10T10:01:00.000Z', transactionId: 'payment-1', type: 'payment' },
+        {
+          ...row,
+          amount: -4500,
+          handlingCost: 500,
+          paymentTransactionId: 'payment-1',
+          settledAt: '2026-05-20T10:00:00.000Z',
+          transactionId: 'refund-1',
+          type: 'refund',
+        },
+      ])
+      expect(eventMissing).toEqual({ payments: 0, refunds: 0 })
+      expect(mockReadRegistration).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the payer out when the transaction records none', async () => {
+      storeTransactions(payment({ payerName: undefined }))
+
+      const { rows } = await getPaymentReport('club-1', '2026-05')
+
+      expect(rows).toEqual([expect.objectContaining({ amount: 5000, registrationMissing: true })])
+      expect(rows[0].payerName).toBeUndefined()
+      expect(rows[0].currentPayerName).toBeUndefined()
+    })
+
+    it("logs the ids of the club's own for tracing, and no names", async () => {
+      storeTransactions(
+        payment(),
+        refund({ statusAt: '2026-05-20T10:00:00.000Z' }),
+        payment({ reference: 'event-other:reg-9', transactionId: 'payment-other' })
+      )
+
+      await getPaymentReport('club-1', '2026-05')
+
+      expect(loggedLines(warnSpy)).toEqual([
+        expect.objectContaining({
+          message: 'payment report lists transactions whose registration is missing',
+          month: '2026-05',
+          transactions: [
+            { eventId: 'event-1', registrationId: 'reg-1', transactionId: 'payment-1' },
+            { eventId: 'event-1', registrationId: 'reg-1', transactionId: 'refund-1' },
+          ],
+        }),
+      ])
+      expect(JSON.stringify(loggedLines(warnSpy))).not.toMatch(/Maija|Sirpa/)
     })
   })
 
@@ -296,14 +360,11 @@ describe('getPaymentReport', () => {
     await expect(getPaymentReport('club-1', '2026-11')).rejects.toThrow('read failed')
   })
 
-  it.each([
-    ['registration', mockReadRegistration, "Registration 'event-1:reg-1' of a settled transaction was not found"],
-    ["refund's payment", mockReadTransactionsByReference, "Transactions of 'event-1:reg-1' were not read"],
-  ])('fails when the read of the %s answers nothing', async (_name, read, message) => {
+  it("fails when the read of a refund's payment answers nothing", async () => {
     storeTransactions(payment(), refund())
-    read.mockResolvedValue(undefined)
+    mockReadTransactionsByReference.mockResolvedValue(undefined)
 
-    await expect(getPaymentReport('club-1', '2026-11')).rejects.toThrow(message)
+    await expect(getPaymentReport('club-1', '2026-11')).rejects.toThrow("Transactions of 'event-1:reg-1' were not read")
   })
 
   it('refuses a month that is none before reading anything', async () => {

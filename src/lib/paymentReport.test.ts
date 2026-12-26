@@ -98,6 +98,7 @@ describe('toPaymentReportRow', () => {
       payerName: 'Maija Maksaja',
       provider: 'nordea',
       reference: 'event:reg',
+      registrationMissing: undefined,
       settledAt: '2026-05-01T10:01:00.000Z',
       transactionId: 'payment-1',
       type: 'payment',
@@ -195,6 +196,18 @@ describe('toPaymentReportRow', () => {
     expect(row.bankReference).toBeUndefined()
     expect(row.payerName).toBeUndefined()
     expect(row.paymentTransactionId).toBeUndefined()
+  })
+
+  it('marks a row whose entry is missing, and gives no payer of now', () => {
+    const transaction = { ...payment, payerName: undefined }
+
+    expect(toPaymentReportRow({ event, registration: undefined, transaction })).toStrictEqual({
+      ...toPaymentReportRow({ event, registration, transaction }),
+      currentPayerName: undefined,
+      dogName: undefined,
+      handlerName: undefined,
+      registrationMissing: true,
+    })
   })
 
   it('leaves the handler out of an entry that has none', () => {
@@ -358,6 +371,31 @@ describe('paymentReportSpreadsheetRows', () => {
       }),
     ])
   })
+
+  it.each([
+    ['fi', 'Koira', 'Ohjaaja', 'Maksaja', 'Maksajan nimen lähde', 'Summa (€)', 'Ilmoittautumista ei löydy'],
+    ['en', 'Dog', 'Handler', 'Payer', "Source of the payer's name", 'Amount (€)', 'Registration not found'],
+  ] as const)(
+    'says in %s that the entry is missing, and why there is no payer',
+    (language, dog, handler, payer, payerSource, amount, notFound) => {
+      const missing = { dogName: undefined, handlerName: undefined, registrationMissing: true } as const
+      const rows = [
+        { ...paid, ...missing },
+        { ...refunded, ...missing, currentPayerName: undefined },
+      ]
+
+      expect(sheet(rows, language)).toEqual([
+        expect.objectContaining({ [amount]: 50, [dog]: notFound, [handler]: notFound, [payer]: 'Maija Maksaja' }),
+        expect.objectContaining({
+          [amount]: -45.5,
+          [dog]: notFound,
+          [handler]: notFound,
+          [payer]: undefined,
+          [payerSource]: notFound,
+        }),
+      ])
+    }
+  )
 
   it('tells of missing events in a text row of its own, an empty row below the data', () => {
     const t = i18next.getFixedT('fi')

@@ -50,19 +50,23 @@ export default function PaymentReportTable({ rows }: Props) {
         </TableHead>
         <TableBody>
           {rows.map((row) => {
-            const { eventDate, eventName, kind, payer, provider, settledAt } = paymentReportRowTexts(row, t, language)
+            const { dog, eventDate, eventName, handler, kind, payer, provider, settledAt } = paymentReportRowTexts(
+              row,
+              t,
+              language
+            )
             return (
               <TableRow key={row.transactionId}>
                 <TableCell sx={NO_WRAP}>{eventDate}</TableCell>
                 <TableCell sx={NO_WRAP}>{row.event.eventType}</TableCell>
                 <TableCell>{eventName}</TableCell>
-                <TableCell>{row.dogName}</TableCell>
-                <TableCell>{row.handlerName}</TableCell>
+                <TableCell colSpan={row.registrationMissing ? 2 : undefined}>{dog}</TableCell>
+                {!row.registrationMissing && <TableCell>{handler}</TableCell>}
                 <TableCell>
                   {payer?.name}
-                  {payer?.source === 'current' && (
+                  {payer && payer.source !== 'recorded' && (
                     <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption">
-                      {t('paymentReport.payerSource.current')}
+                      {t(`paymentReport.payerSource.${payer.source}`)}
                     </Typography>
                   )}
                 </TableCell>
