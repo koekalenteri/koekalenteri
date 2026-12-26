@@ -15,7 +15,7 @@ covers:
   - src/lambda/PaymentCreateFunction/**
   - src/lambda/GetDuplicatePaymentsFunction/**
   - src/lambda/RefundCreateFunction/**
-sourceHash: 2d9653
+sourceHash: 40fcde
 ---
 
 Koekalenteri is a web shop: the entrant pays the entry fee in the calendar, and the money goes
@@ -49,8 +49,8 @@ The settlement report goes as a PDF to the address set as the reports' recipient
 *Asetukset* (settings) tab of Paytrail's merchant panel, and every report is found under the
 panel's *Tilitysraportit* (settlement reports). The calendar's own
 [Payment report](/docs/admin/payment-report) shows the month's payments and refunds with their trials
-and dogs, to compare Paytrail's report with. The same report can be had of one trial, over all its
-months.
+and dogs, to compare Paytrail's report with. The same report can be had of one settlement, with
+Paytrail's fees, and of one trial, over all its months.
 
 ## Refunding a payment
 

@@ -3,6 +3,8 @@ import type {
   EventPaymentReport,
   PaymentReport,
   RefundPaymentResponse,
+  Settlement,
+  SettlementReport,
   VerifyPaymentResponse,
 } from '../types'
 import { isPaytrailRefusal } from '../lib/payment'
@@ -96,3 +98,36 @@ export const getEventPaymentReport = async (
   signal?: AbortSignal
 ): Promise<EventPaymentReport> =>
   http.get<EventPaymentReport>(`/admin/payment-report/${encodeURIComponent(eventId)}`, withToken({ signal }, token))
+
+const SETTLEMENTS_PATH = '/admin/payment-report/settlements'
+
+/** The settlements Paytrail has paid to a club, the newest first (KOE-1527). Paytrail is asked for them each time. */
+export const getSettlements = async (organizerId: string, token: string, signal?: AbortSignal): Promise<Settlement[]> =>
+  http.get<Settlement[]>(`${SETTLEMENTS_PATH}?${new URLSearchParams({ organizerId })}`, withToken({ signal }, token))
+
+/** Where a settlement's report stands, and the report once it has come (KOE-1527). Asks nothing of Paytrail. */
+export const getSettlementReport = async (
+  organizerId: string,
+  settlementId: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<SettlementReport> =>
+  http.get<SettlementReport>(
+    `${SETTLEMENTS_PATH}/${encodeURIComponent(settlementId)}?${new URLSearchParams({ organizerId })}`,
+    withToken({ signal }, token)
+  )
+
+/** Has Paytrail send a settlement's report, which comes later; with `again` also when one has come (KOE-1527). */
+export const requestSettlementReport = async (
+  organizerId: string,
+  settlementId: string,
+  again: boolean,
+  token: string
+): Promise<Settlement> =>
+  (
+    await http.post<{ again: boolean; organizerId: string; settlementId: string }, Settlement>(
+      SETTLEMENTS_PATH,
+      { again, organizerId, settlementId },
+      withToken({}, token)
+    )
+  ).data

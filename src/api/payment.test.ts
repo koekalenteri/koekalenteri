@@ -1,7 +1,14 @@
 import { API_BASE_URL } from '../routeConfig'
 import fetchMock from '../test-utils/fetchMock'
 import mockResponse from './__mocks__/paymentCreate.response.json'
-import { createPayment, getEventPaymentReport, getPaymentReport } from './payment'
+import {
+  createPayment,
+  getEventPaymentReport,
+  getPaymentReport,
+  getSettlementReport,
+  getSettlements,
+  requestSettlementReport,
+} from './payment'
 
 fetchMock.enableMocks()
 
@@ -111,6 +118,42 @@ describe('payment', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       `${API_BASE_URL}/admin/payment-report/event-1`,
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer id-token' }) })
+    )
+  })
+
+  it("asks for a club's settlements with the id token (KOE-1527)", async () => {
+    fetchMock.mockResponseOnce('[]')
+
+    expect(await getSettlements('club & co', 'id-token')).toEqual([])
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/admin/payment-report/settlements?organizerId=club+%26+co`,
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer id-token' }) })
+    )
+  })
+
+  it("asks where one settlement's report stands with the id token (KOE-1527)", async () => {
+    const settlement = { organizerId: 'club', settlementId: 'a/1', status: 'requested' }
+    fetchMock.mockResponseOnce(JSON.stringify(settlement))
+
+    expect(await getSettlementReport('club', 'a/1', 'id-token')).toEqual(settlement)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/admin/payment-report/settlements/a%2F1?organizerId=club`,
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer id-token' }) })
+    )
+  })
+
+  it("has a settlement's report sent, again when asked to (KOE-1527)", async () => {
+    const settlement = { settlementId: '1', status: 'received' }
+    fetchMock.mockResponseOnce(JSON.stringify(settlement))
+
+    expect(await requestSettlementReport('club', '1', true, 'id-token')).toEqual(settlement)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/admin/payment-report/settlements`,
+      expect.objectContaining({
+        body: JSON.stringify({ again: true, organizerId: 'club', settlementId: '1' }),
+        headers: expect.objectContaining({ Authorization: 'Bearer id-token' }),
+        method: 'POST',
+      })
     )
   })
 })

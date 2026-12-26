@@ -8,6 +8,8 @@ interface Answer<T> {
   /** Which request and try this answers, so a report is never shown under another choice. */
   ask: AskReport<T>
   attempt: number
+  /** Why the request failed. */
+  error?: unknown
   /** Missing when the request failed. */
   report?: T
 }
@@ -22,11 +24,14 @@ export const useReportRequest = <T>(ask: AskReport<T> | undefined) => {
     if (!ask || !token) return
 
     const abort = new AbortController()
-    const settle = (report?: T) => {
-      if (!abort.signal.aborted) setAnswer({ ask, attempt, report })
+    const settle = (result: Pick<Answer<T>, 'error' | 'report'>) => {
+      if (!abort.signal.aborted) setAnswer({ ...result, ask, attempt })
     }
     // The HTTP client has reported the error; the page shows that the report is missing.
-    void ask(token, abort.signal).then(settle, () => settle())
+    void ask(token, abort.signal).then(
+      (report) => settle({ report }),
+      (error: unknown) => settle({ error })
+    )
 
     return () => abort.abort()
   }, [ask, attempt, token])
@@ -35,6 +40,7 @@ export const useReportRequest = <T>(ask: AskReport<T> | undefined) => {
   const current = ask && answer?.ask === ask && answer.attempt === attempt ? answer : undefined
 
   return {
+    error: current?.error,
     failed: current !== undefined && !current.report,
     loading: ask !== undefined && !current,
     report: current?.report,

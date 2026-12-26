@@ -6,11 +6,14 @@ import LoadingIndicator from '../../components/LoadingIndicator'
 interface Props {
   readonly failed: boolean
   readonly loading: boolean
-  readonly onRetry: () => void
+  /** Left out when the page has another way to try again. */
+  readonly onRetry?: () => void
+  /** What failed, when it is not the whole report. */
+  readonly text?: string
 }
 
 /** What stands in for a report that is on its way, or that could not be loaded. */
-export default function PaymentReportStatus({ failed, loading, onRetry }: Props) {
+export default function PaymentReportStatus({ failed, loading, onRetry, text }: Props) {
   const { t } = useTranslation()
 
   if (loading) return <LoadingIndicator />
@@ -19,13 +22,15 @@ export default function PaymentReportStatus({ failed, loading, onRetry }: Props)
   return (
     <Alert
       action={
-        <Button color="inherit" onClick={onRetry} size="small">
-          {t('error.tryAgain')}
-        </Button>
+        onRetry && (
+          <Button color="inherit" onClick={onRetry} size="small">
+            {t('error.tryAgain')}
+          </Button>
+        )
       }
       severity="error"
     >
-      {t('paymentReport.failed')}
+      {text ?? t('paymentReport.failed')}
     </Alert>
   )
 }

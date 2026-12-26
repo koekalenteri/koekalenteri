@@ -176,7 +176,7 @@ export const paymentReportRowTexts = (row: PaymentReportRow, t: TFunction<'trans
 })
 
 /** Cents as euros; a row without the amount keeps an empty cell, not a zero. */
-const euros = (cents: number | undefined): number | undefined => (cents === undefined ? undefined : cents / 100)
+export const euros = (cents: number | undefined): number | undefined => (cents === undefined ? undefined : cents / 100)
 
 /** What the page and the spreadsheet show of a report. Only a month's report tells of missing events. */
 export type PaymentReportContent = Pick<PaymentReport, 'rows'> & Partial<Pick<PaymentReport, 'eventMissing'>>
@@ -206,15 +206,21 @@ const missingEventsRows = (eventMissing: PaymentReportContent['eventMissing'], t
   return note ? [[], [note]] : []
 }
 
-/**
- * The report's sheet: a header row, then the rows in the order they settled. The note on missing events
- * comes after an empty row, so that it is no part of the data a sum or a filter takes.
- */
-export const paymentReportSpreadsheetRows = (
-  { eventMissing, rows }: PaymentReportContent,
+export type SpreadsheetValue = number | string | undefined
+
+/** A column only one of the reports has, beside the amount. */
+interface AmountColumn<Row> {
+  header: string
+  value: (row: Row) => SpreadsheetValue
+}
+
+/** The data of a report's sheet: a header row, then the rows in the order they settled. */
+export const paymentReportDataRows = <Row extends PaymentReportRow>(
+  rows: readonly Row[],
   t: TFunction<'translation'>,
-  language: Language
-): (number | string | undefined)[][] => [
+  language: Language,
+  amountColumns: readonly AmountColumn<Row>[] = []
+): SpreadsheetValue[][] => [
   [
     t('paymentReport.columns.eventDate'),
     t('paymentReport.columns.eventType'),
@@ -227,6 +233,7 @@ export const paymentReportSpreadsheetRows = (
     t('paymentReport.columns.settledAt'),
     t('paymentReport.columns.kind'),
     t('paymentReport.columns.amount'),
+    ...amountColumns.map(({ header }) => header),
     t('paymentReport.columns.handlingCost'),
     t('paymentReport.columns.transactionId'),
     t('paymentReport.columns.paymentTransactionId'),
@@ -251,6 +258,7 @@ export const paymentReportSpreadsheetRows = (
       settledAt,
       t(`paymentReport.kind.${kind}`),
       euros(row.amount),
+      ...amountColumns.map(({ value }) => value(row)),
       euros(row.handlingCost),
       row.transactionId,
       row.paymentTransactionId,
@@ -258,5 +266,14 @@ export const paymentReportSpreadsheetRows = (
       row.reference,
     ]
   }),
-  ...missingEventsRows(eventMissing, t),
 ]
+
+/**
+ * The sheet of a month's or an event's report. The note on missing events comes after an empty row, so
+ * that it is no part of the data a sum or a filter takes.
+ */
+export const paymentReportSpreadsheetRows = (
+  { eventMissing, rows }: PaymentReportContent,
+  t: TFunction<'translation'>,
+  language: Language
+): SpreadsheetValue[][] => [...paymentReportDataRows(rows, t, language), ...missingEventsRows(eventMissing, t)]
