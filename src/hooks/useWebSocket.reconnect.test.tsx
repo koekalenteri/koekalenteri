@@ -353,6 +353,8 @@ describe('useWebSocket after the connection comes back', () => {
 
       act(() => result.current.subscribeEvent('event-of-another-club'))
       await act(async () => socket.receive({ ok: false, status: 403 }))
+      // An answer to a message the server could not use, such as leaving an event it never let in.
+      await act(async () => socket.receive({ ok: false, status: 400 }))
       await act(async () =>
         socket.receive({
           eventId: EVENT_ID,
