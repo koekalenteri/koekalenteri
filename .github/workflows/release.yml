@@ -305,6 +305,9 @@ jobs:
     needs: [setup, deploy-backend]
     if: ${{ always() && !failure() && !cancelled() && needs.setup.outputs.deploy_frontend == 'true' && needs.setup.outputs.frontend_after_backend == 'true' }}
     runs-on: ubuntu-latest
+    # The last guard, above the limits of scripts/amplify-build.mjs together: 10 minutes for an
+    # earlier build to end and 15 for our own.
+    timeout-minutes: 35
     environment: ${{ needs.setup.outputs.env }}
     # What the smoke job expects the served page to be stamped with: the commit Amplify is asked to
     # build and its package.json version, not the commit that triggered this run (dev builds the
@@ -325,6 +328,13 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION }}
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # Starts the build and waits for it (scripts/amplify-build.mjs), with the script of the commit
+      # this workflow file is from: on dev the checkout stays at the pushed commit, a release's tag is
+      # the commit the release event checked out, and a dispatched branch is the one it runs from.
       - name: Deploy to amplify
         id: amplify
         env:
@@ -335,6 +345,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -e
+          BUILD_ARGS=()
 
           # Configure Git
           git config user.name "GitHub Actions"
@@ -347,10 +358,9 @@ jobs:
             git checkout -B "$TARGET_BRANCH" "$TAG"
             git push "https://x-access-token:$GITHUB_TOKEN@github.com/${{ github.repository }}" "$TARGET_BRANCH" --force
           elif [[ "$ENV" == "dev" ]]; then
-            # Dev deploys from main directly.
+            # Dev deploys from main directly: the newest commit there, which the script reads.
             TARGET_BRANCH="main"
-            git fetch origin "$TARGET_BRANCH"
-            git checkout -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
+            BUILD_ARGS+=(--fetch-branch)
           else
             # Test release by manual dispatch from any branch to release/test
             TARGET_BRANCH="release/test"
@@ -359,33 +369,13 @@ jobs:
             git push "https://x-access-token:$GITHUB_TOKEN@github.com/${{ github.repository }}" "$SOURCE_BRANCH:$TARGET_BRANCH" --force
           fi
 
-          {
-            echo "revision=$(git rev-parse HEAD)"
-            echo "version=$(git show HEAD:package.json | jq -r .version)"
-          } >> "$GITHUB_OUTPUT"
-
-          echo "Starting Amplify job for branch $TARGET_BRANCH"
-          JOB_ID=$(aws amplify start-job --app-id "$APP_ID" --branch-name "$TARGET_BRANCH" --job-type RELEASE --output json | jq -r .jobSummary.jobId)
-          echo "Job started with ID: $JOB_ID"
-
-          echo "Waiting for job to complete..."
-          while true; do
-            STATUS=$(aws amplify get-job --app-id "$APP_ID" --branch-name "$TARGET_BRANCH" --job-id "$JOB_ID" --output json | jq -r .job.summary.status)
-            echo "Current job status: $STATUS"
-            if [[ "$STATUS" == "SUCCEED" ]]; then
-              break
-            elif [[ "$STATUS" == "FAILED" || "$STATUS" == "CANCELLED" ]]; then
-              echo "Job failed or was cancelled. See Amplify console for details."
-              exit 1
-            fi
-            sleep 10
-          done
-          echo "Job completed successfully."
+          node scripts/amplify-build.mjs --app-id "$APP_ID" --branch "$TARGET_BRANCH" "${BUILD_ARGS[@]}"
 
   deploy-frontend-beside-backend:
     needs: [setup]
     if: ${{ needs.setup.outputs.deploy_frontend == 'true' && needs.setup.outputs.frontend_after_backend != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     environment: ${{ needs.setup.outputs.env }}
     outputs: *deploy-frontend-outputs
     steps: *deploy-frontend-steps
@@ -437,7 +427,7 @@ jobs:
           args=(--url "https://$CUSTOM_DOMAIN/" --api "$API_URL")
           if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
             args+=(--expect-version "$EXPECT_VERSION" --expect-revision "$EXPECT_REVISION" --expect-api "$API_URL")
-            # main may have moved on between the deploy job's checkout and Amplify's clone
+            # main may have moved on between the deploy job's last look and Amplify's clone
             if [[ "$ENV" == "dev" ]]; then
               args+=(--allow-descendant)
             fi

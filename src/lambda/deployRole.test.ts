@@ -149,9 +149,18 @@ const cliCalls = (script: string) => {
   })
 }
 
+/** The same calls in a Node script, where the service and the command are arguments side by side. */
+const nodeCalls = (script: string) =>
+  [
+    ...script.matchAll(/'(amplify|apigateway|apigatewayv2|cognito-identity|cognito-idp)',\s*'([a-z][a-z\d-]*)'/g),
+  ].flatMap(([, service, command]) => cliCalls(`aws ${service} ${command}`))
+
+/** The calls written in the workflows and in the Node scripts they run. */
 const workflowCalls = () => {
   const directory = '.github/workflows'
-  return readdirSync(directory).flatMap((file) => cliCalls(readFileSync(`${directory}/${file}`, 'utf8')))
+  const workflows = readdirSync(directory).map((file) => readFileSync(`${directory}/${file}`, 'utf8'))
+  const scripts = new Set(workflows.flatMap((text) => text.match(/\bscripts\/[\w/-]+\.mjs\b/g) ?? []))
+  return [...workflows.flatMap(cliCalls), ...[...scripts].flatMap((script) => nodeCalls(readFileSync(script, 'utf8')))]
 }
 
 describe('the calls of the workflows', () => {
@@ -170,6 +179,14 @@ describe('the calls of the workflows', () => {
     ['aws lambda invoke --function-name amplify get-job', []],
   ])('are read from %j', (script, calls) => {
     expect(cliCalls(script)).toEqual(calls)
+  })
+
+  it.each([
+    [`awsCli('amplify', 'start-job', '--app-id', id)`, ['amplify:StartJob']],
+    [`execFile('aws', [\n  'cognito-idp',\n  'list-users',\n])`, ['cognito-idp:ListUsers']],
+    [`awsCli('lambda', 'invoke')`, []],
+  ])('are read from the Node script %j', (script, calls) => {
+    expect(nodeCalls(script)).toEqual(calls)
   })
 })
 

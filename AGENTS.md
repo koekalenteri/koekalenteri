@@ -507,8 +507,9 @@ and say which part of the aim the change serves when it adds something new.
   not know: teach it what SAM generates for it.
 - The deploy role (`aws/github-deploy-role.yaml`) has its actions on Amplify, API Gateway and Cognito one
   by one (KOE-1612). `src/lambda/deployRole.test.ts` fails on a resource type of these services that is
-  not in its table, and on a workflow's `aws` call to them that is not in its map: add the type's or the
-  call's actions there and to the role. The template is deployed by hand from `origin/main`, or, before a
+  not in its table, and on an `aws` call to them, in a workflow or in a Node script it runs, that is not
+  in its map: add the type's or the call's actions there and to the role. In a script, write the service
+  and the command as literals side by side (`'amplify', 'start-job'`), or the test cannot read the call. The template is deployed by hand from `origin/main`, or, before a
   merge that needs it, from the rebased branch (`aws/README.md`); a new action needs it before the
   merge, so say so in the PR.
 - A CloudWatch alarm (`AWS::CloudWatch::Alarm`) carries `Condition: IsNotTestStage`, and
