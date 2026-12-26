@@ -15,6 +15,7 @@ vi.mock('../../serviceWorkerRegistration', async (importOriginal) => ({
 
 // The snackbar is position: fixed; the frame's transform makes it the containing block, so the
 // notice lands inside the fixed-width, opaque frame the screenshot is taken of.
+// `domRoot={undefined}` keeps it in the frame; the app renders it at the end of the body.
 const Frame = ({ children }: { readonly children: React.ReactNode }) => (
   <div data-testid="visual-root" style={{ background: '#fff', height: 96, transform: 'translateZ(0)', width: 520 }}>
     {children}
@@ -27,7 +28,7 @@ const renderNotifier = () =>
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <Frame>
-        <AppSnackbarProvider autoHideDuration={null}>
+        <AppSnackbarProvider autoHideDuration={null} domRoot={undefined}>
           <ServiceWorkerUpdateNotifier />
         </AppSnackbarProvider>
       </Frame>

@@ -91,6 +91,61 @@ describe('audit', () => {
       ])
     })
 
+    it('labels a change of the posts and the running order (KOE-1783)', () => {
+      const messages = getEventAuditMessages(event, {
+        id: 'event-id',
+        rotations: [{ class: 'ALO', exercises: [{ stationId: 's1' }] }],
+        stations: [{ date: '2026-09-19', id: 's1', number: 1 }],
+      })
+
+      expect(messages).toEqual([
+        {
+          changes: [
+            expect.objectContaining({ field: 'rotations', labelKey: 'event.rotation.title' }),
+            expect.objectContaining({ field: 'stations', labelKey: 'event.stationsSectionTitle' }),
+          ],
+          messageKey: 'audit.changed',
+        },
+      ])
+    })
+
+    it('says nothing of what the server restores, derives or counts anew when a stale copy rides a save (KOE-1783)', () => {
+      const stored = { ...event, entries: 5, season: '2026', startNumbersPublished: true, turns: [] }
+
+      expect(
+        getEventAuditMessages(stored, {
+          entries: 4,
+          id: 'event-id',
+          season: '2025',
+          startNumbersPublished: false,
+          turns: [{ dogs: [], id: 't1', registrationIds: [], startedAt: '2026-09-19T08:00:00.000Z', stationId: 's1' }],
+        })
+      ).toEqual([{ messageKey: 'audit.messages.eventSaved' }])
+    })
+
+    it('names a change of what the save stores as sent, also where the server usually writes it (KOE-1783)', () => {
+      const messages = getEventAuditMessages(event, {
+        copiedFrom: { at: '2026-09-19T08:00:00.000Z', by: 'Test User', eventId: 'source', stage: 'prod' },
+        id: 'event-id',
+        invitationAttachmentHistory: { key: { uploadedAt: '2026-09-19T08:00:00.000Z' } },
+        members: 1,
+      })
+
+      expect(messages).toEqual([
+        {
+          changes: [
+            expect.objectContaining({ field: 'copiedFrom', labelKey: 'audit.fields.copiedFrom' }),
+            expect.objectContaining({
+              field: 'invitationAttachmentHistory',
+              labelKey: 'audit.fields.invitationAttachmentHistory',
+            }),
+            expect.objectContaining({ field: 'members', labelKey: 'audit.fields.members' }),
+          ],
+          messageKey: 'audit.changed',
+        },
+      ])
+    })
+
     it('preserves omitted class start-list states when auditing partial class publish patches', () => {
       const messages = getEventAuditMessages(
         {
