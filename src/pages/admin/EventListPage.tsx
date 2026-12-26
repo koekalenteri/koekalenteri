@@ -100,27 +100,35 @@ export default function EventListPage() {
       .catch(reportError)
   }, [actions, confirm, t])
 
-  const createAction = useCallback(() => {
-    if (newEvent.modifiedAt) {
-      void confirm({
-        cancellationText: t('eventDraft.createNew'),
+  /**
+   * Whether another new event may take the place of the unfinished one, which `replaceText` answers yes to.
+   * The other answer opens the unfinished event instead. A question only closed, with Esc or a click
+   * outside it, is no answer: the draft stays, and so does the secretary (KOE-1786).
+   */
+  const mayReplaceDraft = useCallback(
+    async (replaceText: string): Promise<boolean> => {
+      if (!newEvent.modifiedAt) return true
+      const { reason } = await confirm({
+        cancellationText: replaceText,
         confirmationText: t('unsavedChanges.stay'),
         description: t('eventDraft.description', { ago: formatDistance(newEvent.modifiedAt, i18n.language) }),
         title: t('confirmTitle'),
-      }).then(({ confirmed }) => {
-        if (!confirmed) {
-          resetNewEvent()
-        }
-        void navigate(Path.admin.newEvent)
       })
-    } else {
-      void navigate(Path.admin.newEvent)
-    }
-  }, [confirm, i18n.language, navigate, newEvent.modifiedAt, resetNewEvent, t])
+      if (reason === 'confirm') void navigate(Path.admin.newEvent)
+      return reason === 'cancel'
+    },
+    [confirm, i18n.language, navigate, newEvent.modifiedAt, t]
+  )
+  const createAction = useCallback(async () => {
+    if (!(await mayReplaceDraft(t('eventDraft.createNew')))) return
+    if (newEvent.modifiedAt) resetNewEvent()
+    void navigate(Path.admin.newEvent)
+  }, [mayReplaceDraft, navigate, newEvent.modifiedAt, resetNewEvent, t])
   const editAction = useCallback(() => navigate(Path.admin.editEvent(selectedEventID)), [navigate, selectedEventID])
   const copyAction = useCallback(async () => {
+    if (!(await mayReplaceDraft(t('copy')))) return
     if (await actions.copyCurrent()) void navigate(Path.admin.newEvent)
-  }, [actions, navigate])
+  }, [actions, mayReplaceDraft, navigate, t])
   const viewAction = useCallback(() => navigate(Path.admin.viewEvent(selectedEventID)), [navigate, selectedEventID])
   const paymentReportAction = useCallback(
     () => navigate(Path.admin.eventPaymentReport(selectedEventID)),

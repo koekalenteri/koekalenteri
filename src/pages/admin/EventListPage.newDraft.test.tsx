@@ -80,6 +80,20 @@ const press = async (button: HTMLElement) => {
 }
 
 const pressCreate = () => press(screen.getByRole('button', { name: 'Create event' }))
+const pressCopy = () => press(screen.getByRole('button', { name: 'Copy' }))
+const answer = (button: string) => press(within(screen.getByRole('dialog')).getByRole('button', { name: button }))
+const pressEscape = async () => {
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  await flushPromises()
+}
+/** The dialog closes on a press that both starts and ends outside its paper. */
+const clickOutside = async () => {
+  const outside = screen.getByRole('dialog').parentElement
+  if (!outside) throw new Error('The dialog has nothing outside it')
+  fireEvent.mouseDown(outside)
+  fireEvent.click(outside)
+  await flushPromises()
+}
 const nameField = () => screen.getByRole('textbox', { name: 'Name (In Finnish)' })
 
 describe('a new event over an unfinished draft (KOE-1782)', () => {
@@ -112,7 +126,7 @@ describe('a new event over an unfinished draft (KOE-1782)', () => {
     it('opens the draft when the secretary continues it', async () => {
       await leaveScratchDraft(5)
       await pressCreate()
-      await press(within(screen.getByRole('dialog')).getByRole('button', { name: 'Keep editing' }))
+      await answer('Keep editing')
 
       expect(nameField()).toHaveValue('Talvikoe')
     })
@@ -120,7 +134,7 @@ describe('a new event over an unfinished draft (KOE-1782)', () => {
     it('opens a blank form when the secretary starts a new one, which is then not asked about', async () => {
       await leaveScratchDraft(5)
       await pressCreate()
-      await press(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create a new event' }))
+      await answer('Create a new event')
 
       expect(nameField()).toHaveValue('')
       expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
@@ -138,7 +152,7 @@ describe('a new event over an unfinished draft (KOE-1782)', () => {
 
     it('asks about a copy not edited yet by the time it was made, not the time of its source', async () => {
       const { unmount } = await renderAt(Path.admin.events)
-      await press(screen.getByRole('button', { name: 'Copy' }))
+      await pressCopy()
       expect(nameField()).toHaveValue('Kopio - Syyskoe')
       unmount()
       vi.setSystemTime(Date.now() + 7 * MINUTE)
@@ -148,21 +162,81 @@ describe('a new event over an unfinished draft (KOE-1782)', () => {
       expect(screen.getByRole('dialog')).toHaveTextContent('edited 7 minutes ago')
     })
 
-    // The form corrects the total of the places by itself when it goes blank under the secretary.
+    // KOE-1786: anything but the explicit answers leaves the draft, and the secretary on the list.
     it.each([
-      ['cancelled', 'Cancel', 0],
-      ['saved', 'Save', 1],
-    ])('leaves no draft behind a %s form with places per class', async (_, button, saves) => {
-      vi.mocked(putEvent).mockClear()
-      const draft: DogEvent = { ...eventWithEntryNotYetOpen, id: '' }
-      draft.classes = draft.classes.map((eventClass) => ({ ...eventClass, places: 10 }))
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
-      await renderAt(Path.admin.newEvent)
-      await press(screen.getByRole('button', { name: button }))
-      expect(putEvent).toHaveBeenCalledTimes(saves)
+      ['Esc', 'Create event', pressCreate, pressEscape],
+      ['a click outside', 'Create event', pressCreate, clickOutside],
+      ['Esc', 'Copy', pressCopy, pressEscape],
+      ['a click outside', 'Copy', pressCopy, clickOutside],
+    ])('only closes the question on %s after %s', async (_dismissal, _button, ask, dismiss) => {
+      await leaveScratchDraft(5)
+      await ask()
+      await dismiss()
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Create event' })).toBeInTheDocument()
+      expect(localStorage.getItem(DRAFT_KEY)).toContain('Talvikoe')
+    })
+
+    it('asks before a copy replaces the draft, and opens the draft when the secretary continues it', async () => {
+      await leaveScratchDraft(5)
+      await pressCopy()
+      expect(screen.getByRole('dialog')).toHaveTextContent('edited 5 minutes ago')
+      await answer('Keep editing')
+
+      expect(nameField()).toHaveValue('Talvikoe')
+    })
+
+    it('makes the copy over the draft when the secretary says so', async () => {
+      await leaveScratchDraft(5)
+      await pressCopy()
+      await answer('Copy')
+
+      expect(nameField()).toHaveValue('Kopio - Syyskoe')
+    })
+
+    const NOTICE = /^Correction/
+
+    // 2.3.0 stored a draft without a time: nothing is asked about it, and it must not be lost for that.
+    it('opens a draft stored without a time as it was', async () => {
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ ...eventWithEntryNotYetOpen, id: '', modifiedAt: undefined, name: 'Talvikoe' })
+      )
+      await renderAt(Path.admin.events)
       await pressCreate()
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(nameField()).toHaveValue('Talvikoe')
+    })
+
+    const storeDraftWithClassPlaces = (places: number) => {
+      const draft: DogEvent = { ...eventWithEntryNotYetOpen, id: '' }
+      draft.classes = draft.classes.map((eventClass) => ({ ...eventClass, places }))
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+    }
+
+    // The form is done with once saved or cancelled: it neither corrects the places nor says it did (KOE-1786).
+    it.each([
+      ['cancelled', 'Cancel', 0],
+      ['saved', 'Save', 1],
+    ])('leaves no draft and no notice behind a %s form with places per class', async (_, button, saves) => {
+      vi.mocked(putEvent).mockClear()
+      storeDraftWithClassPlaces(eventWithEntryNotYetOpen.places)
+      await renderAt(Path.admin.newEvent)
+      await press(screen.getByRole('button', { name: button }))
+      expect(putEvent).toHaveBeenCalledTimes(saves)
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument()
+      await pressCreate()
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('tells of a total that does not match the places per class', async () => {
+      storeDraftWithClassPlaces(eventWithEntryNotYetOpen.places - 3)
+      await renderAt(Path.admin.newEvent)
+
+      expect(screen.getByText(NOTICE)).toHaveTextContent('10 -> 7')
     })
   })
 })

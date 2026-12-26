@@ -114,7 +114,13 @@ export default function useEventForm(options: EventFormOptions = {}) {
   // change made while the view is open stays, whoever saves the event meanwhile (KOE-1700).
   const [staleDraft, setStaleDraft] = useState(() => !!eventId && isStaleEventDraft(draft, storedEvent, eventId))
   // Until the effect has dropped it, the stale draft is not shown: the view opens on the event as stored.
-  const event = (staleDraft ? storedEvent : null) ?? draft
+  // A form being left goes on showing what it held when its draft was dropped. Put back to the blank or the
+  // stored event, its sections would correct that event on the way out: the places counted by class came
+  // to zero, in a notice and a new draft (KOE-1786).
+  const [leftWith, setLeftWith] = useState<{ event: DogEvent; eventId?: string }>()
+  // The browser's history may lead from one event's page to another's in the same instance: that one is not left.
+  if (leftWith && leftWith.eventId !== eventId) setLeftWith(undefined)
+  const event = leftWith?.event ?? (staleDraft ? storedEvent : null) ?? draft
   useEffect(() => {
     if (!staleDraft) return
     resetEvent()
@@ -143,16 +149,17 @@ export default function useEventForm(options: EventFormOptions = {}) {
     void navigate(onDoneRedirect)
   }, [navigate, onDoneRedirect])
 
-  // Set once a new event's form is done and on its way to the redirect. The form goes blank before it is
-  // left, and what its sections then correct by themselves would be stored as another draft (KOE-1782).
-  const newEventDone = useRef(false)
+  /** Drops this view's draft, and only that, as the page or the dialog is left. */
+  const discardChanges = useCallback(() => {
+    setLeftWith({ event, eventId })
+    resetEvent()
+  }, [event, eventId, resetEvent])
 
   /** Drops the draft and goes on to the redirect, for a form that has been saved or cancelled. */
   const finish = useCallback(() => {
-    newEventDone.current = !eventId
-    resetEvent()
+    discardChanges()
     leave()
-  }, [eventId, leave, resetEvent])
+  }, [discardChanges, leave])
 
   /**
    * Despite the `Patch` type, this replaces the stored event outright — a caller handing it a real
@@ -161,7 +168,6 @@ export default function useEventForm(options: EventFormOptions = {}) {
    */
   const handleChange = useCallback(
     (newState: Patch<DogEvent>) => {
-      if (newEventDone.current) return
       const newChanges = getChanges(storedEvent ?? initialEvent.current, newState as DogEvent)
       setChanges(newChanges)
       setCanSave(!storedEvent || !isEmptyObject(newChanges))
@@ -232,8 +238,8 @@ export default function useEventForm(options: EventFormOptions = {}) {
   return {
     canSave,
     changes,
-    /** Drops this view's draft, and only that, and stays put, for a page whose leaving is decided elsewhere. */
-    discardChanges: resetEvent,
+    /** For a page left by another way than a save or a cancel, whose leaving is decided elsewhere. */
+    discardChanges,
     dropsDialogProps,
     event,
     handleCancel: finish,
