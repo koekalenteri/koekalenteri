@@ -15,10 +15,10 @@ import type { SpreadsheetValue } from './paymentReport'
 import { formatDate } from '../i18n/dates'
 import {
   euros,
-  feeColumn,
   PARTS_OF_CENT,
   paymentReportDataRows,
   paymentReportTotals,
+  reportedPayerNotes,
   settlementName,
 } from './paymentReport'
 import { isRecord } from './typeGuards'
@@ -343,10 +343,10 @@ export const settlementSpreadsheetRows = (
 ): SpreadsheetValue[][] => {
   const obstacles = depositObstacleTexts(report, t)
   return [
-    ...paymentReportDataRows(report.rows, t, language, [
-      { header: t('paymentReport.columns.reportedAmount'), value: (row) => reportedEuros(row, t) },
-      feeColumn(t),
-    ]),
+    ...paymentReportDataRows(report.rows, t, language, {
+      amountColumns: [{ header: t('paymentReport.columns.reportedAmount'), value: (row) => reportedEuros(row, t) }],
+      withFees: true,
+    }),
     [],
     [settlementName(settlement, t)],
     ...(settlement.receivedAt ? [[settlementFetchedText(settlement.receivedAt, t)]] : []),
@@ -357,6 +357,6 @@ export const settlementSpreadsheetRows = (
     ]),
     [],
     ...(obstacles.length ? [t('paymentReport.settlement.obstacles.title'), ...obstacles] : []).map((text) => [text]),
-    ...settlementNotes(report, 'exactFees', t).map((text) => [text]),
+    ...[...settlementNotes(report, 'exactFees', t), ...reportedPayerNotes(report.rows, t)].map((text) => [text]),
   ]
 }

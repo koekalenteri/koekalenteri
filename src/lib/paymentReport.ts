@@ -34,6 +34,8 @@ export const findRefundedPayment = (
 }
 
 interface PaymentReportSource {
+  /** The club whose report the row is for. */
+  organizerId: string
   event: Pick<JsonDogEvent, 'endDate' | 'eventType' | 'id' | 'name' | 'names' | 'startDate'>
   /** The payment a refund returns (`findRefundedPayment`); none for a payment. */
   refundedPayment?: JsonPaymentTransaction
@@ -64,14 +66,24 @@ const payerNameOf = (
 }
 
 /**
+ * The name Paytrail reported, for the club whose settlement it came with: another club's settlements, and what
+ * they tell, are not told to this one.
+ */
+const reportedPayerNameFor =
+  (organizerId: string) =>
+  ({ reportedPayerName, settlement }: JsonTransaction): string | undefined =>
+    settlement?.organizerId === organizerId ? reportedPayerName : undefined
+
+/**
  * A transaction as a row of the payment report. It names only what the report shows of the event and
  * the entry. A refund takes the bank reference from its payment. Where no payer is on record
  * (`paymentPayerName`), the entry's payer of today is given apart, as `currentPayerName`. The name
- * Paytrail reported is a field of its own beside either. A row whose entry is missing is marked, and has
- * only what the transaction and the event tell.
+ * Paytrail reported (`reportedPayerNameFor`) is a field of its own beside either. A row whose entry is missing
+ * is marked, and has only what the transaction and the event tell.
  */
 export const toPaymentReportRow = ({
   event,
+  organizerId,
   refundedPayment,
   registration,
   transaction,
@@ -88,7 +100,7 @@ export const toPaymentReportRow = ({
     provider,
     reference,
     registrationMissing: registration ? undefined : (true as const),
-    reportedPayerName: payerNameOf((source) => source.reportedPayerName, transaction, refundedPayment),
+    reportedPayerName: payerNameOf(reportedPayerNameFor(organizerId), transaction, refundedPayment),
     settledAt: statusAt,
     transactionId,
   }
@@ -190,9 +202,12 @@ export const paymentReportRowTexts = (row: PaymentReportRow, t: TFunction<'trans
   settlement: row.settlement && settlementName(row.settlement, t),
 })
 
-/** Which of the columns that Paytrail's settlement reports fill in a report has: those with a value on some row. */
-export const paytrailColumns = (rows: readonly PaymentReportRow[]) => ({
-  fee: rows.some(({ fee }) => fee !== undefined),
+/**
+ * Which of the columns that Paytrail's settlement reports fill in a report has: those with a value on some row,
+ * and the fee also without one when `withFees`.
+ */
+export const paytrailColumns = (rows: readonly PaymentReportRow[], withFees = false) => ({
+  fee: withFees || rows.some(({ fee }) => fee !== undefined),
   reportedPayer: rows.some(({ reportedPayerName }) => Boolean(reportedPayerName)),
   settlement: rows.some(({ settlement }) => settlement !== undefined),
 })
@@ -210,6 +225,12 @@ export const settlementColumnNotes = (rows: readonly PaymentReportRow[], t: TFun
   }
   return notes
 }
+
+/** Why a row may lack the name Paytrail reported, in any of the reports. Empty when there is no such column. */
+export const reportedPayerNotes = (rows: readonly PaymentReportRow[], t: TFunction<'translation'>): string[] =>
+  paytrailColumns(rows).reportedPayer
+    ? [t('paymentReport.notes.reportedPayer', { column: t('paymentReport.columns.reportedPayer') })]
+    : []
 
 /** Cents as euros; a row without the amount keeps an empty cell, not a zero. */
 export const euros = (cents: number | undefined): number | undefined => (cents === undefined ? undefined : cents / 100)
@@ -246,28 +267,21 @@ export const PARTS_OF_CENT = 1000
 const feeEuros = ({ fee }: Pick<PaymentReportRow, 'fee'>): number | undefined =>
   fee === undefined ? undefined : Math.round(fee * PARTS_OF_CENT) / (100 * PARTS_OF_CENT)
 
-/** A column only some of the reports have. */
-interface ReportColumn<Row> {
-  header: string
-  value: (row: Row) => SpreadsheetValue
+interface DataColumns<Row> {
+  /** Columns only one of the reports has, beside the amount. */
+  amountColumns?: readonly { header: string; value: (row: Row) => SpreadsheetValue }[]
+  /** Gives the column of Paytrail's fee also when no row has one. */
+  withFees?: boolean
 }
 
-export const feeColumn = (t: TFunction<'translation'>): ReportColumn<PaymentReportRow> => ({
-  header: t('paymentReport.columns.fee'),
-  value: feeEuros,
-})
-
-/**
- * The data of a report's sheet: a header row, then the rows in the order they settled. `amountColumns` come
- * beside the amount.
- */
+/** The data of a report's sheet: a header row, then the rows in the order they settled. */
 export const paymentReportDataRows = <Row extends PaymentReportRow>(
   rows: readonly Row[],
   t: TFunction<'translation'>,
   language: Language,
-  amountColumns: readonly ReportColumn<Row>[] = []
+  { amountColumns = [], withFees }: DataColumns<Row> = {}
 ): SpreadsheetValue[][] => {
-  const columns = paytrailColumns(rows)
+  const columns = paytrailColumns(rows, withFees)
   return [
     [
       t('paymentReport.columns.eventDate'),
@@ -283,6 +297,7 @@ export const paymentReportDataRows = <Row extends PaymentReportRow>(
       t('paymentReport.columns.kind'),
       t('paymentReport.columns.amount'),
       ...amountColumns.map(({ header }) => header),
+      ...(columns.fee ? [t('paymentReport.columns.fee')] : []),
       t('paymentReport.columns.handlingCost'),
       ...(columns.settlement ? [t('paymentReport.columns.settlement')] : []),
       t('paymentReport.columns.transactionId'),
@@ -307,6 +322,7 @@ export const paymentReportDataRows = <Row extends PaymentReportRow>(
         t(`paymentReport.kind.${kind}`),
         euros(row.amount),
         ...amountColumns.map(({ value }) => value(row)),
+        ...(columns.fee ? [feeEuros(row)] : []),
         euros(row.handlingCost),
         ...(columns.settlement ? [settlement] : []),
         row.transactionId,
@@ -328,9 +344,10 @@ export const paymentReportSpreadsheetRows = (
   language: Language
 ): SpreadsheetValue[][] => {
   const missingNote = missingEventsNote(eventMissing, t)
-  const notes = [...(missingNote ? [missingNote] : []), ...settlementColumnNotes(rows, t)]
-  return [
-    ...paymentReportDataRows(rows, t, language, paytrailColumns(rows).fee ? [feeColumn(t)] : []),
-    ...(notes.length ? [[], ...notes.map((note) => [note])] : []),
+  const notes = [
+    ...(missingNote ? [missingNote] : []),
+    ...settlementColumnNotes(rows, t),
+    ...reportedPayerNotes(rows, t),
   ]
+  return [...paymentReportDataRows(rows, t, language), ...(notes.length ? [[], ...notes.map((note) => [note])] : [])]
 }

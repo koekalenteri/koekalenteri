@@ -69,11 +69,12 @@ const readReferenceTransactions = async (reference: string) => {
 type ReportLogFields = Record<string, string>
 
 /**
- * The transactions as rows, in the order given, and those whose event is missing: such a one cannot be a
- * row. The entries are read, and rows made, only of the events `isOwn` accepts. A row whose registration
- * is missing says so. Both kinds of missing are logged by their ids for tracing.
+ * The transactions as rows of the club's report, in the order given, and those whose event is missing: such a
+ * one cannot be a row. The entries are read, and rows made, only of the events `isOwn` accepts. A row whose
+ * registration is missing says so. Both kinds of missing are logged by their ids for tracing.
  */
 export const listPaymentReportRows = async (
+  organizerId: string,
   settled: SettledTransaction[],
   logFields: ReportLogFields,
   isOwn: (event: JsonDogEvent) => boolean = () => true
@@ -100,6 +101,7 @@ export const listPaymentReportRows = async (
   const rows = await mapWithConcurrency(own, READ_CONCURRENCY, async ({ event, transaction }) =>
     toPaymentReportRow({
       event,
+      organizerId,
       refundedPayment: await refundedPaymentOf(transaction),
       registration: await registrationOf(transaction.reference),
       transaction,
@@ -164,6 +166,7 @@ export const getPaymentReport = async (organizerId: string, month: string): Prom
     dayEnd(days.last, TIME_ZONE).toISOString()
   )
   const { eventMissing, rows } = await listPaymentReportRows(
+    organizerId,
     settled,
     { month },
     (event) => event.organizer.id === organizerId
@@ -196,6 +199,7 @@ export const getEventPaymentReport = async (event: JsonDogEvent): Promise<EventP
     const rows = settled.map((transaction) =>
       toPaymentReportRow({
         event,
+        organizerId: event.organizer.id,
         refundedPayment: transaction.type === 'refund' ? findRefundedPayment(transaction, transactions) : undefined,
         registration,
         transaction,
@@ -210,5 +214,6 @@ export const getEventPaymentReport = async (event: JsonDogEvent): Promise<EventP
     entries.flatMap((entry) => entry.settled)
   )
   // ISO instants, which sort as text.
-  return { eventId: event.id, rows: rows.sort((a, b) => a.settledAt.localeCompare(b.settledAt)) }
+  rows.sort((a, b) => a.settledAt.localeCompare(b.settledAt))
+  return { eventId: event.id, rows }
 }

@@ -486,6 +486,19 @@ describe('settlement (KOE-1527)', () => {
       expect(report).toMatchObject({ rows: [{ event: { id: 'event-moved' } }], unlisted: nothing })
     })
 
+    it("gives the name the club's own settlement gave, and none that another club's did", async () => {
+      const named = (organizerId: string) =>
+        payment({ reportedPayerName: 'MAKSAJA MATTI', settlement: { organizerId, settlementId: '678' } })
+      const namesOf = async () =>
+        (await getSettlementReport('club-1', '678')).report?.rows.map(({ reportedPayerName }) => reportedPayerName)
+
+      store(refund, named('club-1'))
+      await expect(namesOf()).resolves.toEqual(['MAKSAJA MATTI', 'MAKSAJA MATTI'])
+
+      store(refund, named('club-2'))
+      await expect(namesOf()).resolves.toEqual([undefined, undefined])
+    })
+
     it('counts what cannot be a row, with its amount and fee, and logs the ids and no names', async () => {
       store(
         payment(),

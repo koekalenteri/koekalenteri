@@ -141,7 +141,8 @@ export interface PaymentReportRow {
   currentPayerName?: string
   /**
    * The payer's name as Paytrail reported it: a refund has its payment's, except an email refund, which
-   * may have gone to another person. Absent when Paytrail has reported none.
+   * may have gone to another person. Absent when Paytrail has reported none, and when it told the name in
+   * another club's settlement than the report's own.
    */
   reportedPayerName?: string
   /**

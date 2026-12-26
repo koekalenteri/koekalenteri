@@ -15,7 +15,7 @@ covers:
   - src/lambda/GetSettlementsFunction/**
   - src/lambda/GetSettlementReportFunction/**
   - src/lambda/RequestSettlementReportFunction/**
-sourceHash: 286fc3
+sourceHash: 938951
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -67,18 +67,20 @@ in with the payment. Paytrail's own fees are in none of the sums: Paytrail deduc
 pays out.
 
 The report of one settlement can be fetched from Paytrail, as told at the end of the page. Once it has been
-fetched, the month's report tells two things more on the rows of its payments and refunds:
+fetched, the month's report tells three things more on the rows of its payments and refunds:
 
 - *{t:paymentReport.columns.settlement}* says which settlement the money was in. A settlement is known by its
-  day of payment and its reference, as in the list of settlements. If the same payment is in two settlements,
-  the row has the one whose report was fetched first.
+  day of payment and its reference. If the report was fetched before Paytrail gave the day of payment, the row
+  has the day the settlement was created, and fetching the report again updates it. If the same payment is in
+  two settlements, the row has the one whose report was fetched first.
 - *{t:paymentReport.columns.fee}* is the fee Paytrail has reported for the transaction. It is empty if the
   report did not give it. The page rounds the fee to a cent, and the Excel file does not round it.
+- *{t:paymentReport.columns.reportedPayer}* is the payer's name, if Paytrail has given it.
 
 On other rows these are empty, and the columns are shown only if some row has a value for them. The fees are not
 added up, because the sum would lack the fees of the settlements whose report has not been fetched. If the
-trial's organizer has been changed, the new organizer's report does not show the earlier organizer's settlement
-or its fee.
+trial's organizer has been changed, the new organizer's report does not show the earlier organizer's settlement,
+its fee or the payer's name given in it.
 
 ## Whose name is the payer's
 
@@ -87,8 +89,10 @@ the fee was paid from another person's account, Paytrail's report may show a dif
 same payment or refund by its reference, amount and time then.
 
 If Paytrail has given the payer's name, it is in a column of its own,
-*{t:paymentReport.columns.reportedPayer}*. A refund's row has the name of the refunded payment's payer, but the
-column is empty if the account number was asked for by email.
+*{t:paymentReport.columns.reportedPayer}*. The name comes from the report of the payment's settlement, so the
+column is also empty when that report has not been fetched or the settlement was paid to another club. A refund's
+row has the name of the refunded payment's payer, but the column is empty if the account number was asked for by
+email.
 
 A refund's row names the payer of the refunded payment. If Paytrail asked for an account number by
 email for the refund, the row names the person it was asked from.
@@ -150,7 +154,9 @@ Sometimes the line *{t:paymentReport.settlement.totals.deposit}* says
 page tells the reasons. See the settlement's sum in Paytrail's settlement report in that case. The line
 *{t:paymentReport.settlement.totals.fees}* says the same if no fee could be read from the report.
 
-The table is the same as in the month's report, but always has the column *{t:paymentReport.columns.fee}*.
+The table has the same details as the month's report, but it always has the column
+*{t:paymentReport.columns.fee}*, and never the column *{t:paymentReport.columns.settlement}*, because every row
+is of the same settlement.
 The fee is empty if Paytrail has not reported it.
 
 - If Paytrail's amount is not the same as Koekalenteri's, the row shows both. The settlement's totals then use

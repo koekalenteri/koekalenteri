@@ -29,8 +29,7 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
   const { t } = useTranslation()
   const language = useAtomValue(languageAtom)
   const title = t('paymentReport.title')
-  const columns = paytrailColumns(rows)
-  const hasFees = withFees || columns.fee
+  const columns = paytrailColumns(rows, withFees)
 
   return (
     // The wide table scrolls within its own box, so it takes focus for the keyboard to scroll it.
@@ -49,7 +48,7 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
             <TableCell>{t('paymentReport.columns.settledAt')}</TableCell>
             <TableCell>{t('paymentReport.columns.kind')}</TableCell>
             <TableCell align="right">{t('paymentReport.columns.amount')}</TableCell>
-            {hasFees && <TableCell align="right">{t('paymentReport.columns.fee')}</TableCell>}
+            {columns.fee && <TableCell align="right">{t('paymentReport.columns.fee')}</TableCell>}
             <TableCell align="right">{t('paymentReport.columns.handlingCost')}</TableCell>
             {columns.settlement && <TableCell>{t('paymentReport.columns.settlement')}</TableCell>}
             <TableCell>{t('paymentReport.columns.bankReference')}</TableCell>
@@ -88,7 +87,7 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
                     </Typography>
                   )}
                 </TableCell>
-                {hasFees && (
+                {columns.fee && (
                   <TableCell align="right" sx={NO_WRAP}>
                     {formatCents(row.fee)}
                   </TableCell>

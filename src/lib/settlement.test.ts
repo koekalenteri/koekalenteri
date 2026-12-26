@@ -566,10 +566,11 @@ describe('settlement (KOE-1527)', () => {
     it('settlementSpreadsheetRows have the name Paytrail reported only when there is one', () => {
       const [payment, refunded] = report().rows
       const named = report({ rows: [{ ...payment, reportedPayerName: 'MAKSAJA MATTI' }, refunded] })
-      const [header, first, second] = settlementSpreadsheetRows(paid, named, fi, 'fi')
+      const [header, first, second, ...rest] = settlementSpreadsheetRows(paid, named, fi, 'fi')
       const column = header.indexOf('Maksaja Paytrailin mukaan')
 
       expect([first[column], second[column]]).toEqual(['MAKSAJA MATTI', undefined])
+      expect(rest.at(-1)).toEqual([expect.stringMatching(/^Sarakkeessa Maksaja Paytrailin mukaan on nimi vain/)])
       expect(settlementSpreadsheetRows(paid, report(), fi, 'fi')[0]).not.toContain('Maksaja Paytrailin mukaan')
     })
 

@@ -568,19 +568,34 @@ describe('the settlement and the fee of a row (KOE-1527)', () => {
       expect((await settlementsOf(report)).map(({ fee }) => fee)).toEqual([55, 60])
     })
 
-    it("are not told of another club's settlement, though the payment is listed with its name", async () => {
-      storeTransactions(payment({ ...settledIn('678', 'club-before'), reportedPayerName: 'MAKSAJA MATTI' }))
+    it("are not told of another club's settlement, nor the name it gave, of a payment or its refund", async () => {
+      storeTransactions(
+        payment({ ...settledIn('678', 'club-before'), reportedPayerName: 'MAKSAJA MATTI' }),
+        refund({ statusAt: '2026-05-20T10:00:00.000Z' })
+      )
       storeSettlements(
         record('678', [{ amount: 5000, fee: 55, transactionId: 'payment-1' }], { organizerId: 'club-before' })
       )
 
       const answered = await reports[report]()
 
-      expect(answered.rows).toEqual([
-        expect.objectContaining({ reportedPayerName: 'MAKSAJA MATTI', transactionId: 'payment-1' }),
+      expect(answered.rows.map(({ payerName, transactionId }) => [transactionId, payerName])).toEqual([
+        ['payment-1', 'Maija Maksaja'],
+        ['refund-1', 'Maija Maksaja'],
       ])
-      expect(JSON.stringify(answered)).not.toMatch(/RF123|"fee"|"settlement"|club-before/)
+      expect(JSON.stringify(answered)).not.toMatch(/MATTI|RF123|"fee"|"settlement"|club-before/)
       expect(mockReadSettlement).not.toHaveBeenCalled()
+    })
+
+    it("have the name the club's own settlement gave beside them, on the payment and on its refund", async () => {
+      storeTransactions(
+        payment({ ...settledIn('678'), reportedPayerName: 'MAKSAJA MATTI' }),
+        refund({ statusAt: '2026-05-20T10:00:00.000Z' })
+      )
+
+      const { rows } = await reports[report]()
+
+      expect(rows.map(({ reportedPayerName }) => reportedPayerName)).toEqual(['MAKSAJA MATTI', 'MAKSAJA MATTI'])
     })
 
     it.each([

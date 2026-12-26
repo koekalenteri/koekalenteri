@@ -1,7 +1,7 @@
 import type { PaymentReportRow } from '@/types'
 import Typography from '@mui/material/Typography'
 import { useTranslation } from 'react-i18next'
-import { paytrailColumns } from '@/lib/paymentReport'
+import { reportedPayerNotes } from '@/lib/paymentReport'
 
 interface Props {
   readonly rows: readonly PaymentReportRow[]
@@ -14,11 +14,11 @@ export default function PayerNotes({ rows }: Props) {
   return (
     <>
       <Typography sx={{ color: 'text.secondary' }}>{t('paymentReport.notes.payer')}</Typography>
-      {paytrailColumns(rows).reportedPayer && (
-        <Typography sx={{ color: 'text.secondary' }}>
-          {t('paymentReport.notes.reportedPayer', { column: t('paymentReport.columns.reportedPayer') })}
+      {reportedPayerNotes(rows, t).map((note) => (
+        <Typography key={note} sx={{ color: 'text.secondary' }}>
+          {note}
         </Typography>
-      )}
+      ))}
     </>
   )
 }

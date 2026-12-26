@@ -51,7 +51,7 @@ kohdasta *Tilitysraportit*. Koekalenterin oma [Maksuraportti](/docs/admin/paymen
 kuukauden maksut ja palautukset kokeineen ja koirineen, ja siihen Paytrailin raporttia voi verrata.
 Saman raportin saa myös yhdestä tilityksestä, Paytrailin kuluineen, sekä yhdestä kokeesta, kaikilta
 kuukausilta. Kun tilityksen raportti on haettu, myös kuukauden ja kokeen raportti kertovat sen rivien
-tilityksen ja Paytrailin kulun.
+tilityksen ja Paytrailin kulun sekä maksajan nimen, jos Paytrail on antanut sen.
 
 ## Maksun palautus
 
@@ -62,7 +62,7 @@ suuruisen käsittelykulun. Joillakin maksutavoilla Paytrail pyytää tilinumeron
 ilmoittautumisen maksajalta, ja palautus näkyy keskeneräisenä, kunnes maksaja on vastannut.
 
 Kun maksu on valittu, ikkuna kertoo, kuka on merkitty sen maksajaksi. Nimi on se, joka
-ilmoittautumisella oli maksajana maksua aloitettaessa. Koekalenteri ei tiedä, kenen tililtä maksu tuli,
+ilmoittautumisella oli maksajana maksua aloitettaessa. Nimi ei kerro, kenen tililtä maksu tuli,
 joten raha voi palautua myös toisen henkilön tilille. Jos ilmoittautumisen maksajaa on muutettu maksun
 jälkeen, ikkuna kertoo myös nykyisen maksajan: häneltä Paytrail kysyy tilinumeron, jos palautus vaatii sen.
 Vanhasta maksusta nimi voi puuttua. Silloin ikkuna kertoo, ettei maksajaa ole tallennettu, ja näyttää

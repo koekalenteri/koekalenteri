@@ -15,7 +15,7 @@ covers:
   - src/lambda/PaymentCreateFunction/**
   - src/lambda/GetDuplicatePaymentsFunction/**
   - src/lambda/RefundCreateFunction/**
-sourceHash: b4d32e
+sourceHash: f7abfb
 ---
 
 Koekalenteri is a web shop: the entrant pays the entry fee in the calendar, and the money goes
@@ -51,7 +51,8 @@ panel's *Tilitysraportit* (settlement reports). The calendar's own
 [Payment report](/docs/admin/payment-report) shows the month's payments and refunds with their trials
 and dogs, to compare Paytrail's report with. The same report can be had of one settlement, with
 Paytrail's fees, and of one trial, over all its months. Once a settlement's report has been fetched, the
-month's and the trial's reports also tell the settlement and Paytrail's fee of its rows.
+month's and the trial's reports also tell the settlement and Paytrail's fee of its rows,
+and the payer's name if Paytrail has given it.
 
 ## Refunding a payment
 
@@ -63,7 +64,7 @@ entry's payer for an account number by email, and the refund shows as pending un
 answered.
 
 Once a payment is selected, the dialog says who is marked as its payer. The name is the one the entry
-had as its payer when the payment was started. The calendar does not know whose account the payment came
+had as its payer when the payment was started. The name does not tell whose account the payment came
 from, so the money can also go back to another person's account. If the entry's payer has been changed
 since the payment, the dialog names the present payer too: that is whom Paytrail asks for the account
 number, if the refund needs one. An old payment may lack the name. The dialog then says that no payer is

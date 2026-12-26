@@ -953,7 +953,7 @@
       "payer": "The payer is the name typed on the entry, not the account holder.",
       "paytrailFees": "Paytrail's own fees are not included in the totals.",
       "refundsInProgress": "Refunds in progress appear in the report of the month they complete.",
-      "reportedPayer": "The column {{column}} has a name only if Paytrail has given the payer's name.",
+      "reportedPayer": "The column {{column}} has a name only if the payment's settlement belongs to the report's organization, the settlement's report has been fetched and Paytrail gave the payer's name in it. A refund's name comes from the refunded payment's settlement. If the account number was asked for by email, there is no name.",
       "settlementRows": "Settlement details are only on the rows whose settlement belongs to the event's present organizer and whose settlement report has been fetched from Paytrail. A report can be fetched on the admin page {{page}} by choosing {{scope}}."
     },
     "payerSource": {
