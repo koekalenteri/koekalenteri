@@ -26,7 +26,17 @@
     },
     "empty": "(empty)",
     "fields": {
-      "classPlaces": "{{eventClass}} {{eventDate}} – places"
+      "classPlaces": "{{eventClass}} {{eventDate}} – places",
+      "copiedFrom": "Source of the copy",
+      "invitationAttachmentHistory": "Invitation attachment versions",
+      "invitationAttachments": "Class invitation attachments",
+      "members": "Entries with priority",
+      "officialFormat": "Official format followed",
+      "placesPerDay": "Places per day",
+      "qualificationStartDate": "Qualifying period start date",
+      "retrieveType": "Retrieved items",
+      "season": "Season",
+      "turns": "Post turns"
     },
     "groupReason": {
       "automatic": "(automatic placement)",
@@ -325,7 +335,7 @@
     "entryEnd": "Registration closes",
     "entryEndDate": "Entry end date",
     "entryInPastDevOnly": "The registration period is in the past. This is only allowed in the development environment.",
-    "entryOrigEndDate": "Original entry start date",
+    "entryOrigEndDate": "Original entry end date",
     "entrySectionTitle": "Registration",
     "entryStart": "Registration opens",
     "entryStartDate": "Entry start date",

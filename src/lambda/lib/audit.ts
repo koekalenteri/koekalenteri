@@ -1,4 +1,4 @@
-import type { ParseKeys } from 'i18next'
+import type { AuditedEventField } from '../../lib/audit'
 import type {
   ClassKey,
   JsonAuditChange,
@@ -11,10 +11,12 @@ import type {
   Patch,
 } from '../../types'
 import {
+  EVENT_FIELD_LABELS,
   eventChangedAudit,
   eventCreatedAudit,
   eventDeletedAudit,
   eventSavedAudit,
+  isAuditedEventField,
   startListAudit,
 } from '../../lib/audit'
 import { getStartListPublishedClassMap, isStartListPublishedClassMap } from '../../lib/event'
@@ -26,61 +28,6 @@ import { publishAuditRecord } from './ws/auditPublisher'
 
 export const registrationAuditKey = (reg: Pick<JsonRegistration, 'eventId' | 'id'>) => `${reg.eventId}:${reg.id}`
 export const eventAuditKey = (event: Pick<JsonDogEvent, 'id'>) => `event:${event.id}`
-
-type EventField = Extract<keyof JsonConfirmedEvent, string>
-type EventFieldTranslationKey = Extract<ParseKeys<'translation'>, `event.${EventField}`>
-
-const eventFieldTranslationKeys: Partial<Record<EventField, EventFieldTranslationKey>> = {
-  classes: 'event.classes',
-  contactInfo: 'event.contactInfo',
-  cost: 'event.cost',
-  costMember: 'event.costMember',
-  createdAt: 'event.createdAt',
-  createdBy: 'event.createdBy',
-  dates: 'event.dates',
-  deletedAt: 'event.deletedAt',
-  deletedBy: 'event.deletedBy',
-  description: 'event.description',
-  descriptions: 'event.descriptions',
-  endDate: 'event.endDate',
-  entries: 'event.entries',
-  entryEndDate: 'event.entryEndDate',
-  entryOrigEndDate: 'event.entryOrigEndDate',
-  entryStartDate: 'event.entryStartDate',
-  eventType: 'event.eventType',
-  id: 'event.id',
-  invitationAttachment: 'event.invitationAttachment',
-  judges: 'event.judges',
-  kcGuid: 'event.kcGuid',
-  kcId: 'event.kcId',
-  location: 'event.location',
-  modifiedAt: 'event.modifiedAt',
-  modifiedBy: 'event.modifiedBy',
-  name: 'event.name',
-  names: 'event.names',
-  official: 'event.official',
-  officialFormat: 'event.officialFormat',
-  organizer: 'event.organizer',
-  places: 'event.places',
-  priority: 'event.priority',
-  restrictions: 'event.restrictions',
-  secretary: 'event.secretary',
-  startDate: 'event.startDate',
-  state: 'event.state',
-}
-
-const eventAuditExcludedFields = new Set<string>([
-  'id',
-  'createdAt',
-  'createdBy',
-  'kcEvent',
-  // Read from Kennelliitto, never saved by a person: a stale copy in a save body is no change of the event's.
-  'kcState',
-  'modifiedAt',
-  'modifiedBy',
-  'startListPublished',
-  'updatedAt',
-])
 
 type EventAuditMessage = {
   changes?: JsonAuditChange[]
@@ -136,11 +83,11 @@ const getEventChanges = (
   existing: JsonConfirmedEvent,
   item: Patch<JsonConfirmedEvent>,
   next: JsonConfirmedEvent,
-  fields: EventField[]
+  fields: AuditedEventField[]
 ) =>
   fields.map((field) => ({
     field,
-    labelKey: eventFieldTranslationKeys[field],
+    labelKey: EVENT_FIELD_LABELS[field],
     next: formatAuditValue(item[field] === null ? null : next[field]),
     previous: formatAuditValue(existing[field]),
   }))
@@ -189,7 +136,7 @@ export const getEventAuditMessages = (
   const messages: EventAuditMessage[] = getStartListAuditMessages(existing, item)
   const next = patchMerge(existing, item)
   let fields = Object.keys(item)
-    .filter((key): key is EventField => !eventAuditExcludedFields.has(key))
+    .filter(isAuditedEventField)
     .filter((field) => !valuesEqual(existing[field], next[field]))
 
   const classPlaceChanges = fields.includes('classes')
