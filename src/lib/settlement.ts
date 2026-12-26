@@ -1,4 +1,14 @@
-import type { DepositObstacle, JsonTransaction, SettlementTransaction, UnknownTransactions } from '../types'
+import type {
+  DepositObstacle,
+  JsonTransaction,
+  PaymentReportRow,
+  SettlementReportContent,
+  SettlementReportRow,
+  SettlementSum,
+  SettlementTransaction,
+  UnknownTransactions,
+} from '../types'
+import { paymentReportTotals } from './paymentReport'
 import { isRecord } from './typeGuards'
 
 /** One payment or refund of a settlement as Paytrail reports it. Its fields are read, never trusted. */
@@ -11,7 +21,7 @@ interface SettledTransaction {
   reportedPayerName?: string
 }
 
-interface SettlementReportContent {
+interface ReadReport {
   /** Our transactions in the settlement. */
   transactions: SettlementTransaction[]
   /** Those of them that are in no other settlement. */
@@ -141,15 +151,23 @@ const ownRowsOf = (rows: readonly ReadRow[]) => {
   return [...own.values()]
 }
 
-/** An amount that could not be read, or that may be either way, is in the count only. */
-const unknownOf = (rows: readonly ReadRow[]): UnknownTransactions => {
-  const unknown = rows.filter(({ transaction }) => !transaction)
-  return {
-    amount: unknown.reduce((sum, { amount, kind }) => sum + (kind === 'unclear' ? 0 : (amount ?? 0)), 0),
-    count: unknown.length,
-    fee: cleanCents(unknown.reduce((sum, { fee }) => sum + (fee ?? 0), 0)),
-  }
-}
+const sumFees = (rows: readonly Pick<SettlementTransaction, 'fee'>[]): number =>
+  cleanCents(rows.reduce((sum, { fee }) => sum + (fee ?? 0), 0))
+
+/** The number and the sums of a report's rows. An amount or a fee that could not be read is in the count only. */
+export const sumOfTransactions = (rows: readonly Pick<SettlementTransaction, 'amount' | 'fee'>[]): SettlementSum => ({
+  amount: rows.reduce((sum, { amount }) => sum + (amount ?? 0), 0),
+  count: rows.length,
+  fee: sumFees(rows),
+})
+
+/** An amount that may be either way is in the count only, as one that could not be read. */
+const unknownOf = (rows: readonly ReadRow[]): UnknownTransactions =>
+  sumOfTransactions(
+    rows
+      .filter(({ transaction }) => !transaction)
+      .map(({ amount, fee, kind }) => ({ amount: kind === 'unclear' ? undefined : amount, fee }))
+  )
 
 /**
  * What a settlement's report tells: Paytrail's amount and fee of each of `transactions`, ours that its
@@ -164,7 +182,7 @@ export const readSettlementReport = (
   report: readonly ReportedRow[],
   transactions: readonly OwnTransaction[],
   settlementId: string
-): SettlementReportContent => {
+): ReadReport => {
   const own = new Map<string | undefined, OwnTransaction>(
     transactions.map((transaction) => [transaction.transactionId, transaction])
   )
@@ -183,5 +201,49 @@ export const readSettlementReport = (
       })),
     transactions: ownRows.map(({ amount, fee, transaction: { transactionId } }) => ({ amount, fee, transactionId })),
     unknown: unknownOf(rows),
+  }
+}
+
+/** A row of the payment report with what Paytrail reported of it: its fee, and its amount where it is not ours. */
+export const toSettlementReportRow = (
+  row: PaymentReportRow,
+  { amount, fee }: Pick<SettlementTransaction, 'amount' | 'fee'>
+): SettlementReportRow => ({ ...row, fee, reportedAmount: amount === row.amount ? undefined : (amount ?? null) })
+
+/** A settlement's sums, in whole cents and by Paytrail's amounts, not ours. */
+interface SettlementTotals extends Pick<ReturnType<typeof paymentReportTotals>, 'payments' | 'refunds'> {
+  /** Paytrail's fees of every row of the report, those of `unlisted` and `unknown` included. */
+  fees: number
+  /**
+   * What Paytrail should have paid by the report: `payments` less `refunds`, the amounts of `unlisted` and
+   * `unknown`, less `fees`. Undefined when something in the report keeps it from being worked out.
+   */
+  deposit?: number
+}
+
+/**
+ * The sums of a settlement's report. `payments` and `refunds` are of the listed rows; one whose amount could
+ * not be read is in their counts only. The fees, the only sum with parts of a cent, are rounded once, all
+ * together, so the deposit adds up from the sums shown.
+ */
+export const settlementTotals = ({
+  depositObstacles,
+  rows,
+  unknown,
+  unlisted,
+}: SettlementReportContent): SettlementTotals => {
+  const { net, payments, refunds } = paymentReportTotals(
+    rows.map(({ amount, reportedAmount, type }) => ({
+      amount: reportedAmount === undefined ? amount : (reportedAmount ?? 0),
+      type,
+    }))
+  )
+  const fees = Math.round(sumFees([...rows, unlisted, unknown]))
+
+  return {
+    deposit: depositObstacles.length ? undefined : net + unlisted.amount + unknown.amount - fees,
+    fees,
+    payments,
+    refunds,
   }
 }

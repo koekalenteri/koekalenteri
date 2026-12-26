@@ -1,4 +1,13 @@
-import { isOfOtherSettlement, isSettlementReport, readSettlementReport, reportedTransactionId } from './settlement'
+import type { DepositObstacle, PaymentReportRow, SettlementReportContent } from '../types'
+import {
+  isOfOtherSettlement,
+  isSettlementReport,
+  readSettlementReport,
+  reportedTransactionId,
+  settlementTotals,
+  sumOfTransactions,
+  toSettlementReportRow,
+} from './settlement'
 
 const payment = { amount: 4500, transactionId: 'payment-1', type: 'payment' as const }
 const otherPayment = { amount: 2555, transactionId: 'payment-2', type: 'payment' as const }
@@ -278,6 +287,115 @@ describe('settlement (KOE-1527)', () => {
       const report = [row({ amount: null }), row({ amount: null, paymentMethodFee: 'x', transactionId: 'payment-2' })]
 
       expect(readReport(report, own).depositObstacles).toEqual(['amount', 'fee'])
+    })
+  })
+
+  it('sumOfTransactions counts what could not be read, and adds up fees with parts of a cent exactly', () => {
+    expect(
+      sumOfTransactions([{ amount: 4500, fee: 0.1 }, { amount: -4000, fee: 0.2 }, { fee: 14.4 }, { amount: 100 }])
+    ).toEqual({ amount: 600, count: 4, fee: 14.7 })
+    expect(sumOfTransactions([])).toEqual(nothingUnknown)
+  })
+
+  const reportRow = (type: PaymentReportRow['type'], amount: number): PaymentReportRow => ({
+    amount,
+    event: { endDate: '2026-06-06', eventType: 'NOU', id: 'event-1', name: 'Kevätkoe', startDate: '2026-06-06' },
+    reference: 'event-1:reg-1',
+    settledAt: '2026-05-10T10:01:00.000Z',
+    transactionId: `${type}-1`,
+    type,
+  })
+
+  it.each([
+    ['the same as ours', 'payment', 4500, 4500, undefined],
+    ['the same refund as ours', 'refund', -4000, -4000, undefined],
+    ['another than ours', 'payment', 4500, 4400, 4400],
+    ['nothing at all', 'payment', 4500, 0, 0],
+    ['not readable', 'payment', 4500, undefined, null],
+  ] as const)("toSettlementReportRow gives Paytrail's amount when it is %s", (_name, type, own, amount, expected) => {
+    const reported = toSettlementReportRow(reportRow(type, own), { amount, fee: 14.4 })
+
+    expect(reported).toEqual({ ...reportRow(type, own), fee: 14.4, reportedAmount: expected })
+  })
+
+  describe('settlementTotals', () => {
+    const content = (overrides: Partial<SettlementReportContent> = {}): SettlementReportContent => ({
+      depositObstacles: [],
+      rows: [
+        { ...reportRow('payment', 4500), fee: 14.4 },
+        { ...reportRow('payment', 2500), fee: 14.4 },
+        { ...reportRow('refund', -4000), fee: 14.4 },
+      ],
+      unknown: nothingUnknown,
+      unlisted: nothingUnknown,
+      ...overrides,
+    })
+
+    it('takes the refunds and the fees off the payments, the fees rounded once', () => {
+      // 14 cents each would be 42.
+      expect(settlementTotals(content())).toEqual({
+        deposit: 2957,
+        fees: 43,
+        payments: { amount: 7000, count: 2 },
+        refunds: { amount: 4000, count: 1 },
+      })
+    })
+
+    it('has the unlisted and the unknown transactions and their fees in the deposit, and not in the payments', () => {
+      const totals = settlementTotals(
+        content({
+          unknown: { amount: -1000, count: 1, fee: 0.4 },
+          unlisted: { amount: 3000, count: 2, fee: 100.4 },
+        })
+      )
+
+      expect(totals).toEqual({
+        deposit: 4856,
+        fees: 144,
+        payments: { amount: 7000, count: 2 },
+        refunds: { amount: 4000, count: 1 },
+      })
+    })
+
+    it('has a deposit below zero when more was refunded than paid', () => {
+      expect(settlementTotals(content({ rows: [{ ...reportRow('refund', -4000), fee: 35 }] })).deposit).toBe(-4035)
+    })
+
+    it('is all zeros for a report without rows', () => {
+      expect(settlementTotals(content({ rows: [] }))).toEqual({
+        deposit: 0,
+        fees: 0,
+        payments: { amount: 0, count: 0 },
+        refunds: { amount: 0, count: 0 },
+      })
+    })
+
+    it("adds up Paytrail's amounts, not ours, and without a deposit", () => {
+      const rows = [
+        { ...reportRow('payment', 4500), fee: 10, reportedAmount: 4400 },
+        { ...reportRow('payment', 2500), fee: 10, reportedAmount: null },
+        { ...reportRow('refund', -4000), reportedAmount: -3900 },
+      ]
+
+      expect(settlementTotals(content({ depositObstacles: ['amount', 'difference'], rows }))).toEqual({
+        deposit: undefined,
+        fees: 20,
+        payments: { amount: 4400, count: 2 },
+        refunds: { amount: 3900, count: 1 },
+      })
+    })
+
+    it.each<DepositObstacle>([
+      'amount',
+      'commission',
+      'difference',
+      'fee',
+      'otherSettlement',
+      'refundItems',
+      'repeated',
+      'unclearKind',
+    ])('gives no deposit with the obstacle %s', (obstacle) => {
+      expect(settlementTotals(content({ depositObstacles: [obstacle] })).deposit).toBeUndefined()
     })
   })
 })

@@ -1,4 +1,12 @@
-import type { JsonSettlementRecord, Settlement, SettlementStatus } from '../../types'
+import type {
+  JsonSettlementRecord,
+  JsonTransaction,
+  Settlement,
+  SettlementReport,
+  SettlementReportContent,
+  SettlementStatus,
+  SettlementTransaction,
+} from '../../types'
 import type { PaytrailSettlement } from '../types/paytrail'
 import { nanoid } from 'nanoid'
 import {
@@ -6,11 +14,14 @@ import {
   isSettlementReport,
   readSettlementReport,
   reportedTransactionId,
+  sumOfTransactions,
+  toSettlementReportRow,
 } from '../../lib/settlement'
 import { isDefined } from '../../lib/typeGuards'
 import { mapWithConcurrency } from '../../lib/utils'
 import { httpError } from './lambda'
 import { logger } from './log'
+import { isSettledTransaction, listPaymentReportRows } from './paymentReport'
 import { createSettlementCallbackUrl, PaytrailError, paytrail } from './paytrail'
 import { readOrganizer } from './repositories/organizerRepository'
 import {
@@ -30,9 +41,13 @@ const TRANSACTION_WRITE_CONCURRENCY = 20
 
 const staleBefore = () => new Date(Date.now() - SETTLEMENT_REQUEST_LIVE_MS).toISOString()
 
+/** Whether a report is waited for: the first one, or a new one beside the one received. */
+const isWaitedFor = (stored: JsonSettlementRecord | undefined): boolean =>
+  Boolean(stored?.requestId && stored.requestedAt && stored.requestedAt >= staleBefore())
+
 const statusOf = (stored: JsonSettlementRecord | undefined): SettlementStatus => {
   if (stored?.receivedAt) return 'received'
-  return stored?.requestId && stored.requestedAt && stored.requestedAt >= staleBefore() ? 'requested' : 'new'
+  return isWaitedFor(stored) ? 'requested' : 'new'
 }
 
 /** Paytrail's settlement as this application names it. */
@@ -47,18 +62,15 @@ const toSettlementFields = ({ createdAt, id, settledAt, settlementReference }: P
 const toSettlement = (
   { createdAt, settledAt, settlementId, settlementReference }: ReturnType<typeof toSettlementFields>,
   stored: JsonSettlementRecord | undefined
-): Settlement => {
-  const status = statusOf(stored)
-  return {
-    createdAt,
-    receivedAt: stored?.receivedAt,
-    requestedAt: status === 'requested' ? stored?.requestedAt : undefined,
-    settledAt,
-    settlementId,
-    settlementReference,
-    status,
-  }
-}
+): Settlement => ({
+  createdAt,
+  receivedAt: stored?.receivedAt,
+  requestedAt: isWaitedFor(stored) ? stored?.requestedAt : undefined,
+  settledAt,
+  settlementId,
+  settlementReference,
+  status: statusOf(stored),
+})
 
 const unusableMerchant = (organizerId: string) =>
   httpError(412, `Organizer ${organizerId} does not have a valid MerchantId!`)
@@ -103,16 +115,18 @@ export const listSettlements = async (organizerId: string): Promise<Settlement[]
 /**
  * Asks Paytrail for the report of one of the club's settlements, and answers where it stands (KOE-1527).
  * Paytrail posts the report later. One already received or waited for is answered without asking again.
+ * With `again` a received one is asked for anew, and stays as it is until the new one replaces it.
  * The settlement must be on Paytrail's list of the club's own, so another club's cannot be asked for by
  * its id. The request is stored first: the report may come before Paytrail has answered the request.
  */
 export const requestSettlementReport = async (
   organizerId: string,
   settlementId: string,
-  apiHost: string
+  apiHost: string,
+  again = false
 ): Promise<Settlement> => {
   const stored = await readSettlement(organizerId, settlementId)
-  if (stored && statusOf(stored) !== 'new') return toSettlement(stored, stored)
+  if (stored && (isWaitedFor(stored) || (stored.receivedAt && !again))) return toSettlement(stored, stored)
 
   const merchantId = await readMerchantId(organizerId)
   const settlements = await fetchSettlements(organizerId, merchantId)
@@ -126,7 +140,7 @@ export const requestSettlementReport = async (
     requestedAt: new Date().toISOString(),
     requestId: nanoid(),
   }
-  if (!(await claimSettlementRequest(request, staleBefore()))) {
+  if (!(await claimSettlementRequest(request, staleBefore(), again))) {
     return toSettlement(settlement, await readSettlement(organizerId, settlementId))
   }
 
@@ -141,7 +155,7 @@ export const requestSettlementReport = async (
     throw asAnswer(error, httpError(404, 'Settlement not found'))
   }
 
-  return toSettlement(settlement, request)
+  return toSettlement(settlement, { ...request, receivedAt: stored?.receivedAt })
 }
 
 /** The JSON a body holds, or undefined. What is wrong with it is not told: the parser quotes the body, and with it a name. */
@@ -207,4 +221,60 @@ export const receiveSettlementReport = async (
     transactions: transactions.length,
     unknownTransactions: unknown.count,
   })
+}
+
+/**
+ * A settlement's transactions as rows of the payment report. One of ours that cannot be a row, since its
+ * event is gone or our books do not have it as settled, is in `unlisted` and logged by its ids.
+ */
+const listTransactions = async (
+  reported: SettlementTransaction[],
+  settlement: Pick<JsonSettlementRecord, 'organizerId' | 'settlementId'>
+): Promise<Pick<SettlementReportContent, 'rows' | 'unlisted'>> => {
+  const stored = await readTransactions<JsonTransaction>(reported.map(({ transactionId }) => transactionId))
+  const settled = stored.filter(isSettledTransaction).sort((a, b) => a.statusAt.localeCompare(b.statusAt))
+  const { rows } = await listPaymentReportRows(settled, settlement)
+
+  const settledIds = new Set(settled.map(({ transactionId }) => transactionId))
+  const unsettled = reported.filter(({ transactionId }) => !settledIds.has(transactionId))
+  if (unsettled.length) {
+    logger.warn('settlement report left out transactions that are not settled in our books', {
+      ...settlement,
+      transactions: unsettled.map(({ transactionId }) => ({ transactionId })),
+    })
+  }
+
+  const reportedOf = new Map(reported.map((transaction) => [transaction.transactionId, transaction]))
+  const listed = new Set(rows.map(({ transactionId }) => transactionId))
+  return {
+    rows: rows.map((row) => toSettlementReportRow(row, reportedOf.get(row.transactionId) ?? {})),
+    unlisted: sumOfTransactions(reported.filter(({ transactionId }) => !listed.has(transactionId))),
+  }
+}
+
+/**
+ * Where a settlement's report stands and, once received, what it holds (KOE-1527): from our own tables
+ * only, so a page may ask as often as it likes. A row is there also when its event has moved to another
+ * club, since the settlement was paid to this one.
+ */
+export const getSettlementReport = async (organizerId: string, settlementId: string): Promise<SettlementReport> => {
+  const stored = await readSettlement(organizerId, settlementId)
+  if (!stored) throw httpError(404, 'Settlement not found')
+
+  const settlement = { ...toSettlement(stored, stored), organizerId }
+  const { depositObstacles, receivedAt, transactions, unknownTransactions } = stored
+  if (!receivedAt) return settlement
+  // They are written with `receivedAt`. Without them the sums would be wrong, not empty.
+  if (!depositObstacles || !transactions || !unknownTransactions) {
+    throw new Error(`The report of settlement '${settlementId}' is not whole`)
+  }
+
+  return {
+    ...settlement,
+    report: {
+      ...(await listTransactions(transactions, { organizerId, settlementId })),
+      depositObstacles,
+      unknown: unknownTransactions,
+    },
+  }
 }

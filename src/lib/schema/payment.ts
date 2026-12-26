@@ -1,5 +1,5 @@
 import { integer, minValue, nonEmpty, object, optional, pipe } from 'valibot'
-import { num, str } from './common'
+import { bool, num, str } from './common'
 
 const required = pipe(str, nonEmpty('is required'))
 
@@ -27,8 +27,12 @@ export const refundCreateSchema = object({
   transactionId: required,
 })
 
-/** Asking for a settlement's report names the club and one settlement on Paytrail's list of the club's own (KOE-1527). */
+/**
+ * Asking for a settlement's report names the club and one settlement on Paytrail's list of the club's own.
+ * `again` asks for a new one also when a report has been received (KOE-1527).
+ */
 export const settlementReportSchema = object({
+  again: optional(bool, false),
   organizerId: required,
   settlementId: required,
 })

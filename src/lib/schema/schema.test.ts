@@ -145,6 +145,15 @@ describe('settlementReportSchema', () => {
     expect(errorsOf(settlementReportSchema, body)).toEqual([])
     expect(errorsOf(settlementReportSchema, { ...body, [field]: '' })).toEqual([{ field, message: 'is required' }])
   })
+
+  it('takes only a boolean for asking again', () => {
+    const body = { organizerId: 'club-1', settlementId: '678' }
+
+    expect(errorsOf(settlementReportSchema, { ...body, again: true })).toEqual([])
+    expect(errorsOf(settlementReportSchema, { ...body, again: 'false' })).toEqual([
+      { field: 'again', message: 'must be a boolean' },
+    ])
+  })
 })
 
 describe('setRoleSchema', () => {

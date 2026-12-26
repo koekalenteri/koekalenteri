@@ -282,6 +282,27 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
     ])
   })
 
+  it('replaces the whole of an earlier report with one fetched again', async () => {
+    await post(JSON.stringify([row({ amount: 44 }), row({ amount: 44 }), refundRow, unknownRow]))
+    const received = settlements.get('club-1/678')
+    expect(received?.depositObstacles).toEqual(['difference', 'repeated'])
+    settlements.set('club-1/678', { ...settlement, ...received, requestId: 'request-2' })
+    vi.setSystemTime('2026-12-26T11:00:00.000Z')
+    onTestFinished(() => {
+      vi.setSystemTime('2026-12-26T10:00:00.000Z')
+    })
+
+    await expect(post(JSON.stringify([row()]), { requestId: 'request-2' })).resolves.toMatchObject({ statusCode: 200 })
+
+    expect(settlements.get('club-1/678')).toEqual({
+      ...settlement,
+      depositObstacles: [],
+      receivedAt: '2026-12-26T11:00:00.000Z',
+      transactions: [reported[0]],
+      unknownTransactions: { amount: 0, count: 0, fee: 0 },
+    })
+  })
+
   describe('refuses without writing anything', () => {
     it.each([
       ['a signature that is not right', { ...signedHeaders(validBody), signature: signedHeaders('[]').signature }],

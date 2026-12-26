@@ -17,7 +17,10 @@ export const readSettlements = async (organizerId: string): Promise<JsonSettleme
 export const readSettlement = async (organizerId: string, settlementId: string) =>
   dynamoDB.read<JsonSettlementRecord>({ organizerId, settlementId }, true)
 
-/** What a received report leaves on its settlement. */
+/**
+ * What a received report leaves on its settlement. All of it is written every time, so nothing of an
+ * earlier report is left beside a new one.
+ */
 type ReceivedReport = Required<
   Pick<JsonSettlementRecord, 'depositObstacles' | 'receivedAt' | 'transactions' | 'unknownTransactions'>
 >
@@ -27,17 +30,19 @@ type SettlementRequest = Omit<JsonSettlementRecord, keyof ReceivedReport | 'requ
   Required<Pick<JsonSettlementRecord, 'requestedAt' | 'requestId'>>
 
 /**
- * Stores the request, unless the report has been received or another request made since `staleBefore`
- * still waits for it: false then. So of two requests made at once only one gets to ask Paytrail.
+ * Stores the request, unless another one made since `staleBefore` still waits for the report: false then.
+ * So of two requests made at once only one gets to ask Paytrail. A report already received keeps the
+ * request out too, unless a new one is asked for (`again`): it then stays as it is beside the request.
  */
 export const claimSettlementRequest = async (
   { organizerId, settlementId, ...request }: SettlementRequest,
-  staleBefore: string
+  staleBefore: string,
+  again = false
 ): Promise<boolean> => {
+  const noneWaited = '(attribute_not_exists(requestId) OR requestedAt < :staleBefore)'
   try {
     await dynamoDB.update({ organizerId, settlementId }, { set: request }, undefined, {
-      expression:
-        'attribute_not_exists(receivedAt) AND (attribute_not_exists(requestId) OR requestedAt < :staleBefore)',
+      expression: again ? noneWaited : `attribute_not_exists(receivedAt) AND ${noneWaited}`,
       values: { ':staleBefore': staleBefore },
     })
     return true

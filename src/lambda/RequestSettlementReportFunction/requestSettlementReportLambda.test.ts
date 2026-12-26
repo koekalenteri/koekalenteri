@@ -39,13 +39,31 @@ describe('requestSettlementReportLambda', () => {
 
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body)).toEqual({ ...settlement, status: 'requested' })
-    expect(mockRequestSettlementReport).toHaveBeenCalledWith('club-1', '678', 'api.example.com/dev')
+    expect(mockRequestSettlementReport).toHaveBeenCalledWith('club-1', '678', 'api.example.com/dev', false)
+  })
+
+  it('asks for a new one when told to, and answers that the present one stays', async () => {
+    const both = {
+      ...settlement,
+      receivedAt: '2026-12-26T09:00:00.000Z',
+      requestedAt: '2026-12-26T10:00:00.000Z',
+      status: 'received',
+    }
+    mockRequestSettlementReport.mockResolvedValue(both)
+
+    const result = await requestSettlementReportLambda(
+      request({ again: true, organizerId: 'club-1', settlementId: '678' })
+    )
+
+    expect(JSON.parse(result.body)).toEqual(both)
+    expect(mockRequestSettlementReport).toHaveBeenCalledWith('club-1', '678', 'api.example.com/dev', true)
   })
 
   it.each([
     [403, 'another club', { organizerId: 'club-2', settlementId: '678' }],
     [400, 'no club', { settlementId: '678' }],
     [400, 'no settlement', { organizerId: 'club-1' }],
+    [400, 'an unclear again', { again: 'yes', organizerId: 'club-1', settlementId: '678' }],
   ])('answers %i to %s, before reading or sending anything', async (statusCode, _name, asked) => {
     await expect(requestSettlementReportLambda(request(asked))).resolves.toMatchObject({ statusCode })
     expect(mockRequestSettlementReport).not.toHaveBeenCalled()
