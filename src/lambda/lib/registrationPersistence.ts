@@ -10,6 +10,7 @@ import {
   createRegistrationPatches,
   findExistingRegistrationToEventForDog,
   getReadyRegistrationsByEventId,
+  isSameCreation,
   patchRegistration,
 } from './registration'
 import { writeRegistration } from './repositories/registrationRepository'
@@ -122,20 +123,11 @@ export const persistRegistrationWithGroups = async (
   let releaseGroupsLock: (() => Promise<void>) | undefined
   let savedData = data
   try {
-    if (releasePaymentLock) {
-      const concurrent = await findExistingRegistrationToEventForDog(
-        data.eventId,
-        data.dog.regNo,
-        data.creationIdempotencyKey,
-        true
-      )
-      const isIdempotentRetry =
-        concurrent &&
-        typeof data.creationIdempotencyKey === 'string' &&
-        concurrent.creationIdempotencyKey === data.creationIdempotencyKey
-      if (concurrent && !isIdempotentRetry) return { conflict: concurrent, kind: 'conflict' }
-      if (concurrent) savedData = concurrent
-    }
+    const concurrent = releasePaymentLock
+      ? await findExistingRegistrationToEventForDog(data.eventId, data.dog.regNo, data.creationIdempotencyKey, true)
+      : undefined
+    if (concurrent && !isSameCreation(data, concurrent)) return { conflict: concurrent, kind: 'conflict' }
+    if (concurrent) savedData = concurrent
 
     releaseGroupsLock = data.state === 'ready' ? await lockRegistrationGroups(data.eventId, 8) : undefined
     // Read under the lock, before the save: nothing else moves the groups until it is released.

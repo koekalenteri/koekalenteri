@@ -54,30 +54,31 @@ vi.doMock('./audit', () => ({
 }))
 
 const {
+  adminRegistrationResponse,
   applyOwnerOverrides,
   assertEntryClass,
   authorizeRegistrationAccess,
   createRegistrationPatch,
+  createSentRegistrationMessagesAudit,
   deriveRegistrationEditToken,
-  getLastEmail,
   findClassesToMark,
   findExistingRegistrationToEventForDog,
   findReadyTwin,
-  hasRegistrationChanges,
+  getLastEmail,
+  getReadyRegistrationsByEventId,
   getRegistration,
   getRegistrationEditToken,
-  getReadyRegistrationsByEventId,
   groupRegistrationsByClass,
   groupRegistrationsByClassAndGroup,
-  createSentRegistrationMessagesAudit,
-  recordLastEmail,
-  sendTemplatedEmailToEventRegistrations,
-  patchRegistration,
-  adminRegistrationResponse,
-  refundRegistrationResponse,
+  hasRegistrationChanges,
+  isSameCreation,
   participantRegistrationResponse,
+  patchRegistration,
   publicRegistrationPatch,
+  recordLastEmail,
+  refundRegistrationResponse,
   removeRegistrationCreationMetadata,
+  sendTemplatedEmailToEventRegistrations,
   withParticipantFlagsKept,
 } = await import('./registration')
 
@@ -158,6 +159,19 @@ describe('createSentRegistrationMessagesAudit', () => {
       },
       user: 'Test User',
     })
+  })
+})
+
+describe('isSameCreation', () => {
+  it.each([
+    ['the same key', 'key', 'key', true],
+    ['another key', 'key', 'other', false],
+    ['a stored registration without a key', 'key', undefined, false],
+    ['a request without a key', undefined, 'key', false],
+    // Two registrations made without a key have nothing in common.
+    ['no key on either', undefined, undefined, false],
+  ])('answers for %s', (_case, requested, stored, same) => {
+    expect(isSameCreation({ creationIdempotencyKey: requested }, { creationIdempotencyKey: stored })).toBe(same)
   })
 })
 
