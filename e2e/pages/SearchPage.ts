@@ -32,19 +32,13 @@ export class SearchPage {
   }
 
   /**
-   * Types a date into a range field as a keyboard user would: the field moves from day to month to
-   * year by itself. Done once the filter has the date (its `s` or `e` in the url): the range passes
+   * Types a date into a range field, over the one it holds, as a keyboard user would: the field moves
+   * from day to month to year by itself. Done once the filter has the date (its `s` or `e` in the url): the range passes
    * it on after a 100 ms debounce.
    */
   private async typeDate(field: 'Tapahtumat alkaen' | 'Tapahtumat päättyen', isoDay: string) {
     const [year, month, day] = isoDay.split('-')
     const group = this.filters.getByRole('group', { name: field })
-    // The field is emptied first and the date typed into the empty field, where it is whole only when its
-    // year is: the filter gets no other date on the way.
-    await group.getByRole('spinbutton', { name: 'Päivä' }).click()
-    await this.page.keyboard.press('ControlOrMeta+a')
-    await this.page.keyboard.press('Backspace')
-    await expect(group.getByRole('spinbutton', { name: 'Päivä' })).toHaveText('PP')
     await group.getByRole('spinbutton', { name: 'Päivä' }).click()
     await this.page.keyboard.type(`${day}${month}${year}`)
     await expect(group).toContainText(`${day}.${month}.${year}`)
