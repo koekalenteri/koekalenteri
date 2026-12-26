@@ -3,8 +3,9 @@ import Alert from '@mui/material/Alert'
 import Typography from '@mui/material/Typography'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { missingEventsNote, paymentReportSpreadsheetRows } from '@/lib/paymentReport'
+import { missingEventsNote, paymentReportSpreadsheetRows, settlementColumnNotes } from '@/lib/paymentReport'
 import { languageAtom } from '../../state'
+import PayerNotes from './PayerNotes'
 import PaymentReportDownload from './PaymentReportDownload'
 import PaymentReportTable from './PaymentReportTable'
 import PaymentReportTotals from './PaymentReportTotals'
@@ -43,10 +44,15 @@ export default function PaymentReportView({ emptyText, fileName, refundsInProgre
           <PaymentReportTable rows={rows} />
         </>
       )}
+      {settlementColumnNotes(rows, t).map((note) => (
+        <Typography key={note} sx={{ color: 'text.secondary' }}>
+          {note}
+        </Typography>
+      ))}
       <Typography sx={{ color: 'text.secondary' }}>{refundsInProgressText}</Typography>
       <Typography sx={{ color: 'text.secondary' }}>{t('paymentReport.notes.panelRefunds')}</Typography>
       <Typography sx={{ color: 'text.secondary' }}>{t('paymentReport.notes.paytrailFees')}</Typography>
-      <Typography sx={{ color: 'text.secondary' }}>{t('paymentReport.notes.payer')}</Typography>
+      <PayerNotes rows={rows} />
     </>
   )
 }

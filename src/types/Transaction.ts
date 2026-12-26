@@ -1,7 +1,7 @@
 import type { AuditUserSource } from './Database'
 import type { JsonDogEvent } from './Event'
 import type { CreatePaymentResponse } from './paytrail'
-import type { TransactionSettlement } from './Settlement'
+import type { SettlementName, TransactionSettlement } from './Settlement'
 
 /**
  * One line of a transaction, as this application keeps it.
@@ -144,6 +144,16 @@ export interface PaymentReportRow {
    * may have gone to another person. Absent when Paytrail has reported none.
    */
   reportedPayerName?: string
+  /**
+   * The settlement the money was in, once its report has come. Absent also when it is another club's than
+   * the report's own, and always on a settlement's own report.
+   */
+  settlement?: SettlementName
+  /**
+   * Paytrail's fee in cents, which may have parts of a cent. Absent when the settlement's report has not
+   * come, or told none that can be read.
+   */
+  fee?: number
 }
 
 /** A club's payments and refunds settled in one Finnish calendar month (KOE-1527). */

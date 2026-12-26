@@ -12,6 +12,7 @@ import {
   settlementTotalLines,
 } from '@/lib/settlement'
 import { languageAtom } from '../../state'
+import PayerNotes from './PayerNotes'
 import PaymentReportDownload from './PaymentReportDownload'
 import PaymentReportTable from './PaymentReportTable'
 import TotalsTable from './TotalsTable'
@@ -58,7 +59,7 @@ export default function SettlementReportView({ organizerName, report, settlement
       ) : (
         <Typography>{t('paymentReport.settlement.noRows')}</Typography>
       )}
-      <Typography sx={{ color: 'text.secondary' }}>{t('paymentReport.notes.payer')}</Typography>
+      <PayerNotes rows={report.rows} />
     </>
   )
 }

@@ -10,13 +10,12 @@ import Typography from '@mui/material/Typography'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { formatMoneyWithoutCurrency } from '@/lib/money'
-import { paymentReportRowTexts } from '@/lib/paymentReport'
+import { paymentReportRowTexts, paytrailColumns } from '@/lib/paymentReport'
 import { languageAtom } from '../../state'
 
 interface Props {
-  /** A settlement's rows, or a month's or an event's, which have nothing from Paytrail in them. */
   readonly rows: readonly SettlementReportRow[]
-  /** Shows Paytrail's fee, which only a settlement's rows have. */
+  /** Shows the column of Paytrail's fee also when no row has one. */
   readonly withFees?: boolean
 }
 
@@ -30,6 +29,8 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
   const { t } = useTranslation()
   const language = useAtomValue(languageAtom)
   const title = t('paymentReport.title')
+  const columns = paytrailColumns(rows)
+  const hasFees = withFees || columns.fee
 
   return (
     // The wide table scrolls within its own box, so it takes focus for the keyboard to scroll it.
@@ -43,22 +44,21 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
             <TableCell>{t('paymentReport.columns.dog')}</TableCell>
             <TableCell>{t('paymentReport.columns.handler')}</TableCell>
             <TableCell>{t('paymentReport.columns.payer')}</TableCell>
+            {columns.reportedPayer && <TableCell>{t('paymentReport.columns.reportedPayer')}</TableCell>}
             <TableCell>{t('paymentReport.columns.provider')}</TableCell>
             <TableCell>{t('paymentReport.columns.settledAt')}</TableCell>
             <TableCell>{t('paymentReport.columns.kind')}</TableCell>
             <TableCell align="right">{t('paymentReport.columns.amount')}</TableCell>
-            {withFees && <TableCell align="right">{t('paymentReport.columns.fee')}</TableCell>}
+            {hasFees && <TableCell align="right">{t('paymentReport.columns.fee')}</TableCell>}
             <TableCell align="right">{t('paymentReport.columns.handlingCost')}</TableCell>
+            {columns.settlement && <TableCell>{t('paymentReport.columns.settlement')}</TableCell>}
             <TableCell>{t('paymentReport.columns.bankReference')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {rows.map((row) => {
-            const { dog, eventDate, eventName, handler, kind, payer, provider, settledAt } = paymentReportRowTexts(
-              row,
-              t,
-              language
-            )
+            const { dog, eventDate, eventName, handler, kind, payer, provider, settledAt, settlement } =
+              paymentReportRowTexts(row, t, language)
             return (
               <TableRow key={row.transactionId}>
                 <TableCell sx={NO_WRAP}>{eventDate}</TableCell>
@@ -74,6 +74,7 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
                     </Typography>
                   )}
                 </TableCell>
+                {columns.reportedPayer && <TableCell>{row.reportedPayerName}</TableCell>}
                 <TableCell>{provider}</TableCell>
                 <TableCell sx={NO_WRAP}>{settledAt}</TableCell>
                 <TableCell>{t(`paymentReport.kind.${kind}`)}</TableCell>
@@ -87,7 +88,7 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
                     </Typography>
                   )}
                 </TableCell>
-                {withFees && (
+                {hasFees && (
                   <TableCell align="right" sx={NO_WRAP}>
                     {formatCents(row.fee)}
                   </TableCell>
@@ -95,6 +96,7 @@ export default function PaymentReportTable({ rows, withFees }: Props) {
                 <TableCell align="right" sx={NO_WRAP}>
                   {formatCents(row.handlingCost)}
                 </TableCell>
+                {columns.settlement && <TableCell>{settlement}</TableCell>}
                 <TableCell>{row.bankReference}</TableCell>
               </TableRow>
             )

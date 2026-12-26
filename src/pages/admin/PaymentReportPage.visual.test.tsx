@@ -140,6 +140,33 @@ it('scrolls the table in its own box on a phone (KOE-1527)', async () => {
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-phone')
 })
 
+/** The month once one settlement's report has come: it paid the first payment and the refund, and names one payer. */
+const settledRows = (): PaymentReportRow[] => {
+  const paidIn = { createdAt: '2026-12-01', settledAt: '2026-12-02', settlementReference: '2612 0215 4471' }
+  const [paid, twice, refunded] = rows
+  return [
+    { ...paid, fee: 55, reportedPayerName: 'MAKSAJA MATTI', settlement: paidIn },
+    twice,
+    { ...refunded, settlement: paidIn },
+  ]
+}
+
+it.each([
+  ['payment-report-settled', 1600],
+  ['payment-report-settled-1280', 1280],
+  ['payment-report-settled-phone', 390],
+])(
+  'shows the settlement, the fee and the name Paytrail gave where they are known: %s (KOE-1527)',
+  async (name, width) => {
+    vi.mocked(getPaymentReport).mockResolvedValue(report(settledRows()))
+    // The narrower the page, the longer the notes make it.
+    const screen = await renderPage('fi', width, 1500)
+
+    await expect.element(screen.getByText('MAKSAJA MATTI')).toBeInTheDocument()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot(name)
+  }
+)
+
 it('says that the month has no payments (KOE-1527)', async () => {
   vi.mocked(getPaymentReport).mockResolvedValue(report([]))
   const screen = await renderPage('fi', 900)

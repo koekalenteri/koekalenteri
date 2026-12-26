@@ -15,6 +15,8 @@ import {
   missingEventsNote,
   paymentReportSpreadsheetRows,
   paymentReportTotals,
+  settlementColumnNotes,
+  settlementName,
   toPaymentReportRow,
 } from './paymentReport'
 
@@ -312,6 +314,20 @@ describe('missingEventsNote', () => {
   })
 })
 
+describe('settlementName', () => {
+  it.each([
+    ['its day', { settledAt: '2026-12-02', settlementReference: null }, 'Maksettu 2.12.2026'],
+    [
+      'its day and reference',
+      { settledAt: '2026-12-02', settlementReference: 'RF123' },
+      'Maksettu 2.12.2026, viite RF123',
+    ],
+    ['the day it was made', { settledAt: null, settlementReference: null }, 'Luotu 1.12.2026, maksupäivä ei tiedossa'],
+  ])('names a settlement by %s', (_name, known, expected) => {
+    expect(settlementName({ createdAt: '2026-12-01', ...known }, i18next.getFixedT('fi'))).toBe(expected)
+  })
+})
+
 describe('paymentReportSpreadsheetRows', () => {
   const paid: PaymentReportRow = {
     amount: 5000,
@@ -394,8 +410,58 @@ describe('paymentReportSpreadsheetRows', () => {
     ])
   })
 
-  it('does not write the name Paytrail reported', () => {
-    expect(sheet([{ ...paid, reportedPayerName: 'MAKSAJA MATTI' }])).toEqual(sheet([paid]))
+  describe('the columns that settlement reports fill in (KOE-1527)', () => {
+    const settlement = { createdAt: '2026-12-01', settledAt: '2026-12-02', settlementReference: 'RF123' }
+    const headersOf = (rows: PaymentReportRow[]) =>
+      paymentReportSpreadsheetRows({ rows }, i18next.getFixedT('fi'), 'fi')[0]
+
+    it.each([
+      ['fee', 'Paytrailin kulu (€)', { fee: 14.4 }, 0.144],
+      ['a fee of zero', 'Paytrailin kulu (€)', { fee: 0 }, 0],
+      ['settlement', 'Tilitys', { settlement }, 'Maksettu 2.12.2026, viite RF123'],
+      ['payer by Paytrail', 'Maksaja Paytrailin mukaan', { reportedPayerName: 'MAKSAJA MATTI' }, 'MAKSAJA MATTI'],
+    ])('has a column for the %s when one row has it, and only that one more', (_name, header, value, written) => {
+      expect(headersOf([paid, { ...refunded, ...value }]).filter((name) => !headersOf([paid]).includes(name))).toEqual([
+        header,
+      ])
+      expect(sheet([paid, { ...refunded, ...value }]).slice(0, 2)).toEqual([
+        { ...sheet([paid])[0], [header]: undefined },
+        { ...sheet([refunded])[0], [header]: written },
+      ])
+    })
+
+    it('says below the data and the missing events why some rows have no settlement', () => {
+      const rows = [paid, { ...refunded, fee: 35, settlement }]
+      const eventMissing = { payments: 1, refunds: 0 }
+
+      expect(paymentReportSpreadsheetRows({ eventMissing, rows }, i18next.getFixedT('fi'), 'fi').slice(3)).toEqual([
+        [],
+        [expect.stringContaining('1 maksu, jonka koetta ei löydy')],
+        [
+          expect.stringMatching(
+            /^Tilityksen tiedot ovat vain niillä riveillä, .* sivulla Maksuraportti, .* Tilitys\.$/
+          ),
+        ],
+      ])
+    })
+
+    it.each([
+      ['nothing without a settlement on any row', [{}, { reportedPayerName: 'MAKSAJA MATTI' }], []],
+      ['nothing of the fee when no row has one', [{}, { settlement }], ['Tilityksen tiedot']],
+      ['nothing of the fee when every settled row has one', [{}, { fee: 0, settlement }], ['Tilityksen tiedot']],
+      [
+        'that a settled row may lack the fee',
+        [{ settlement }, { fee: 35, settlement }],
+        ['Tilityksen tiedot', 'Paytrailin kulu on tyhjä myös'],
+      ],
+    ])('settlementColumnNotes say %s', (_name, values, expected) => {
+      const notes = settlementColumnNotes(
+        values.map((value) => ({ ...paid, ...value })),
+        i18next.getFixedT('fi')
+      )
+
+      expect(notes).toEqual(expected.map((start) => expect.stringMatching(new RegExp(`^${start}`))))
+    })
   })
 
   it('names a payment charged twice, and no source for a payer nobody recorded', () => {
