@@ -7,6 +7,7 @@ import type {
   JsonAuditChange,
   JsonAuditDetail,
   JsonAuditRecord,
+  JsonConfirmedEvent,
   JsonEmailDeliveryStatus,
   JsonRegistration,
   JsonRegistrationGroup,
@@ -543,14 +544,119 @@ export const auditLabelParams = (params?: AuditReadParams) => {
   }
 }
 
-/** A change's label in the reader's language, or its field when it has no label. */
+type EventField = Extract<keyof JsonConfirmedEvent, string>
+
+/**
+ * The fields of an event a save writes no history of: the row's id and stamps, the start list's flag,
+ * which has messages of its own, the details of the linked Kennelliitto trial (the link itself is
+ * audited), and what PutEvent restores, derives, counts anew or refuses whatever the save carries. A
+ * field PutEvent stores as sent, `members` say, stays audited though the server usually writes it.
+ */
+const UNAUDITED_EVENT_FIELDS = [
+  'createdAt',
+  'createdBy',
+  'entries',
+  'id',
+  'kcEvent',
+  'kcState',
+  'modifiedAt',
+  'modifiedBy',
+  'organizerId',
+  'registrationGroupsLock',
+  'registrationPaymentsLock',
+  'resultsPublished',
+  'season',
+  'startListPublished',
+  'startNumbersPublished',
+  'turns',
+  'updatedAt',
+] as const satisfies readonly EventField[]
+
+export type AuditedEventField = Exclude<EventField, (typeof UNAUDITED_EVENT_FIELDS)[number]>
+
+const unauditedEventFields: ReadonlySet<string> = new Set(UNAUDITED_EVENT_FIELDS)
+
+/** Whether a change of the field, a key of an event save, goes to the event's history. */
+export const isAuditedEventField = (field: string): field is AuditedEventField => !unauditedEventFields.has(field)
+
+type EventFieldLabel = ParseKeys<'translation'>
+
+/**
+ * The label of each field in the event's history. Every audited field has to have one: a field added to
+ * the event does not compile until it is labelled here or listed as unaudited above (KOE-1783).
+ */
+export const EVENT_FIELD_LABELS: Record<AuditedEventField, EventFieldLabel> = {
+  classes: 'event.classes',
+  contactInfo: 'event.contactInfo',
+  copiedFrom: 'audit.fields.copiedFrom',
+  cost: 'event.cost',
+  costMember: 'costMemberAmount',
+  dates: 'event.dates',
+  deletedAt: 'event.deletedAt',
+  deletedBy: 'event.deletedBy',
+  description: 'event.description',
+  descriptions: 'event.descriptions',
+  endDate: 'event.endDate',
+  entryEndDate: 'event.entryEndDate',
+  entryOrigEndDate: 'event.entryOrigEndDate',
+  entryStartDate: 'event.entryStartDate',
+  eventType: 'event.eventType',
+  exerciseScoring: 'event.exerciseScoringTitle',
+  headquarters: 'event.headquarters.title',
+  invitationAttachment: 'event.invitationAttachment',
+  invitationAttachmentHistory: 'audit.fields.invitationAttachmentHistory',
+  invitationAttachments: 'audit.fields.invitationAttachments',
+  judges: 'event.judges',
+  kcGuid: 'event.kcGuid',
+  kcId: 'event.kcId',
+  location: 'event.location',
+  members: 'audit.fields.members',
+  mockTrial: 'event.mockTrial',
+  name: 'event.name',
+  names: 'event.names',
+  official: 'event.official',
+  officialFormat: 'audit.fields.officialFormat',
+  organizer: 'event.organizer',
+  ownClasses: 'event.ownClasses.title',
+  paymentTime: 'paymentTime',
+  places: 'event.places',
+  placesPerDay: 'audit.fields.placesPerDay',
+  priority: 'event.priority',
+  qualificationStartDate: 'audit.fields.qualificationStartDate',
+  restrictions: 'event.restrictions',
+  retrieveType: 'audit.fields.retrieveType',
+  rotations: 'event.rotation.title',
+  secretary: 'event.secretary',
+  startDate: 'event.startDate',
+  startNumberLinkVersions: 'startNumbers.linksTab',
+  state: 'event.state',
+  stations: 'event.stationsSectionTitle',
+  teamCompetition: 'event.teamCompetition',
+  teams: 'teams.title',
+}
+
+/**
+ * The label of a stored change that has only its field, as a row written before the field had a label
+ * does. Beside the audited fields it knows the ones that were audited once and are not any more.
+ */
+const STORED_FIELD_LABELS: Readonly<Record<string, EventFieldLabel | undefined>> = {
+  ...EVENT_FIELD_LABELS,
+  entries: 'event.entries',
+  resultsPublished: 'event.states.resultsPublished',
+  season: 'audit.fields.season',
+  startNumbersPublished: 'event.states.startNumbersPublished',
+  turns: 'audit.fields.turns',
+}
+
+/** A change's label in the reader's language, or its field when it has none. */
 export const formatAuditChangeLabel = (t: TFunction, { field, labelKey, labelParams }: JsonAuditChange): string => {
-  if (!labelKey) return field
+  const key = labelKey ?? STORED_FIELD_LABELS[field]
+  if (!key) return field
 
   // A label names a field from several namespaces (`event`, `registration`, `cost`, `costNames`), so
   // it is not held to the audit namespaces above. Safe as a key: one this bundle lacks reads as the
   // field through `defaultValue`.
-  return t(labelKey as ParseKeys<'translation'>, { ...auditLabelParams(labelParams), defaultValue: field })
+  return t(key as ParseKeys<'translation'>, { ...auditLabelParams(labelParams), defaultValue: field })
 }
 
 /**

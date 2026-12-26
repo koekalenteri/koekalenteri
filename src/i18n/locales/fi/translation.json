@@ -26,7 +26,17 @@
     },
     "empty": "(tyhjä)",
     "fields": {
-      "classPlaces": "{{eventClass}} {{eventDate}} – paikkoja"
+      "classPlaces": "{{eventClass}} {{eventDate}} – paikkoja",
+      "copiedFrom": "Kopion lähde",
+      "invitationAttachmentHistory": "Koekutsuliitteiden versiot",
+      "invitationAttachments": "Luokkien koekutsuliitteet",
+      "members": "Etusijalla olevia ilmoittautumisia",
+      "officialFormat": "Noudateltava virallinen koemuoto",
+      "placesPerDay": "Paikat päivittäin",
+      "qualificationStartDate": "Karsintakauden alkamispäivä",
+      "retrieveType": "Noudot",
+      "season": "Kausi",
+      "turns": "Suorituspaikkojen vuorot"
     },
     "groupReason": {
       "automatic": "(automaattinen sijoitus)",

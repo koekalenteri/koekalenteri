@@ -9,6 +9,7 @@ import {
   auditUser,
   duplicatePaymentAudit,
   duplicatePaymentOfOtherAudit,
+  EVENT_FIELD_LABELS,
   emailBlockedAudit,
   emailDeliveryFailedAudit,
   emailFailedAudit,
@@ -583,6 +584,35 @@ describe('formatAuditRow', () => {
   ] as const)('names the changes of an edit in %s', (language, expected) => {
     const t = language === 'fi' ? fi() : en()
     expect(formatAuditRow(t, eventChangedAudit([classPlacesChange, eventNameChange]))).toBe(expected)
+  })
+
+  // Rows written before their field had a label hold the field alone (KOE-1783).
+  it.each([
+    ['fi', 'Muutti: Suoritusjärjestys, Suorituspaikat, Joukkueet, Tulokset julkaistu'],
+    ['en', 'Changed: Running order, Posts, Teams, Results published'],
+  ] as const)('names a stored change of an event field without a label in %s', (language, expected) => {
+    const t = language === 'fi' ? fi() : en()
+    const changes = ['rotations', 'stations', 'teams', 'resultsPublished'].map((field) => ({
+      field,
+      next: { text: '[]' },
+      previous: { state: 'empty' as const },
+    }))
+    expect(formatAuditRow(t, eventChangedAudit(changes))).toBe(expected)
+  })
+
+  it.each(Object.entries(EVENT_FIELD_LABELS))('has the label of %s in both languages', (_field, labelKey) => {
+    expect(i18n.getResource('fi', 'translation', labelKey)).toEqual(expect.stringMatching(/./))
+    expect(i18n.getResource('en', 'translation', labelKey)).toEqual(expect.stringMatching(/./))
+  })
+
+  // These fields' own texts are parts of a sentence or a form, not names of a field.
+  it.each([
+    ['costMember', 'Hinta jäsenille', 'Amount for members'],
+    ['officialFormat', 'Noudateltava virallinen koemuoto', 'Official format followed'],
+    ['retrieveType', 'Noudot', 'Retrieved items'],
+  ] as const)('labels %s so that it reads as a name in the history', (field, finnish, english) => {
+    expect(fi()(EVENT_FIELD_LABELS[field])).toBe(finnish)
+    expect(en()(EVENT_FIELD_LABELS[field])).toBe(english)
   })
 
   it('names a change without a label by its field', () => {
