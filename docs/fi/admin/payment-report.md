@@ -38,7 +38,9 @@ kuukauden. Kun marraskuussa palautetaan elokuun kokeen maksu, palautus on marras
 - Jos raportti kertoo maksuista tai palautuksista, joiden koetta ei löydy, kokeen tietoja ei enää ole
   Koekalenterissa. Järjestäjää ei voi päätellä, joten sama huomautus näkyy kaikille yhdistyksille. Jos
   summat eroavat Paytrailin raportista, tarkista sieltä, kuuluuko puuttuva maksu tai palautus
-  yhdistyksellesi.
+  yhdistyksellesi. Jos vain ilmoittautuminen puuttuu, maksu tai palautus on raportissa ja sen summissa,
+  ja rivillä lukee *{t:paymentReport.registrationMissing}*, myös ilmoittautumisen nykyisen maksajan
+  tilalla.
 
 Taulukon yläpuolella ovat kuukauden summat:
 

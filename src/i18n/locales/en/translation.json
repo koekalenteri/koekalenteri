@@ -921,8 +921,10 @@
     },
     "payerSource": {
       "current": "The entry's current payer",
+      "missing": "Registration not found",
       "recorded": "Payer typed on the entry"
     },
+    "registrationMissing": "Registration not found",
     "title": "Payment report",
     "totals": {
       "handlingCost": "Handling fees kept",

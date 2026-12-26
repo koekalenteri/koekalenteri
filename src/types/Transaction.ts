@@ -112,6 +112,8 @@ export interface PaymentReportRow {
   /** A payment charged twice: the dog's place was already paid for. */
   duplicate?: boolean
   event: Pick<JsonDogEvent, 'endDate' | 'eventType' | 'id' | 'name' | 'names' | 'startDate'>
+  /** The entry is not stored any more, so the row has no dog, handler or `currentPayerName`. */
+  registrationMissing?: true
   dogName?: string
   handlerName?: string
   /**

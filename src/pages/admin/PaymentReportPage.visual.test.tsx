@@ -141,6 +141,22 @@ it('says that the month has no payments (KOE-1527)', async () => {
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-empty')
 })
 
+it('says on a row that its entry is missing (KOE-1527)', async () => {
+  const missing = { dogName: undefined, handlerName: undefined, registrationMissing: true } as const
+  const [paid, , refunded] = rows
+  vi.mocked(getPaymentReport).mockResolvedValue(
+    report([
+      paid,
+      { ...paid, ...missing, transactionId: 'payment-2' },
+      { ...refunded, ...missing, currentPayerName: undefined },
+    ])
+  )
+  const screen = await renderPage()
+
+  await expect.element(screen.getByText('Ilmoittautumista ei löydy').first()).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-registration-missing')
+})
+
 it('tells of payments and refunds whose event is missing (KOE-1527)', async () => {
   vi.mocked(getPaymentReport).mockResolvedValue(report(rows, { payments: 2, refunds: 1 }))
   const screen = await renderPage()

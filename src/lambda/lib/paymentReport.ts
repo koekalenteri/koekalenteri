@@ -21,18 +21,15 @@ const readOnce = <T>(read: (key: string) => Promise<T>) => {
   }
 }
 
-/*
- * Registrations are only soft-deleted, so a missing one of an event that is there is a fault: the report
- * fails, as it does for a read that fails, rather than leave the club's money out.
- */
-const readReportRegistration = async (reference: string) => {
+const parseReference = (reference: string) => {
   const [eventId, registrationId] = reference.split(':')
-  const registration = await readRegistration(eventId, registrationId)
-  if (!registration) throw new Error(`Registration '${reference}' of a settled transaction was not found`)
-  return registration
+  return { eventId, registrationId }
 }
 
-const eventIdOf = ({ reference }: SettledTransaction) => reference.split(':')[0]
+const readReferenceRegistration = async (reference: string) => {
+  const { eventId, registrationId } = parseReference(reference)
+  return readRegistration(eventId, registrationId)
+}
 
 /**
  * The month's transactions of the club, and those whose event is not there any more. Without the event
@@ -40,7 +37,9 @@ const eventIdOf = ({ reference }: SettledTransaction) => reference.split(':')[0]
  */
 const assignToClub = async (settled: SettledTransaction[], organizerId: string) => {
   const eventOf = readOnce(readEvent)
-  const events = await mapWithConcurrency(settled, READ_CONCURRENCY, (transaction) => eventOf(eventIdOf(transaction)))
+  const events = await mapWithConcurrency(settled, READ_CONCURRENCY, ({ reference }) =>
+    eventOf(parseReference(reference).eventId)
+  )
 
   const own: { event: JsonDogEvent; transaction: SettledTransaction }[] = []
   const eventMissing: SettledTransaction[] = []
@@ -63,7 +62,8 @@ const readReferenceTransactions = async (reference: string) => {
  * settled (KOE-1527). A row is the club's when the event's organizer is the club now: money paid before
  * an event changed organizer is listed by the new one. The month's rows of every club are read, so the
  * events are read first and the other clubs' rows dropped before anything about their entries is.
- * Transactions whose event is missing are only counted, and logged by their ids for tracing.
+ * Transactions whose event is missing are only counted. One whose registration is missing is a row that
+ * says so. Both are logged by their ids for tracing.
  */
 export const getPaymentReport = async (organizerId: string, month: string): Promise<PaymentReport> => {
   const days = monthDays(month)
@@ -78,14 +78,14 @@ export const getPaymentReport = async (organizerId: string, month: string): Prom
   if (eventMissing.length) {
     logger.warn('payment report left out transactions whose event is missing', {
       month,
-      transactions: eventMissing.map((transaction) => ({
-        eventId: eventIdOf(transaction),
-        transactionId: transaction.transactionId,
+      transactions: eventMissing.map(({ reference, transactionId }) => ({
+        eventId: parseReference(reference).eventId,
+        transactionId,
       })),
     })
   }
 
-  const registrationOf = readOnce(readReportRegistration)
+  const registrationOf = readOnce(readReferenceRegistration)
   const transactionsOf = readOnce(readReferenceTransactions)
   const refundedPaymentOf = async (transaction: SettledTransaction) =>
     transaction.type === 'refund'
@@ -100,6 +100,17 @@ export const getPaymentReport = async (organizerId: string, month: string): Prom
       transaction,
     })
   )
+
+  const registrationMissing = rows.filter((row) => row.registrationMissing)
+  if (registrationMissing.length) {
+    logger.warn('payment report lists transactions whose registration is missing', {
+      month,
+      transactions: registrationMissing.map(({ reference, transactionId }) => ({
+        ...parseReference(reference),
+        transactionId,
+      })),
+    })
+  }
 
   const refunds = eventMissing.filter(({ type }) => type === 'refund').length
   return { eventMissing: { payments: eventMissing.length - refunds, refunds }, month, organizerId, rows }

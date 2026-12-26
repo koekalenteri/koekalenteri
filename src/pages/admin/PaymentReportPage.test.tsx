@@ -336,6 +336,22 @@ describe('PaymentReportPage', () => {
     expect(downloadButton()).not.toBeInTheDocument()
   })
 
+  it('says on a row that its entry is missing, and why it has no payer', async () => {
+    const missing = { dogName: undefined, handlerName: undefined, registrationMissing: true } as const
+    answerWith([
+      { ...payment, ...missing },
+      { ...refund, ...missing, currentPayerName: undefined },
+    ])
+    await renderPage()
+
+    const [, paid, refunded] = within(screen.getByRole('table', { name: 'paymentReport.title' })).getAllByRole('row')
+    expect(within(paid).getByRole('cell', { name: 'paymentReport.registrationMissing' })).toBeInTheDocument()
+    expect(within(paid).getByRole('cell', { name: 'Maija Maksaja' })).toBeInTheDocument()
+    expect(within(refunded).getByRole('cell', { name: 'paymentReport.registrationMissing' })).toBeInTheDocument()
+    expect(within(refunded).getByRole('cell', { name: 'paymentReport.payerSource.missing' })).toBeInTheDocument()
+    expect(totalLines()).toContain('paymentReport.totals.net5,00 €')
+  })
+
   it('tells of payments whose event is missing, on the page and in the file', async () => {
     answerWith([payment], { payments: 2, refunds: 1 })
     const { user } = await renderPage()

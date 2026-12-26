@@ -35,7 +35,8 @@ interface PaymentReportSource {
   event: Pick<JsonDogEvent, 'endDate' | 'eventType' | 'id' | 'name' | 'names' | 'startDate'>
   /** The payment a refund returns (`findRefundedPayment`); none for a payment. */
   refundedPayment?: JsonPaymentTransaction
-  registration: Pick<JsonRegistration, 'dog' | 'handler' | 'payer'>
+  /** Undefined when the entry is not stored any more. */
+  registration: Pick<JsonRegistration, 'dog' | 'handler' | 'payer'> | undefined
   transaction: SettledTransaction
 }
 
@@ -53,7 +54,8 @@ const recordedPayerName = (transaction: SettledTransaction, refundedPayment?: Js
 /**
  * A transaction as a row of the payment report. It names only what the report shows of the event and
  * the entry. A refund takes the bank reference from its payment. Where no payer is on record
- * (`recordedPayerName`), the entry's payer of today is given apart, as `currentPayerName`.
+ * (`recordedPayerName`), the entry's payer of today is given apart, as `currentPayerName`. A row whose
+ * entry is missing is marked, and has only what the transaction and the event tell.
  */
 export const toPaymentReportRow = ({
   event,
@@ -65,13 +67,14 @@ export const toPaymentReportRow = ({
   const { endDate, eventType, id, name, names, startDate } = event
   const payerName = recordedPayerName(transaction, refundedPayment)
   const common = {
-    currentPayerName: payerName ? undefined : trimmedName(registration.payer),
-    dogName: registration.dog.name,
+    currentPayerName: payerName ? undefined : trimmedName(registration?.payer),
+    dogName: registration?.dog.name,
     event: { endDate, eventType, id, name, names, startDate },
-    handlerName: registration.handler?.name,
+    handlerName: registration?.handler?.name,
     payerName,
     provider,
     reference,
+    registrationMissing: registration ? undefined : (true as const),
     settledAt: statusAt,
     transactionId,
   }
@@ -137,17 +140,21 @@ const reportedKind = ({ duplicate, type }: PaymentReportRow): PaymentReportRow['
 
 /**
  * The payer a row names and where the name comes from: the one the transaction records, or the entry's
- * payer of today. Both were typed on the entry, and neither is the account holder's name.
+ * payer of today. Both were typed on the entry, and neither is the account holder's name. Without the
+ * entry there may be no name, and the source tells why.
  */
-const reportedPayer = ({ currentPayerName, payerName }: PaymentReportRow) => {
+const reportedPayer = ({ currentPayerName, payerName, registrationMissing }: PaymentReportRow) => {
   if (payerName) return { name: payerName, source: 'recorded' } as const
+  if (registrationMissing) return { name: undefined, source: 'missing' } as const
   return currentPayerName ? ({ name: currentPayerName, source: 'current' } as const) : undefined
 }
 
 /** A row's values as the page's table and the spreadsheet both show them. */
 export const paymentReportRowTexts = (row: PaymentReportRow, t: TFunction<'translation'>, language: Language) => ({
+  dog: row.registrationMissing ? t('paymentReport.registrationMissing') : row.dogName,
   eventDate: formatDateSpan(row.event.startDate, language, { end: row.event.endDate }),
   eventName: localizedEventName(row.event, language),
+  handler: row.registrationMissing ? t('paymentReport.registrationMissing') : row.handlerName,
   kind: reportedKind(row),
   payer: reportedPayer(row),
   provider: localizedProviderName(row.provider, t),
@@ -208,13 +215,17 @@ export const paymentReportSpreadsheetRows = (
     t('paymentReport.columns.reference'),
   ],
   ...rows.map((row) => {
-    const { eventDate, eventName, kind, payer, provider, settledAt } = paymentReportRowTexts(row, t, language)
+    const { dog, eventDate, eventName, handler, kind, payer, provider, settledAt } = paymentReportRowTexts(
+      row,
+      t,
+      language
+    )
     return [
       eventDate,
       row.event.eventType,
       eventName,
-      row.dogName,
-      row.handlerName,
+      dog,
+      handler,
       payer?.name,
       payer && t(`paymentReport.payerSource.${payer.source}`),
       provider,

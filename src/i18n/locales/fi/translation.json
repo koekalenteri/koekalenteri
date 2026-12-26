@@ -921,8 +921,10 @@
     },
     "payerSource": {
       "current": "Ilmoittautumisen nykyinen maksaja",
+      "missing": "Ilmoittautumista ei löydy",
       "recorded": "Ilmoittautumiselle kirjoitettu maksaja"
     },
+    "registrationMissing": "Ilmoittautumista ei löydy",
     "title": "Maksuraportti",
     "totals": {
       "handlingCost": "Pidätetyt käsittelykulut",
