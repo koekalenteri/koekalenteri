@@ -197,6 +197,19 @@ describe('a new event over an unfinished draft (KOE-1782)', () => {
 
     const NOTICE = /^Correction/
 
+    // 2.3.0 stored a draft without a time: nothing is asked about it, and it must not be lost for that.
+    it('opens a draft stored without a time as it was', async () => {
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ ...eventWithEntryNotYetOpen, id: '', modifiedAt: undefined, name: 'Talvikoe' })
+      )
+      await renderAt(Path.admin.events)
+      await pressCreate()
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(nameField()).toHaveValue('Talvikoe')
+    })
+
     const storeDraftWithClassPlaces = (places: number) => {
       const draft: DogEvent = { ...eventWithEntryNotYetOpen, id: '' }
       draft.classes = draft.classes.map((eventClass) => ({ ...eventClass, places }))

@@ -21,12 +21,12 @@ const savedSince: DogEvent = {
 }
 
 const wrapperFor =
-  (stored: DogEvent) =>
+  (stored: DogEvent, ...others: DogEvent[]) =>
   ({ children }: { readonly children: React.ReactNode }) => (
     <TestProvider
       initializeState={({ set }) => {
         set(idTokenAtom, TEST_ID_TOKEN)
-        set(adminEventsAtom, [stored])
+        set(adminEventsAtom, [stored, ...others])
         set(adminEventIdAtom, stored.id)
       }}
     >
@@ -117,5 +117,30 @@ describe('useEventForm of a page being left', () => {
 
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull()
     expect(result.current.event).toMatchObject({ location: opened.location })
+  })
+
+  // The browser's history from one event's edit page to another's keeps the page's instance.
+  it("opens another event's page in the same instance on that event, and the first one again as stored", () => {
+    const other: DogEvent = { ...eventWithStaticDates, id: 'other', location: 'Toinen paikka' }
+    const first: { storedEvent: DogEvent } = { storedEvent: eventWithStaticDates }
+    const { rerender, result } = renderHook(
+      ({ storedEvent }) => useEventForm({ eventId: storedEvent.id, form: 'edit', storedEvent }),
+      {
+        initialProps: first,
+        wrapper: wrapperFor(eventWithStaticDates, other),
+      }
+    )
+    act(() => result.current.discardChanges())
+
+    rerender({ storedEvent: other })
+    expect(result.current.event).toMatchObject({ id: 'other', location: other.location })
+    act(() => result.current.handleChange({ ...other, location: 'Kirjoitettu' }))
+    expect(result.current.event).toMatchObject({ id: 'other', location: 'Kirjoitettu' })
+
+    rerender({ storedEvent: eventWithStaticDates })
+    expect(result.current.event).toMatchObject({
+      id: eventWithStaticDates.id,
+      location: eventWithStaticDates.location,
+    })
   })
 })

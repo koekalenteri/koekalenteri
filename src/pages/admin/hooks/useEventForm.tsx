@@ -117,8 +117,10 @@ export default function useEventForm(options: EventFormOptions = {}) {
   // A form being left goes on showing what it held when its draft was dropped. Put back to the blank or the
   // stored event, its sections would correct that event on the way out: the places counted by class came
   // to zero, in a notice and a new draft (KOE-1786).
-  const [leftWith, setLeftWith] = useState<DogEvent>()
-  const event = leftWith ?? (staleDraft ? storedEvent : null) ?? draft
+  const [leftWith, setLeftWith] = useState<{ event: DogEvent; eventId?: string }>()
+  // The browser's history may lead from one event's page to another's in the same instance: that one is not left.
+  if (leftWith && leftWith.eventId !== eventId) setLeftWith(undefined)
+  const event = leftWith?.event ?? (staleDraft ? storedEvent : null) ?? draft
   useEffect(() => {
     if (!staleDraft) return
     resetEvent()
@@ -149,9 +151,9 @@ export default function useEventForm(options: EventFormOptions = {}) {
 
   /** Drops this view's draft, and only that, as the page or the dialog is left. */
   const discardChanges = useCallback(() => {
-    setLeftWith(event)
+    setLeftWith({ event, eventId })
     resetEvent()
-  }, [event, resetEvent])
+  }, [event, eventId, resetEvent])
 
   /** Drops the draft and goes on to the redirect, for a form that has been saved or cancelled. */
   const finish = useCallback(() => {
