@@ -619,7 +619,7 @@ export function StationScoring({
       >
         <AsyncButton
           color="primary"
-          disabled={!selected || locked}
+          disabled={!selected || locked || saving}
           onClick={handleSave}
           startIcon={<Save />}
           variant="contained"

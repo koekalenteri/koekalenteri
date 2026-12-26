@@ -631,7 +631,7 @@ export default function EventResultsPage() {
         </Button>
         <AsyncButton
           color="primary"
-          disabled={locked || Object.keys(edits).length === 0}
+          disabled={locked || saving || Object.keys(edits).length === 0}
           onClick={handleSave}
           ref={saveRef}
           startIcon={<Save />}

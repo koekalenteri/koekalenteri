@@ -1709,6 +1709,38 @@ describe('EventResultsPage', () => {
       expectControls(false)
     })
 
+    describe('the focus after a save that can be tried again', () => {
+      const region = () => rowFor('Ensimmainen').closest<HTMLElement>('[tabindex]')
+      const lose = async (answer: PromiseWithResolvers<EventResultsResponse>) => {
+        expectConsoleOutput(/reportError .*Failed to fetch/)
+        await settle(() => answer.reject(new TypeError('Failed to fetch')))
+      }
+
+      it('goes to the save button when it was left nowhere', async () => {
+        const { answer } = await startSave()
+        // A browser drops the focus of a button that is disabled; jsdom leaves it there and will not blur it.
+        act(() => {
+          region()?.focus()
+          region()?.blur()
+        })
+        expect(document.body).toHaveFocus()
+
+        await lose(answer)
+
+        expect(screen.getByRole('button', { name: 'results.save' })).toHaveFocus()
+      })
+
+      it('stays where it was moved to during the save: the results can be scrolled by keyboard', async () => {
+        const { answer } = await startSave()
+        expect(region()).toHaveAttribute('tabindex', '0')
+        act(() => region()?.focus())
+
+        await lose(answer)
+
+        expect(region()).toHaveFocus()
+      })
+    })
+
     it('takes entries again after a save refused as locked, where the trial turns out open', async () => {
       const { answer } = await startSave()
 
@@ -1744,6 +1776,21 @@ describe('EventResultsPage', () => {
       await settle(() => end(resolved))
       expectControls(false)
       expect(screen.queryAllByRole('radio')).toHaveLength(asked ? 2 : 0)
+    })
+
+    it('takes no second save while a conflict is being resolved, also once its dialog is closed', async () => {
+      const { answer, user } = await startSave()
+      await settle(() => answer.reject(conflict()))
+      await user.click(screen.getByRole('radio', { name: /results\.conflictMine/ }))
+      const resolved = pendingSave()
+      await click(user, 'results.conflictResolve')
+
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'cancel' }))
+      await flushPromises()
+      expect(screen.getByRole('button', { hidden: true, name: 'results.save' })).toBeDisabled()
+
+      await settle(() => resolved.resolve(stored))
+      expectControls(false)
     })
   })
 
@@ -3650,11 +3697,12 @@ describe('the certificates (KOE-1704)', () => {
     /** The list may have got the version that beat the save over the socket, or not yet. */
     const leaveAsStored = async (
       stored: EventResult,
-      { before, caughtUp = true }: { before?: EventResult; caughtUp?: boolean }
+      { before, caughtUp = true, elsewhere }: { before?: EventResult; caughtUp?: boolean; elsewhere?: string }
     ) => {
       const { user } = await renderScoringPage('fi', voiDogs(before), voiEvent)
       await flushPromises()
       await pick(user, 'results.certificates.cert')
+      if (elsewhere) await score(user, within(rowFor('Ensimmainen')).getAllByRole('textbox')[1], elsewhere)
       await pickScope(user, 'event.station 1')
       await user.clear(firstScore())
       await score(user, firstScore(), '17')
@@ -3721,6 +3769,20 @@ describe('the certificates (KOE-1704)', () => {
         expect(lastSubmission()?.basedOn).toEqual(given.before?.updatedAt)
         expect(lastSubmission()?.eventResult).toMatchObject({ cert: true, resCert: false })
       })
+    })
+
+    it('is held alone: a score typed at another post goes with the version turned down', async () => {
+      const user = await leaveAsStored(scored(18, later), { before: scored(15, atStart), elsewhere: '8' })
+      expect(screen.getByText('results.heldCertificate')).toBeInTheDocument()
+      expect(screen.queryByText('results.heldScores')).not.toBeInTheDocument()
+
+      await pickScope(user, 'results.scopeAll')
+      expect(field()).toHaveTextContent('results.certificates.cert')
+      expect(within(rowFor('Ensimmainen')).getAllByRole('textbox')[1]).toHaveValue('')
+      await save(user)
+
+      expect(lastSubmission()?.eventResult).toMatchObject({ cert: true })
+      expect(lastSubmission()?.eventResult.tasks).toEqual([expect.objectContaining({ exercise: 1, points: 18 })])
     })
 
     it("is no part of the version a post's next score goes on after an undisputed save", async () => {

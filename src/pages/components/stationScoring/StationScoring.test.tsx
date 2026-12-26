@@ -1127,6 +1127,20 @@ describe('StationScoring', () => {
       expect(screen.getByRole('heading', { level: 2, name: /seuraava/ })).toBeInTheDocument()
     })
 
+    it('takes no second save while the post resolves, also once the dialog is closed', async () => {
+      const { onSave, user } = await saveIntoConflict()
+      const answer = Promise.withResolvers<{ conflicts: []; saved: { id: string }[]; unchanged: [] }>()
+      onSave.mockReturnValueOnce(answer.promise)
+      await user.click(screen.getByRole('radio', { name: /results\.conflictMine/ }))
+      await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+
+      await user.click(screen.getByRole('button', { name: 'cancel' }))
+      expect(screen.getByRole('button', { hidden: true, name: 'results.save' })).toBeDisabled()
+
+      answer.resolve({ conflicts: [], saved: [{ id: 'alo' }], unchanged: [] })
+      expect(await screen.findByText('results.saved')).toBeInTheDocument()
+    })
+
     it('shows the stored scores on choosing them, stays on the dog and has the caller fold them in', async () => {
       const { onRefused, onSave, onStored, user } = await saveIntoConflict()
       // Only on the choice: a conflict left unanswered must keep the old version.
