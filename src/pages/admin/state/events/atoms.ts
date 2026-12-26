@@ -9,12 +9,15 @@ export { adminEventsRemoteAtom as adminEventsAtom } from './remoteAtoms'
 // before anything is saved, so the conversion below is deliberate.
 // The clock is read when this module loads: the dates are only the default before the first draft is
 // stored, and a lazily built default is a change to the storage atom, not to the dates.
+// The payment time is here rather than left for the form to fill in on opening, so that a form only
+// opened stores no draft (KOE-1782).
 export const adminNewEventAtom = atomWithLocalStorage<DogEvent, JsonDogEvent>(
   'newEvent',
   {
     classes: [],
     ...newEventDates(new Date()),
     judges: [{ id: 0, name: '', official: true }],
+    paymentTime: 'registration',
     startListPublished: false,
     state: 'draft',
   } as unknown as DogEvent,

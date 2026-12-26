@@ -1986,6 +1986,8 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
   copy.id = ''
   copy.name = `Kopio - ${copy.name ?? ''}`
   resetCopiedEvent(copy)
+  // The draft's own time, not the source's last save (KOE-1782)
+  copy.modifiedAt = now
   copy.entries = copy.members = 0
 
   copy.classes.forEach((c) => {
