@@ -5,6 +5,7 @@ import Box from '@mui/material/Box'
 import FormControl from '@mui/material/FormControl'
 import { DatePicker } from '@mui/x-date-pickers'
 import { isValid } from 'date-fns/isValid'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useDebouncedCallback from '../../hooks/useDebouncedCallback'
 import { pickedDayOf } from '../../lib/day'
@@ -54,6 +55,33 @@ const coerceToDayValue = (picked: PickerValue, bounds: Bounds, fallback: DayValu
   return day
 }
 
+/**
+ * One end of the range as its field holds it. A picked day is passed on 100 ms after the last change, or
+ * as focus leaves the field: a day typed just before Tallenna is clicked is there for that click. The
+ * field shows it meanwhile, since the picker takes back a day its value does not follow, and the month
+ * typed next would then land on the old day. What is no whole day yet, such as a year being typed, is not
+ * passed on, and the day typed before it still is (KOE-1779).
+ */
+const useRangeDay = (value: DayValue, pass: (picked: PickerValue, untrack: () => void) => void) => {
+  const typed = useTypedIntoEmpty(value)
+  const [waiting, setWaiting] = useState<PickerValue>(null)
+  const passSoon = useDebouncedCallback(
+    (picked: PickerValue) => {
+      setWaiting(null)
+      pass(picked, typed.untrack)
+    },
+    100,
+    { flushOnBlur: 'group' }
+  )
+  const onChange = (picked: PickerValue) => {
+    typed.track(picked)
+    if (picked && (!isValid(picked) || isYearBeingTyped(picked))) return
+    setWaiting(picked)
+    passSoon(picked)
+  }
+  return { onChange, shown: waiting ?? typed.shown }
+}
+
 function dayStyle(date: Date, selected: boolean, defaultDay?: DayKey) {
   const isDefault = !!defaultDay && pickedDayOf(date) === defaultDay
   const hilight = isDefault && !selected
@@ -80,8 +108,6 @@ export default function DateRange({
   onChange,
 }: Props) {
   const { t } = useTranslation()
-  const typedStart = useTypedIntoEmpty(start)
-  const typedEnd = useTypedIntoEmpty(end)
   const startBounds: Bounds = { max: range?.end, min: range?.start }
   // The end is never before the start.
   const endBounds: Bounds = { max: range?.end, min: laterDay(range?.start, start ?? undefined) }
@@ -89,25 +115,13 @@ export default function DateRange({
   /** A whole date the bounds reject falls back to the old value, and an empty field empties again. */
   const accept = (picked: PickerValue, bounds: Bounds, fallback: DayValue, untrack: () => void) => {
     const day = coerceToDayValue(picked, bounds, fallback)
-    if (picked && isValid(picked) && day !== pickedDayOf(picked)) untrack()
+    if (picked && day !== pickedDayOf(picked)) untrack()
     return day
   }
-  const startChanged = useDebouncedCallback((picked: PickerValue) => {
-    if (isYearBeingTyped(picked)) return
-    onChange?.(accept(picked, startBounds, start, typedStart.untrack), end)
-  })
-  const endChanged = useDebouncedCallback((picked: PickerValue) => {
-    if (isYearBeingTyped(picked)) return
-    onChange?.(start, accept(picked, endBounds, end, typedEnd.untrack))
-  })
-  const handleStartChange = (date: PickerValue) => {
-    typedStart.track(date)
-    startChanged(date)
-  }
-  const handleEndChange = (date: PickerValue) => {
-    typedEnd.track(date)
-    endChanged(date)
-  }
+  const startField = useRangeDay(start, (picked, untrack) =>
+    onChange?.(accept(picked, startBounds, start, untrack), end)
+  )
+  const endField = useRangeDay(end, (picked, untrack) => onChange?.(start, accept(picked, endBounds, end, untrack)))
 
   return (
     // Side by side where both fit with their labels readable, one under the other on a phone.
@@ -117,11 +131,11 @@ export default function DateRange({
           referenceDate={pickerDate(defaultStart)}
           disabled={startDisabled}
           label={startLabel}
-          value={typedStart.shown}
+          value={startField.shown}
           format={t('dateFormatString.long')}
           minDate={pickerDate(startBounds.min)}
           maxDate={pickerDate(range?.end)}
-          onChange={handleStartChange}
+          onChange={startField.onChange}
           slotProps={{
             actionBar: {
               actions: ['clear', 'cancel', 'accept'],
@@ -140,11 +154,11 @@ export default function DateRange({
           referenceDate={pickerDate(defaultEnd)}
           disabled={endDisabled}
           label={endLabel}
-          value={typedEnd.shown}
+          value={endField.shown}
           format={t('dateFormatString.long')}
           minDate={pickerDate(endBounds.min)}
           maxDate={pickerDate(range?.end)}
-          onChange={handleEndChange}
+          onChange={endField.onChange}
           slotProps={{
             actionBar: {
               actions: ['clear', 'cancel', 'accept'],

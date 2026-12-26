@@ -190,8 +190,42 @@ describe('EventEditPage', () => {
     )
   })
 
-  /** The copy on the create page, its start moved on the form to `start`, and saved. */
-  const saveCopyMovedTo = async (copy: DogEvent, start: DayKey) => {
+  /** The first section of a date field, a group of per-section spinbuttons: a pasted day fills them all. */
+  const firstSection = (label: string) => {
+    const section = screen.getByRole('group', { name: label }).querySelector<HTMLElement>('[role="spinbutton"]')
+    if (!section) throw new Error(`Day section of ${label} not found`)
+    return section
+  }
+
+  // KOE-1779: a day reached the form 100 ms after the last key, and Tallenna pressed sooner saved the
+  // event with the old one.
+  it.each([
+    ['event.startDate', 'startDate', -1],
+    ['event.endDate', 'endDate', 1],
+    ['event.entryStart', 'entryStartDate', 1],
+    ['event.entryEnd', 'entryEndDate', -1],
+  ] as const)('saves the day typed into %s just before Tallenna', async (label, prop, change) => {
+    const { user } = await renderReadyToSave()
+    await flushPromises()
+    if (prop.startsWith('entry')) await user.click(screen.getByRole('button', { name: 'event.entrySectionTitle' }))
+
+    const day = addDays(eventWithEntryNotYetOpen[prop] ?? eventWithEntryNotYetOpen.startDate, change)
+    await user.click(firstSection(label))
+    await user.keyboard('{Control>}a{/Control}')
+    await user.paste(day.split('-').reverse().join('.'))
+    await user.click(screen.getByRole('button', { name: 'save' }))
+    await flushPromises()
+
+    expect(putEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ [prop]: day }),
+      expect.anything(),
+      undefined,
+      undefined
+    )
+  })
+
+  /** The copy on the create page, its start moved on the form to `start`, and saved, `atOnce` with no pause between. */
+  const saveCopyMovedTo = async (copy: DogEvent, start: DayKey, { atOnce = false } = {}) => {
     const { user } = await renderSuspendedWithUserEvents(
       <ThemeProvider theme={theme}>
         <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
@@ -216,22 +250,21 @@ describe('EventEditPage', () => {
     )
     await flushPromises()
 
-    // The picker field is a group of per-section spinbuttons, so the day is pasted into the first one.
-    const startDay = screen
-      .getByRole('group', { name: 'event.startDate' })
-      .querySelector<HTMLElement>('[role="spinbutton"]')
-    if (!startDay) throw new Error('Start date day section not found')
-    await user.click(startDay)
+    await user.click(firstSection('event.startDate'))
     await user.keyboard('{Control>}a{/Control}')
     await user.paste(start.split('-').reverse().join('.'))
-    await flushPromises()
+    if (!atOnce) await flushPromises()
     await user.click(screen.getByRole('button', { name: 'save' }))
     await flushPromises()
   }
 
   // KOE-1741: a copy is saved as a new event, which has no stored posts for the save to move, so a start
   // changed on the form moves the copy's posts as it moves the classes. The save then keeps them all.
-  it('saves the posts and groups of a copy on the start chosen on the form', async () => {
+  // Saved at once the days move the same, and once (KOE-1779).
+  it.each([
+    ['chosen on the form', false],
+    ['typed just before Tallenna', true],
+  ])('saves the posts, classes and end of a copy on the start %s', async (_, atOnce) => {
     const source: DogEvent = {
       ...eventWithEntryNotYetOpen,
       rotations: [{ class: 'AVO', exercises: [{ stationId: 'post-1' }] }],
@@ -242,10 +275,12 @@ describe('EventEditPage', () => {
     }
     const copy = copyDogEvent(source)
     const start = addDays(copy.startDate, 7)
-    await saveCopyMovedTo(copy, start)
+    await saveCopyMovedTo(copy, start, { atOnce })
 
-    expect(putEvent).toHaveBeenCalledWith(
+    expect(putEvent).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        classes: [expect.objectContaining({ class: 'AVO', date: start })],
+        endDate: addDays(start, 1),
         rotations: source.rotations,
         startDate: start,
         stations: [

@@ -21,6 +21,18 @@ const Form = ({ onChange, open }: FormProps) => (
   </>
 )
 
+/** A field of several elements, as a date's day, month and year are. */
+const GroupField = ({ onChange }: FieldProps) => {
+  const debounced = useDebouncedCallback(onChange, 300, { flushOnBlur: 'group' })
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: the picker's field carries the role as an attribute
+    <div role="group">
+      <input aria-label="field" onChange={(e) => debounced(e.target.value)} />
+      <input aria-label="second part" />
+    </div>
+  )
+}
+
 const type = (value: string) => {
   const field = screen.getByRole('textbox', { name: 'field' })
   field.focus()
@@ -48,6 +60,27 @@ describe('useDebouncedCallback', () => {
     const onChange = vi.fn()
     render(<Form onChange={onChange} open />)
     type('a')
+
+    act(() => screen.getByRole('button', { name: 'next' }).focus())
+    expect(onChange).toHaveBeenCalledWith('a')
+
+    act(() => vi.advanceTimersByTime(300))
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  // KOE-1779: moving from the day to the month is not leaving the date.
+  it('waits while focus moves inside the group, and delivers once when it leaves the group', () => {
+    const onChange = vi.fn()
+    render(
+      <>
+        <button type="button">next</button>
+        <GroupField onChange={onChange} />
+      </>
+    )
+    type('a')
+
+    act(() => screen.getByRole('textbox', { name: 'second part' }).focus())
+    expect(onChange).not.toHaveBeenCalled()
 
     act(() => screen.getByRole('button', { name: 'next' }).focus())
     expect(onChange).toHaveBeenCalledWith('a')

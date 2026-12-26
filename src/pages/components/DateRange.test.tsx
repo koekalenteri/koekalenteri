@@ -4,7 +4,7 @@ import { TZDate } from '@date-fns/tz'
 import { DatePicker } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
-import { screen } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { locales } from '../../i18n'
 import { TIME_ZONE, toDayKey } from '../../lib/day'
@@ -220,6 +220,105 @@ describe('DateRange', () => {
 
         expect(group).toHaveTextContent('28.10.2026')
         expect(changeHandler).toHaveBeenLastCalledWith(oct(10), oct(28))
+      })
+
+      // The range is saved with what it reported by the time focus is on Tallenna, not 100 ms later (KOE-1779).
+      it.each([
+        ['start', 0, [oct(15), oct(20)]],
+        ['end', 1, [oct(10), oct(15)]],
+      ] as const)('reports a day typed into the %s once, as focus leaves the field', async (field, index, expected) => {
+        const changeHandler = vi.fn()
+        const { user } = renderComponent({
+          end: oct(20),
+          endLabel: 'end',
+          onChange: changeHandler,
+          start: oct(10),
+          startLabel: 'start',
+        })
+
+        const group = screen.getAllByRole('group')[index]
+        expect(group).toHaveAccessibleName(field)
+        await user.click(within(group).getAllByRole('spinbutton')[0])
+        await user.keyboard('15')
+        // The day is whole, and the focus has gone on to the month: the field is not left yet.
+        expect(within(group).getAllByRole('spinbutton')[1]).toHaveFocus()
+        expect(changeHandler).not.toHaveBeenCalled()
+
+        await user.click(document.body)
+        expect(changeHandler).toHaveBeenCalledExactlyOnceWith(...expected)
+
+        await flushPromises()
+        expect(changeHandler).toHaveBeenCalledTimes(1)
+      })
+
+      // The picker takes back a day its value does not follow, so a date typed faster than the range passed
+      // it on was put together from the old day and month, and a year being typed then dropped it (KOE-1779).
+      it.each([
+        ['in one go', ['15112027'], 0],
+        ['with a pause in the year', ['15112', '027'], 200],
+        ['with a pause before the year', ['1511', '2027'], 200],
+      ])('reports a whole date typed over another %s', async (_, parts, pause) => {
+        const changeHandler = vi.fn()
+        const { user } = renderWithUserEvents(
+          <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
+            <StatefulDateRange end={null} endLabel="end" onChange={changeHandler} start={oct(10)} startLabel="start" />
+          </LocalizationProvider>,
+          undefined,
+          { advanceTimers: vi.advanceTimersByTime }
+        )
+        const group = screen.getByRole('group', { name: 'start' })
+
+        await user.click(within(group).getAllByRole('spinbutton')[0])
+        for (const part of parts) {
+          await user.keyboard(part)
+          act(() => {
+            vi.advanceTimersByTime(pause)
+          })
+        }
+        await user.click(document.body)
+
+        expect(changeHandler).toHaveBeenLastCalledWith('2027-11-15', null)
+        expect(group).toHaveTextContent('15.11.2027')
+        for (const [start] of changeHandler.mock.calls) {
+          expect(['2026-10-15', '2026-11-15', '2027-11-15']).toContain(start)
+        }
+      })
+
+      it('reports no year still being typed as focus leaves the field (KOE-1481)', async () => {
+        const changeHandler = vi.fn()
+        const { startInput, user } = renderComponent({
+          end: null,
+          endLabel: 'end',
+          onChange: changeHandler,
+          start: oct(10),
+          startLabel: 'start',
+        })
+
+        await user.click(within(startInput).getAllByRole('spinbutton')[2])
+        await user.keyboard('2')
+        await user.click(document.body)
+        await flushPromises()
+
+        expect(changeHandler).not.toHaveBeenCalled()
+      })
+
+      it('reports a day picked in the calendar at once', async () => {
+        const changeHandler = vi.fn()
+        const { startCalendar, user } = renderComponent({
+          end: null,
+          endLabel: 'end',
+          onChange: changeHandler,
+          start: oct(1),
+          startLabel: 'start',
+        })
+
+        await user.click(startCalendar)
+        await screen.findByRole('dialog', { hidden: false })
+        await user.click(screen.getByRole('gridcell', { name: '15' }))
+        expect(changeHandler).toHaveBeenCalledExactlyOnceWith(oct(15), null)
+
+        await flushPromises()
+        expect(changeHandler).toHaveBeenCalledTimes(1)
       })
 
       // A bound is a whole day, both ends included: no time of day can push a typed day out (KOE-1538).
