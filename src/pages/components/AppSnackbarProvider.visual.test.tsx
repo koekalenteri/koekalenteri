@@ -26,6 +26,7 @@ const Notices = () => {
 
 // The snackbars are position: fixed; the frame's transform makes it their containing block, so they
 // land inside the fixed-width, opaque frame the screenshot is taken of.
+// `domRoot={undefined}` keeps them in the frame; the app renders them at the end of the body.
 const Frame = ({ children }: { readonly children: React.ReactNode }) => (
   <div data-testid="visual-root" style={{ background: '#fff', height: 264, transform: 'translateZ(0)', width: 420 }}>
     {children}
@@ -39,7 +40,7 @@ it('shows each notice variant in a colour its text can be read on', async () => 
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <Frame>
-        <AppSnackbarProvider autoHideDuration={null} maxSnack={notices.length}>
+        <AppSnackbarProvider autoHideDuration={null} domRoot={undefined} maxSnack={notices.length}>
           <Notices />
         </AppSnackbarProvider>
       </Frame>
