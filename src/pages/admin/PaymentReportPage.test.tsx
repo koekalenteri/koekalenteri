@@ -553,6 +553,26 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     expect(getSettlementReport).toHaveBeenCalledTimes(2)
   })
 
+  it('waits, and cannot be asked again, while the request is unanswered', async () => {
+    vi.mocked(requestSettlementReport).mockReturnValue(new Promise(() => {}))
+    const { press } = await renderSettlements()
+
+    await press('fetch')
+
+    expect(said('waiting')).toBeInTheDocument()
+    expect(button('fetch')).not.toBeInTheDocument()
+  })
+
+  it('says that the fees of the rows are rounded when they have parts of a cent', async () => {
+    vi.mocked(getSettlementReport).mockResolvedValue(received(undefined, 14.4))
+    const { press } = await renderSettlements()
+
+    await press('fetch')
+
+    expect(said('notes.rounding')).toBeInTheDocument()
+    expect(said('notes.exactFees')).not.toBeInTheDocument()
+  })
+
   it('looks for a minute, says that the report has not come yet, and looks again when asked', async () => {
     vi.mocked(getSettlementReport).mockResolvedValue(standing(requested))
     const { press } = await renderSettlements()
