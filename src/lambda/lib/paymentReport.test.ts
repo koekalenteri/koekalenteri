@@ -1,4 +1,4 @@
-import type { JsonPaymentTransaction, JsonRefundTransaction, JsonRegistration } from '../../types'
+import type { JsonPaymentTransaction, JsonRefundTransaction, JsonRegistration, JsonSettlementRecord } from '../../types'
 import { vi } from 'vitest'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
@@ -7,6 +7,7 @@ const mockReadEvent = vi.fn()
 const mockReadEventRegistrations = vi.fn()
 const mockReadRegistration = vi.fn()
 const mockReadSettledTransactions = vi.fn()
+const mockReadSettlement = vi.fn()
 const mockReadTransactionsByReference = vi.fn()
 
 vi.doMock('./repositories/eventRepository', () => ({ readEvent: mockReadEvent }))
@@ -14,6 +15,7 @@ vi.doMock('./repositories/registrationRepository', () => ({
   readEventRegistrations: mockReadEventRegistrations,
   readRegistration: mockReadRegistration,
 }))
+vi.doMock('./repositories/settlementRepository', () => ({ readSettlement: mockReadSettlement }))
 vi.doMock('./repositories/transactionRepository', () => ({
   readSettledTransactions: mockReadSettledTransactions,
   readTransactionsByReference: mockReadTransactionsByReference,
@@ -483,5 +485,168 @@ describe('getEventPaymentReport', () => {
     mockReadTransactionsByReference.mockResolvedValue(undefined)
 
     await expect(getEventPaymentReport(event)).rejects.toThrow("Transactions of 'event-1:reg-1' were not read")
+  })
+})
+
+describe('the settlement and the fee of a row (KOE-1527)', () => {
+  const event = asJsonConfirmedEvent({ id: 'event-1', name: 'Kevätkoe', organizer: { id: 'club-1' } })
+  const settledIn = (settlementId: string, organizerId = 'club-1') => ({ settlement: { organizerId, settlementId } })
+  const paidOn = (settledAt: string | null, settlementReference: string | null = null) => ({
+    createdAt: '2026-06-01T03:00:00.000Z',
+    settledAt,
+    settlementReference,
+  })
+  const record = (
+    settlementId: string,
+    transactions: JsonSettlementRecord['transactions'],
+    overrides: Partial<JsonSettlementRecord> = {}
+  ): JsonSettlementRecord => ({
+    ...paidOn('2026-06-02', 'RF123'),
+    merchantId: '695874',
+    organizerId: 'club-1',
+    receivedAt: '2026-06-03T09:00:00.000Z',
+    settlementId,
+    transactions,
+    ...overrides,
+  })
+
+  /** The settlement table, by its whole key. */
+  const storeSettlements = (...stored: JsonSettlementRecord[]) =>
+    mockReadSettlement.mockImplementation(async (organizerId: string, settlementId: string) =>
+      stored.find((row) => row.organizerId === organizerId && row.settlementId === settlementId)
+    )
+
+  /** Both reports of the club's one event, which holds everything of May. */
+  const reports = {
+    event: () => getEventPaymentReport(event),
+    month: () => getPaymentReport('club-1', '2026-05'),
+  }
+  const settlementsOf = async (report: keyof typeof reports) =>
+    (await reports[report]()).rows.map(({ fee, settlement, transactionId }) => ({ fee, settlement, transactionId }))
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    const entry = asJsonRegistration({ dog: { name: 'Rekku' }, eventId: 'event-1', id: 'reg-1' })
+    mockReadEvent.mockResolvedValue(event)
+    mockReadEventRegistrations.mockResolvedValue([entry])
+    mockReadRegistration.mockResolvedValue(entry)
+  })
+
+  describe.each(['month', 'event'] as const)("in the %s's report", (report) => {
+    it('are of its own transaction, by the id, and each settlement is read once', async () => {
+      storeTransactions(
+        payment(settledIn('678')),
+        payment({ ...settledIn('678'), statusAt: '2026-05-11T10:00:00.000Z', transactionId: 'payment-2' }),
+        payment({ ...settledIn('678'), statusAt: '2026-05-11T11:00:00.000Z', transactionId: 'payment-3' }),
+        refund({ ...settledIn('679'), statusAt: '2026-05-12T10:00:00.000Z' })
+      )
+      storeSettlements(
+        record('678', [
+          { amount: 5000, fee: 135, transactionId: 'payment-2' },
+          { amount: 5000, fee: 0, transactionId: 'payment-3' },
+          { amount: 5000, fee: 55.5, transactionId: 'payment-1' },
+        ]),
+        record('679', [{ amount: -4500, transactionId: 'refund-1' }], paidOn(null))
+      )
+
+      await expect(settlementsOf(report)).resolves.toEqual([
+        { fee: 55.5, settlement: paidOn('2026-06-02', 'RF123'), transactionId: 'payment-1' },
+        { fee: 135, settlement: paidOn('2026-06-02', 'RF123'), transactionId: 'payment-2' },
+        { fee: 0, settlement: paidOn('2026-06-02', 'RF123'), transactionId: 'payment-3' },
+        { fee: undefined, settlement: paidOn(null), transactionId: 'refund-1' },
+      ])
+      expect(mockReadSettlement).toHaveBeenCalledTimes(2)
+    })
+
+    it('are of the settlement a payment was in first, when it is in a later one too', async () => {
+      storeTransactions(payment(settledIn('678')), payment({ ...settledIn('679'), transactionId: 'payment-2' }))
+      storeSettlements(
+        record('678', [{ amount: 5000, fee: 55, transactionId: 'payment-1' }]),
+        record('679', [
+          { amount: 5000, fee: 99, transactionId: 'payment-1' },
+          { amount: 5000, fee: 60, transactionId: 'payment-2' },
+        ])
+      )
+
+      expect((await settlementsOf(report)).map(({ fee }) => fee)).toEqual([55, 60])
+    })
+
+    it("are not told of another club's settlement, nor the name it gave, of a payment or its refund", async () => {
+      storeTransactions(
+        payment({ ...settledIn('678', 'club-before'), reportedPayerName: 'MAKSAJA MATTI' }),
+        refund({ statusAt: '2026-05-20T10:00:00.000Z' })
+      )
+      storeSettlements(
+        record('678', [{ amount: 5000, fee: 55, transactionId: 'payment-1' }], { organizerId: 'club-before' })
+      )
+
+      const answered = await reports[report]()
+
+      expect(answered.rows.map(({ payerName, transactionId }) => [transactionId, payerName])).toEqual([
+        ['payment-1', 'Maija Maksaja'],
+        ['refund-1', 'Maija Maksaja'],
+      ])
+      expect(JSON.stringify(answered)).not.toMatch(/MATTI|RF123|"fee"|"settlement"|club-before/)
+      expect(mockReadSettlement).not.toHaveBeenCalled()
+    })
+
+    it("have the name the club's own settlement gave beside them, on the payment and on its refund", async () => {
+      storeTransactions(
+        payment({ ...settledIn('678'), reportedPayerName: 'MAKSAJA MATTI' }),
+        refund({ statusAt: '2026-05-20T10:00:00.000Z' })
+      )
+
+      const { rows } = await reports[report]()
+
+      expect(rows.map(({ reportedPayerName }) => reportedPayerName)).toEqual(['MAKSAJA MATTI', 'MAKSAJA MATTI'])
+    })
+
+    it.each([
+      ['the settlement is not there', undefined],
+      ['the settlement is without the transaction', record('678', [{ fee: 1, transactionId: 'payment-9' }])],
+      ["the settlement's report was never stored", record('678', undefined)],
+    ])('are left out when %s', async (_name, stored) => {
+      storeTransactions(payment())
+      const without = await reports[report]()
+      storeTransactions(payment(settledIn('678')))
+      storeSettlements(...(stored ? [stored] : []))
+
+      await expect(reports[report]()).resolves.toEqual(without)
+      expect(mockReadSettlement).toHaveBeenCalledWith('club-1', '678')
+    })
+
+    it('answer nothing new of a payment in no settlement, and read none', async () => {
+      storeTransactions(payment())
+
+      const [row] = (await reports[report]()).rows
+
+      expect(row).not.toHaveProperty('fee')
+      expect(row).not.toHaveProperty('settlement')
+      expect(mockReadSettlement).not.toHaveBeenCalled()
+    })
+
+    it('fail the report when the read of the settlement fails, rather than look not fetched', async () => {
+      storeTransactions(payment(settledIn('678')))
+      mockReadSettlement.mockRejectedValue(new Error('read failed'))
+
+      await expect(reports[report]()).rejects.toThrow('read failed')
+    })
+  })
+
+  it('logs no name Paytrail reported of a payment whose event or entry is gone', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const reported = { ...settledIn('678'), reportedPayerName: 'MAKSAJA MATTI' }
+    storeTransactions(
+      payment(reported),
+      payment({ ...reported, reference: 'event-gone:reg-7', transactionId: 'payment-lost' })
+    )
+    mockReadEvent.mockImplementation(async (id: string) => (id === 'event-1' ? event : undefined))
+    mockReadRegistration.mockResolvedValue(undefined)
+
+    await reports.month()
+
+    expect(loggedLines(warnSpy)).toHaveLength(2)
+    expect(JSON.stringify(loggedLines(warnSpy))).not.toMatch(/MATTI|Maija/)
+    warnSpy.mockRestore()
   })
 })

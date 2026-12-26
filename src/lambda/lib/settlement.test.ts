@@ -476,14 +476,36 @@ describe('settlement (KOE-1527)', () => {
     })
 
     it('keeps the row of an event that has moved to another club', async () => {
-      store(payment({ reference: 'event-moved:reg-1' }))
+      store(
+        payment({
+          reference: 'event-moved:reg-1',
+          reportedPayerName: 'MAKSAJA MATTI',
+          settlement: { organizerId: 'club-1', settlementId: '678' },
+        })
+      )
       mockReadSettlement.mockResolvedValue(
         receivedReport({ transactions: [{ amount: 4500, fee: 14.4, transactionId: 'payment-1' }] })
       )
 
       const { report } = await getSettlementReport('club-1', '678')
 
-      expect(report).toMatchObject({ rows: [{ event: { id: 'event-moved' } }], unlisted: nothing })
+      expect(report).toMatchObject({
+        rows: [{ event: { id: 'event-moved' }, reportedPayerName: 'MAKSAJA MATTI' }],
+        unlisted: nothing,
+      })
+    })
+
+    it("gives the name the club's own settlement gave, and none that another club's did", async () => {
+      const named = (organizerId: string) =>
+        payment({ reportedPayerName: 'MAKSAJA MATTI', settlement: { organizerId, settlementId: '678' } })
+      const namesOf = async () =>
+        (await getSettlementReport('club-1', '678')).report?.rows.map(({ reportedPayerName }) => reportedPayerName)
+
+      store(refund, named('club-1'))
+      await expect(namesOf()).resolves.toEqual(['MAKSAJA MATTI', 'MAKSAJA MATTI'])
+
+      store(refund, named('club-2'))
+      await expect(namesOf()).resolves.toEqual([undefined, undefined])
     })
 
     it('counts what cannot be a row, with its amount and fee, and logs the ids and no names', async () => {

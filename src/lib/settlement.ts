@@ -13,7 +13,14 @@ import type {
 } from '../types'
 import type { SpreadsheetValue } from './paymentReport'
 import { formatDate } from '../i18n/dates'
-import { euros, paymentReportDataRows, paymentReportTotals } from './paymentReport'
+import {
+  euros,
+  PARTS_OF_CENT,
+  paymentReportDataRows,
+  paymentReportTotals,
+  reportedPayerNotes,
+  settlementName,
+} from './paymentReport'
 import { isRecord } from './typeGuards'
 
 /** One payment or refund of a settlement as Paytrail reports it. Its fields are read, never trusted. */
@@ -52,9 +59,6 @@ export const isOfOtherSettlement = (row: ReportedRow, settlementId: string): boo
 /** The id of the transaction a row is about, or undefined when it names none. */
 export const reportedTransactionId = ({ transactionId }: ReportedRow): string | undefined =>
   typeof transactionId === 'string' && transactionId ? transactionId : undefined
-
-/** Paytrail's fees have parts of a cent, which are kept to a thousandth: rounded row by row, their sum would drift. */
-const PARTS_OF_CENT = 1000
 
 /** Rounds off what floating point adds to a sum of cents. */
 const cleanCents = (cents: number) => Math.round(cents * PARTS_OF_CENT) / PARTS_OF_CENT
@@ -254,19 +258,6 @@ export const settlementTotals = ({
   }
 }
 
-/** A settlement as the reader knows it: by the day the money was paid, and the bank reference when there is one. */
-export const settlementName = (
-  { createdAt, settledAt, settlementReference }: Settlement,
-  t: TFunction<'translation'>
-): string => {
-  const name = settledAt
-    ? t('paymentReport.settlement.name', { date: formatDate(settledAt, 'd.M.yyyy') })
-    : t('paymentReport.settlement.nameUnpaid', { date: formatDate(createdAt, 'd.M.yyyy') })
-  return settlementReference
-    ? t('paymentReport.settlement.nameWithReference', { name, reference: settlementReference })
-    : name
-}
-
 /** When the report on the page and in the spreadsheet came from Paytrail. */
 export const settlementFetchedText = (receivedAt: string, t: TFunction<'translation'>): string =>
   t('paymentReport.settlement.fetchedAt', { time: formatDate(receivedAt, 'dd.MM.yyyy HH:mm') })
@@ -340,10 +331,6 @@ export const settlementNotes = (
 const reportedEuros = ({ amount, reportedAmount }: SettlementReportRow, t: TFunction<'translation'>) =>
   reportedAmount === null ? t('paymentReport.settlement.unreadableAmount') : euros(reportedAmount ?? amount)
 
-/** Paytrail's fee for the sheet with its parts of a cent, and without what a division by 100 may add to them. */
-const feeEuros = ({ fee }: SettlementReportRow): number | undefined =>
-  fee === undefined ? undefined : Math.round(fee * PARTS_OF_CENT) / (100 * PARTS_OF_CENT)
-
 /**
  * A settlement's sheet: the rows, and below them, apart from the data, which settlement it is, the sums and
  * what the page says of them.
@@ -356,10 +343,10 @@ export const settlementSpreadsheetRows = (
 ): SpreadsheetValue[][] => {
   const obstacles = depositObstacleTexts(report, t)
   return [
-    ...paymentReportDataRows(report.rows, t, language, [
-      { header: t('paymentReport.columns.reportedAmount'), value: (row) => reportedEuros(row, t) },
-      { header: t('paymentReport.columns.fee'), value: feeEuros },
-    ]),
+    ...paymentReportDataRows(report.rows, t, language, {
+      amountColumns: [{ header: t('paymentReport.columns.reportedAmount'), value: (row) => reportedEuros(row, t) }],
+      withFees: true,
+    }),
     [],
     [settlementName(settlement, t)],
     ...(settlement.receivedAt ? [[settlementFetchedText(settlement.receivedAt, t)]] : []),
@@ -370,6 +357,6 @@ export const settlementSpreadsheetRows = (
     ]),
     [],
     ...(obstacles.length ? [t('paymentReport.settlement.obstacles.title'), ...obstacles] : []).map((text) => [text]),
-    ...settlementNotes(report, 'exactFees', t).map((text) => [text]),
+    ...[...settlementNotes(report, 'exactFees', t), ...reportedPayerNotes(report.rows, t)].map((text) => [text]),
   ]
 }

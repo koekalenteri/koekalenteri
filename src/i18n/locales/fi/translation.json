@@ -918,7 +918,9 @@
       "provider": "Maksutapa",
       "reference": "Koekalenterin viite",
       "reportedAmount": "Summa Paytrailin mukaan (€)",
+      "reportedPayer": "Maksaja Paytrailin mukaan",
       "settledAt": "Maksun tai palautuksen aika",
+      "settlement": "Tilitys",
       "transactionId": "Paytrailin tapahtumatunnus"
     },
     "download": "Lataa Excel",
@@ -946,10 +948,13 @@
     },
     "month": "Kuukausi",
     "notes": {
+      "feeMissing": "Paytrailin kulu on tyhjä myös silloin, kun sitä ei saatu tilityksen raportista.",
       "panelRefunds": "Paytrailin kauppiaspaneelissa tehdyt palautukset eivät ole raportissa eivätkä summissa.",
       "payer": "Maksaja on ilmoittautumiselle kirjoitettu nimi, ei maksutilin omistaja.",
       "paytrailFees": "Paytrailin omat maksut eivät sisälly summiin.",
-      "refundsInProgress": "Kesken olevat palautukset näkyvät sen kuun raportissa, jolloin ne valmistuvat."
+      "refundsInProgress": "Kesken olevat palautukset näkyvät sen kuun raportissa, jolloin ne valmistuvat.",
+      "reportedPayer": "Sarakkeessa {{column}} on nimi vain, jos maksun tilitys kuuluu raportin yhdistykselle, tilityksen raportti on haettu ja Paytrail on ilmoittanut siinä maksajan nimen. Palautuksen rivillä nimi tulee palautetun maksun tilityksestä. Jos tilinumero pyydettiin sähköpostilla, nimeä ei ole.",
+      "settlementRows": "Tilityksen tiedot ovat vain niillä riveillä, joiden tilitys kuuluu kokeen nykyiselle järjestäjälle ja joiden tilityksen raportti on haettu Paytrailista. Raportin voi hakea ylläpidon sivulla {{page}}, kun valitsee kohdan {{scope}}."
     },
     "payerSource": {
       "current": "Ilmoittautumisen nykyinen maksaja",

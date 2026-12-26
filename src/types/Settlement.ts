@@ -85,6 +85,9 @@ export type DepositObstacle =
 /** Which settlement a payment or refund was in: the key of its row, which has the numbers. */
 export type TransactionSettlement = Pick<JsonSettlementRecord, 'organizerId' | 'settlementId'>
 
+/** What a settlement is named by (`settlementName`). */
+export type SettlementName = Pick<JsonSettlementRecord, 'createdAt' | 'settledAt' | 'settlementReference'>
+
 /**
  * `requested` while the first report is waited for; an ask left unanswered is `new` again after a while.
  * A settlement whose report has come stays `received`, also while a new one is waited for (`requestedAt`).
@@ -92,11 +95,7 @@ export type TransactionSettlement = Pick<JsonSettlementRecord, 'organizerId' | '
 export type SettlementStatus = 'new' | 'received' | 'requested'
 
 /** A club's settlement as the payment report page gets it. */
-export interface Settlement
-  extends Pick<
-    JsonSettlementRecord,
-    'createdAt' | 'receivedAt' | 'settledAt' | 'settlementId' | 'settlementReference'
-  > {
+export interface Settlement extends SettlementName, Pick<JsonSettlementRecord, 'receivedAt' | 'settlementId'> {
   /** Only while a report is waited for. On a `received` settlement it is a new one, to replace the present. */
   requestedAt?: string
   status: SettlementStatus
@@ -104,8 +103,6 @@ export interface Settlement
 
 /** One of our payments or refunds in a settlement, with what Paytrail reported of it. */
 export interface SettlementReportRow extends PaymentReportRow {
-  /** Paytrail's fee in cents, which may have parts of a cent. Absent when it reported none that can be read. */
-  fee?: number
   /** Paytrail's amount in cents where it is not our `amount`, signed alike. Null when it could not be read. */
   reportedAmount?: number | null
 }

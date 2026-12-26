@@ -9,6 +9,8 @@
         - DynamoDBReadPolicy:
             TableName: !Ref EventTable
         - DynamoDBReadPolicy:
+            TableName: !Ref SettlementTable
+        - DynamoDBReadPolicy:
             TableName: !Ref TransactionTable
         - !Ref AuthorizePolicy
       Events:

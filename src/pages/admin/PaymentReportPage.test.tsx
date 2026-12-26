@@ -212,6 +212,109 @@ describe('PaymentReportPage', () => {
     })
   })
 
+  describe('the columns that settlement reports fill in (KOE-1527)', () => {
+    const settlement = { createdAt: '2026-12-01', settledAt: '2026-12-02', settlementReference: 'RF123' }
+    const COLUMNS = ['reportedPayer', 'fee', 'settlement'].map((name) => `paymentReport.columns.${name}`)
+    const NOTES = ['settlementRows page, scope', 'feeMissing', 'reportedPayer column'].map(
+      (name) => `paymentReport.notes.${name}`
+    )
+    const shown = () => ({
+      columns: screen
+        .getAllByRole('columnheader')
+        .map(({ textContent }) => textContent)
+        .filter((name) => COLUMNS.includes(name)),
+      notes: NOTES.filter((note) => screen.queryByText(note)),
+    })
+    /** The header's names, and the texts of each row's cells under them. */
+    const tableTexts = () => {
+      const table = within(screen.getByRole('table', { name: 'paymentReport.title' }))
+      const [, ...rows] = table.getAllByRole('row')
+      return {
+        names: table.getAllByRole('columnheader').map(({ textContent }) => textContent),
+        rows: rows.map((row) => within(row).getAllByRole('cell').map(plainText)),
+      }
+    }
+    const expectCellForEachHeader = () => {
+      const { names, rows } = tableTexts()
+      expect(rows.map((cells) => cells.length)).toEqual([names.length, names.length])
+    }
+
+    it('are not there, nor told of, before any row has a value for them', async () => {
+      await renderPage()
+
+      expect(shown()).toEqual({ columns: [], notes: [] })
+      expectCellForEachHeader()
+    })
+
+    it.each([
+      ['settlement', { settlement }, [COLUMNS[2]], [NOTES[0]]],
+      ['fee', { fee: 35, settlement }, [COLUMNS[1], COLUMNS[2]], [NOTES[0]]],
+      ['name', { reportedPayerName: 'MAKSAJA MATTI' }, [COLUMNS[0]], [NOTES[2]]],
+    ])('are shown with their note when one row has a %s', async (_name, value, columns, notes) => {
+      answerWith([payment, { ...refund, ...value }])
+      await renderPage()
+
+      expect(shown()).toEqual({ columns, notes })
+      expectCellForEachHeader()
+      expect(screen.getByText('paymentReport.notes.payer')).toBeInTheDocument()
+    })
+
+    it('have each value under its own header, beside the typed payer, and the same in the file', async () => {
+      answerWith([payment, { ...refund, fee: 35, reportedPayerName: 'MAKSAJA MATTI', settlement }])
+      const { user } = await renderPage()
+
+      const { names, rows } = tableTexts()
+      const valuesOf = (cells: (string | undefined)[]) =>
+        ['paymentReport.columns.payer', ...COLUMNS].map((name) => cells[names.indexOf(name)])
+      expect(rows.map(valuesOf)).toEqual([
+        ['Maija Maksaja', '', '', ''],
+        [
+          'Uusi MaksajapaymentReport.payerSource.current',
+          'MAKSAJA MATTI',
+          '0,35',
+          'paymentReport.settlement.nameWithReference name, reference',
+        ],
+      ])
+
+      await user.click(screen.getByRole('button', { name: 'paymentReport.download' }))
+      await flushPromises()
+      expect(downloadXlsx).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          rows: expect.arrayContaining([
+            expect.arrayContaining(COLUMNS),
+            expect.arrayContaining([
+              'Uusi Maksaja',
+              'MAKSAJA MATTI',
+              0.35,
+              'paymentReport.settlement.nameWithReference name, reference',
+            ]),
+            ['paymentReport.notes.settlementRows page, scope'],
+          ]),
+        })
+      )
+    })
+
+    it('tell a fee of nothing as zero, not as a missing one', async () => {
+      answerWith([{ ...payment, fee: 0, settlement }, refund])
+      await renderPage()
+
+      const { names, rows } = tableTexts()
+      expect(rows.map((cells) => cells[names.indexOf('paymentReport.columns.fee')])).toEqual(['0,00', ''])
+    })
+
+    it('do not add the fees up', async () => {
+      answerWith([{ ...payment, fee: 35, settlement }])
+      await renderPage()
+
+      expect(totalLines()).toEqual([
+        'paymentReport.totals.payments (1)50,00 €',
+        'paymentReport.totals.refunds (0)0,00 €',
+        'paymentReport.totals.net50,00 €',
+        'paymentReport.totals.handlingCost0,00 €',
+      ])
+    })
+  })
+
   it('says so when the file could not be made', async () => {
     const error = new Error('chunk failed')
     vi.mocked(downloadXlsx).mockRejectedValueOnce(error)
@@ -876,6 +979,27 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     ])
   })
 
+  it('shows the name Paytrail reported in a column of its own, only when there is one', async () => {
+    const named = received()
+    if (named.report) named.report.rows = [{ ...payment, reportedPayerName: 'MAKSAJA MATTI' }, refund]
+    vi.mocked(getSettlementReport).mockResolvedValueOnce(received()).mockResolvedValue(named)
+    const { press } = await renderSettlements()
+    await press('fetch')
+
+    expect(screen.getByText('Maija Maksaja')).toBeInTheDocument()
+    expect(screen.queryByText('paymentReport.columns.reportedPayer')).not.toBeInTheDocument()
+    expect(screen.queryByText('paymentReport.notes.reportedPayer column')).not.toBeInTheDocument()
+
+    await press('fetchAgain')
+
+    expect(screen.getByText('Maija Maksaja')).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'MAKSAJA MATTI' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'paymentReport.columns.reportedPayer' })).toBeInTheDocument()
+    expect(screen.getByText('paymentReport.notes.payer')).toBeInTheDocument()
+    expect(screen.getByText('paymentReport.notes.reportedPayer column')).toBeInTheDocument()
+    expect(screen.queryByText('paymentReport.columns.settlement')).not.toBeInTheDocument()
+  })
+
   it('shows a report without fees, names or references', async () => {
     const report = received()
     const bare = { ...payment, bankReference: undefined, handlerName: undefined, payerName: undefined }
@@ -890,6 +1014,7 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     await press('fetch')
 
     expect(screen.getByText('Testikoira')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'paymentReport.columns.fee' })).toBeInTheDocument()
     expect(settlementTotals()).toContain('paymentReport.settlement.totals.feespaymentReport.settlement.noSum')
   })
 

@@ -14,6 +14,7 @@ import { LambdaError } from './lambda'
 import { logger } from './log'
 import { readEvent } from './repositories/eventRepository'
 import { readEventRegistrations, readRegistration } from './repositories/registrationRepository'
+import { readSettlement } from './repositories/settlementRepository'
 import { readSettledTransactions, readTransactionsByReference } from './repositories/transactionRepository'
 
 /** How many of a report's rows or entries are worked on at once, each with one or two reads of its own. */
@@ -68,11 +69,12 @@ const readReferenceTransactions = async (reference: string) => {
 type ReportLogFields = Record<string, string>
 
 /**
- * The transactions as rows, in the order given, and those whose event is missing: such a one cannot be a
- * row. The entries are read, and rows made, only of the events `isOwn` accepts. A row whose registration
- * is missing says so. Both kinds of missing are logged by their ids for tracing.
+ * The transactions as rows of the club's report, in the order given, and those whose event is missing: such a
+ * one cannot be a row. The entries are read, and rows made, only of the events `isOwn` accepts. A row whose
+ * registration is missing says so. Both kinds of missing are logged by their ids for tracing.
  */
 export const listPaymentReportRows = async (
+  organizerId: string,
   settled: SettledTransaction[],
   logFields: ReportLogFields,
   isOwn: (event: JsonDogEvent) => boolean = () => true
@@ -99,6 +101,7 @@ export const listPaymentReportRows = async (
   const rows = await mapWithConcurrency(own, READ_CONCURRENCY, async ({ event, transaction }) =>
     toPaymentReportRow({
       event,
+      organizerId,
       refundedPayment: await refundedPaymentOf(transaction),
       registration: await registrationOf(transaction.reference),
       transaction,
@@ -120,6 +123,33 @@ export const listPaymentReportRows = async (
 }
 
 /**
+ * The rows with the settlement each was paid in and Paytrail's fee of it, where that settlement's report has
+ * come (KOE-1527). The money of an event that has changed organizer was paid to the earlier club, whose
+ * settlement is not told to the present one. A settlement that is not there, or no longer has the
+ * transaction, leaves the row as it is.
+ */
+const withSettlements = async (
+  organizerId: string,
+  rows: PaymentReportRow[],
+  transactions: SettledTransaction[]
+): Promise<PaymentReportRow[]> => {
+  const settlementOf = new Map(transactions.map(({ settlement, transactionId }) => [transactionId, settlement]))
+  const readOwnSettlement = readOnce((settlementId) => readSettlement(organizerId, settlementId))
+
+  return mapWithConcurrency(rows, READ_CONCURRENCY, async (row) => {
+    const paidIn = settlementOf.get(row.transactionId)
+    if (paidIn?.organizerId !== organizerId) return row
+
+    const stored = await readOwnSettlement(paidIn.settlementId)
+    const reported = stored?.transactions?.find(({ transactionId }) => transactionId === row.transactionId)
+    if (!stored || !reported) return row
+
+    const { createdAt, settledAt, settlementReference } = stored
+    return { ...row, fee: reported.fee, settlement: { createdAt, settledAt, settlementReference } }
+  })
+}
+
+/**
  * The club's payments and refunds settled in the month (`yyyy-MM`, in Finnish time), in the order they
  * settled (KOE-1527). A row is the club's when the event's organizer is the club now: money paid before
  * an event changed organizer is listed by the new one. The month's rows of every club are read, so the
@@ -136,13 +166,19 @@ export const getPaymentReport = async (organizerId: string, month: string): Prom
     dayEnd(days.last, TIME_ZONE).toISOString()
   )
   const { eventMissing, rows } = await listPaymentReportRows(
+    organizerId,
     settled,
     { month },
     (event) => event.organizer.id === organizerId
   )
 
   const refunds = eventMissing.filter(({ type }) => type === 'refund').length
-  return { eventMissing: { payments: eventMissing.length - refunds, refunds }, month, organizerId, rows }
+  return {
+    eventMissing: { payments: eventMissing.length - refunds, refunds },
+    month,
+    organizerId,
+    rows: await withSettlements(organizerId, rows, settled),
+  }
 }
 
 /** `hasMoneyMoved` for a row as read, which then is a `SettledTransaction`. */
@@ -157,18 +193,27 @@ export const isSettledTransaction = (transaction: JsonTransaction): transaction 
 export const getEventPaymentReport = async (event: JsonDogEvent): Promise<EventPaymentReport> => {
   const registrations = await readEventRegistrations(event.id)
 
-  const rows = await mapWithConcurrency(registrations, READ_CONCURRENCY, async (registration) => {
+  const entries = await mapWithConcurrency(registrations, READ_CONCURRENCY, async (registration) => {
     const transactions = await readReferenceTransactions(`${event.id}:${registration.id}`)
-    return transactions.filter(isSettledTransaction).map((transaction) =>
+    const settled = transactions.filter(isSettledTransaction)
+    const rows = settled.map((transaction) =>
       toPaymentReportRow({
         event,
+        organizerId: event.organizer.id,
         refundedPayment: transaction.type === 'refund' ? findRefundedPayment(transaction, transactions) : undefined,
         registration,
         transaction,
       })
     )
+    return { rows, settled }
   })
 
+  const rows = await withSettlements(
+    event.organizer.id,
+    entries.flatMap((entry) => entry.rows),
+    entries.flatMap((entry) => entry.settled)
+  )
   // ISO instants, which sort as text.
-  return { eventId: event.id, rows: rows.flat().sort((a, b) => a.settledAt.localeCompare(b.settledAt)) }
+  rows.sort((a, b) => a.settledAt.localeCompare(b.settledAt))
+  return { eventId: event.id, rows }
 }

@@ -125,6 +125,23 @@ describe('EventPaymentReportPage', () => {
     expect(screen.queryByText('paymentReport.notes.refundsInProgress')).not.toBeInTheDocument()
   })
 
+  it('shows the settlement, the fee and the name Paytrail reported where a row has them (KOE-1527)', async () => {
+    const settlement = { createdAt: '2026-08-01', settledAt: '2026-08-04', settlementReference: null }
+    const HEADERS = ['reportedPayer', 'settlement', 'fee'].map((name) => `paymentReport.columns.${name}`)
+    const { unmount } = await renderPage()
+    for (const name of HEADERS) expect(screen.queryByText(name)).not.toBeInTheDocument()
+    unmount()
+
+    answerWith([{ ...payment, fee: 55, reportedPayerName: 'MAKSAJA MATTI', settlement }, refund])
+    await renderPage()
+
+    for (const name of HEADERS) expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'MAKSAJA MATTI' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'paymentReport.settlement.name date' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '0,55' })).toBeInTheDocument()
+    expect(screen.getByText('paymentReport.notes.settlementRows page, scope')).toBeInTheDocument()
+  })
+
   it("downloads the rows in a file named after the event's day and type", async () => {
     const { user } = await renderPage()
 

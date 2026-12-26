@@ -15,7 +15,7 @@ covers:
   - src/lambda/GetSettlementsFunction/**
   - src/lambda/GetSettlementReportFunction/**
   - src/lambda/RequestSettlementReportFunction/**
-sourceHash: 79149d
+sourceHash: e4e7c5
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -66,11 +66,34 @@ The handling fees have a line of their own because they are no transaction of th
 in with the payment. Paytrail's own fees are in none of the sums: Paytrail deducts them from what it
 pays out.
 
+The report of one settlement can be fetched from Paytrail, as told at the end of the page. Once it has been
+fetched, the month's report tells three things more on the rows of its payments and refunds:
+
+- *{t:paymentReport.columns.settlement}* says which settlement the money was in. A settlement is known by its
+  day of payment and its reference. If the report was fetched before Paytrail gave the day of payment, the row
+  has the day the settlement was created, and fetching the report again updates it. If the same payment is in
+  two settlements, the row has the one whose report was fetched first.
+- *{t:paymentReport.columns.fee}* is the fee Paytrail has reported for the transaction. It is empty if the
+  report did not give it. The page rounds the fee to a cent, and the Excel file does not round it.
+- *{t:paymentReport.columns.reportedPayer}* is the payer's name, if Paytrail has given it.
+
+On other rows these are empty. The exception is a refund whose own settlement report has not been fetched: its
+row may still have the payer's name from the refunded payment's settlement. The columns are shown only if some
+row has a value for them. The fees are not added up, because the sum would lack the fees of the settlements whose
+report has not been fetched. If the trial's organizer has been changed, the new organizer's report does not show
+the earlier organizer's settlement, its fee or the payer's name given in it.
+
 ## Whose name is the payer's
 
-*{t:paymentReport.columns.payer}* is the name typed on the entry. It is not the account holder's name,
-which Koekalenteri does not know: if the fee was paid from another person's account, Paytrail's report
-may show a different name. Look for the same payment or refund by its reference, amount and time then.
+*{t:paymentReport.columns.payer}* is the name typed on the entry. It is not the account holder's name: if
+the fee was paid from another person's account, Paytrail's report may show a different name. Look for the
+same payment or refund by its reference, amount and time then.
+
+If Paytrail has given the payer's name, it is in a column of its own,
+*{t:paymentReport.columns.reportedPayer}*. The name comes from the report of the payment's settlement, so the
+column is also empty when that report has not been fetched or the settlement was paid to another club. A refund's
+row has the name of the refunded payment's payer, but the column is empty if the account number was asked for by
+email.
 
 A refund's row names the payer of the refunded payment. If Paytrail asked for an account number by
 email for the refund, the row names the person it was asked from.
@@ -132,8 +155,10 @@ Sometimes the line *{t:paymentReport.settlement.totals.deposit}* says
 page tells the reasons. See the settlement's sum in Paytrail's settlement report in that case. The line
 *{t:paymentReport.settlement.totals.fees}* says the same if no fee could be read from the report.
 
-The table is the same as in the month's report, with the column *{t:paymentReport.columns.fee}* added. The
-fee is empty if Paytrail has not reported it.
+The table has the same details as the month's report, but it always has the column
+*{t:paymentReport.columns.fee}*, and never the column *{t:paymentReport.columns.settlement}*, because every row
+is of the same settlement.
+The fee is empty if Paytrail has not reported it.
 
 - If Paytrail's amount is not the same as Koekalenteri's, the row shows both. The settlement's totals then use
   Paytrail's amount.
@@ -165,8 +190,9 @@ sees the report.
 !shot[EventPaymentReportPage/event-payment-report] One trial's payment report
 
 The report has all the completed payments and refunds of the trial in order of time, those of cancelled
-and unfinished entries too. The rows, the payers' names and the Excel file are like those of the month's
-report, and the totals are the whole trial's. A refund in progress comes to the report when it completes.
+and unfinished entries too. The rows, the settlements, the payers' names and the Excel file are like those
+of the month's report, and the totals are the whole trial's. A refund in progress comes to the report when it
+completes.
 
 The report is gathered from the trial's entries. If an entry is no longer in Koekalenteri, its payment
 or refund is not in the trial's report or its totals. It is in the club's monthly report, where its row

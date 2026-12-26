@@ -233,7 +233,7 @@ const listTransactions = async (
 ): Promise<Pick<SettlementReportContent, 'rows' | 'unlisted'>> => {
   const stored = await readTransactions<JsonTransaction>(reported.map(({ transactionId }) => transactionId))
   const settled = stored.filter(isSettledTransaction).sort((a, b) => a.statusAt.localeCompare(b.statusAt))
-  const { rows } = await listPaymentReportRows(settled, settlement)
+  const { rows } = await listPaymentReportRows(settlement.organizerId, settled, settlement)
 
   const settledIds = new Set(settled.map(({ transactionId }) => transactionId))
   const unsettled = reported.filter(({ transactionId }) => !settledIds.has(transactionId))

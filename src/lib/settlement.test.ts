@@ -7,7 +7,6 @@ import {
   isSettlementReport,
   readSettlementReport,
   reportedTransactionId,
-  settlementName,
   settlementNotes,
   settlementSpreadsheetRows,
   settlementTotalLines,
@@ -421,24 +420,6 @@ describe('settlement (KOE-1527)', () => {
     })
     const notListed = { unknown: { amount: -1000, count: 1, fee: 0 }, unlisted: { amount: 3000, count: 2, fee: 100 } }
 
-    it.each([
-      ['its day', { settledAt: '2026-12-02', settlementReference: null }, 'Maksettu 2.12.2026'],
-      [
-        'its day and reference',
-        { settledAt: '2026-12-02', settlementReference: 'RF123' },
-        'Maksettu 2.12.2026, viite RF123',
-      ],
-      [
-        'the day it was made',
-        { settledAt: null, settlementReference: null },
-        'Luotu 1.12.2026, maksupäivä ei tiedossa',
-      ],
-    ])('settlementName names a settlement by %s', (_name, known, expected) => {
-      const settlement: Settlement = { createdAt: '2026-12-01', settlementId: '1', status: 'new', ...known }
-
-      expect(settlementName(settlement, fi)).toBe(expected)
-    })
-
     it('settlementTotalLines add up to the deposit, with the transactions that are not listed', () => {
       const lines = settlementTotalLines(report(notListed), fi)
 
@@ -580,6 +561,26 @@ describe('settlement (KOE-1527)', () => {
         [expect.stringContaining('Vertaa laskettua tilitystä')],
         ['Rivien kulut ovat tarkkoja, ja summa on pyöristetty senttiin.'],
       ])
+    })
+
+    it('settlementSpreadsheetRows keep the column of the fee when no row has one', () => {
+      const rows = report().rows.map((row) => ({ ...row, fee: undefined }))
+      const [header, ...data] = settlementSpreadsheetRows(paid, report({ rows }), fi, 'fi')
+      const column = header.indexOf('Paytrailin kulu (€)')
+
+      expect(column).toBeGreaterThan(-1)
+      expect(data.slice(0, rows.length).map((row) => row[column])).toEqual([undefined, undefined])
+    })
+
+    it('settlementSpreadsheetRows have the name Paytrail reported only when there is one', () => {
+      const [payment, refunded] = report().rows
+      const named = report({ rows: [{ ...payment, reportedPayerName: 'MAKSAJA MATTI' }, refunded] })
+      const [header, first, second, ...rest] = settlementSpreadsheetRows(paid, named, fi, 'fi')
+      const column = header.indexOf('Maksaja Paytrailin mukaan')
+
+      expect([first[column], second[column]]).toEqual(['MAKSAJA MATTI', undefined])
+      expect(rest.at(-1)).toEqual([expect.stringMatching(/^Sarakkeessa Maksaja Paytrailin mukaan on nimi vain/)])
+      expect(settlementSpreadsheetRows(paid, report(), fi, 'fi')[0]).not.toContain('Maksaja Paytrailin mukaan')
     })
 
     it("settlementSpreadsheetRows give Paytrail's differing amount beside ours, and the reasons for no deposit", () => {

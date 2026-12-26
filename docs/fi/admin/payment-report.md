@@ -65,12 +65,33 @@ Käsittelykulut ovat omalla rivillään, koska ne eivät ole erillinen tilitapah
 maksun mukana. Paytrailin omat maksut eivät ole mukana missään summassa: Paytrail vähentää ne
 tilityksestä.
 
+Yksittäisen tilityksen raportin voi hakea Paytrailista, ja siitä kerrotaan sivun lopussa. Kun se on haettu,
+kuukauden raportissa on sen maksujen ja palautusten riveillä kolme tietoa lisää:
+
+- *{t:paymentReport.columns.settlement}* kertoo, missä tilityksessä raha oli. Tilityksen tuntee
+  maksupäivästä ja viitteestä. Jos raportti haettiin ennen kuin Paytrail antoi maksupäivän, rivillä on
+  tilityksen luontipäivä, ja raportin hakeminen uudelleen päivittää sen. Jos sama maksu on kahdessa
+  tilityksessä, rivillä on se, jonka raportti haettiin ensin.
+- *{t:paymentReport.columns.fee}* on kulu, jonka Paytrail on ilmoittanut tapahtumalle. Se on tyhjä, jos sitä
+  ei saatu raportista. Sivulla kulu on pyöristetty senttiin, Excel-tiedostossa sitä ei ole pyöristetty.
+- *{t:paymentReport.columns.reportedPayer}* on maksajan nimi, jos Paytrail on antanut sen.
+
+Muilla riveillä nämä ovat tyhjiä. Poikkeus on palautus, jonka omaa tilitysraporttia ei ole haettu: sen rivillä
+voi silti olla maksajan nimi palautetun maksun tilityksestä. Sarakkeet näkyvät vain, jos jollakin rivillä on
+niihin tieto. Kuluja ei lasketa yhteen, koska summasta puuttuisivat niiden tilitysten kulut, joiden raporttia ei
+ole haettu. Jos kokeen järjestäjä on vaihdettu, uuden järjestäjän raportissa ei näy edellisen järjestäjän
+tilitystä, sen kulua eikä siinä annettua maksajan nimeä.
+
 ## Kenen nimi on maksajana
 
 *{t:paymentReport.columns.payer}* on nimi, joka on kirjoitettu ilmoittautumiselle. Se ei ole
-maksutilin omistajan nimi, eikä Koekalenteri tiedä sitä: jos koemaksu on maksettu toisen henkilön
-tililtä, Paytrailin raportissa voi olla eri nimi. Etsi silloin sama maksu tai palautus viitteen, summan
-ja ajan perusteella.
+maksutilin omistajan nimi: jos koemaksu on maksettu toisen henkilön tililtä, Paytrailin raportissa voi
+olla eri nimi. Etsi silloin sama maksu tai palautus viitteen, summan ja ajan perusteella.
+
+Jos Paytrail on antanut maksajan nimen, se on omassa sarakkeessaan
+*{t:paymentReport.columns.reportedPayer}*. Nimi tulee maksun tilityksen raportista, joten sarake on tyhjä
+myös silloin, kun raporttia ei ole haettu tai tilitys on maksettu toiselle yhdistykselle. Palautuksen rivillä
+on palautetun maksun maksajan nimi, mutta jos tilinumero pyydettiin sähköpostilla, sarake on tyhjä.
 
 Palautuksen rivillä on palautetun maksun maksaja. Jos Paytrail on pyytänyt palautusta varten
 tilinumeron sähköpostilla, rivillä on se henkilö, jolta tilinumero pyydettiin.
@@ -131,8 +152,9 @@ Joskus rivillä *{t:paymentReport.settlement.totals.deposit}* lukee
 ja sivu kertoo syyt. Katso tilityksen summa siinä tapauksessa Paytrailin tilitysraportista. Rivillä
 *{t:paymentReport.settlement.totals.fees}* lukee samoin, jos raportista ei saanut yhtään kulua.
 
-Taulukko on sama kuin kuukauden raportissa, mutta siinä on lisäksi sarake
-*{t:paymentReport.columns.fee}*. Kulu on tyhjä, jos Paytrail ei ole ilmoittanut sitä.
+Taulukossa ovat samat tiedot kuin kuukauden raportissa, mutta sarake *{t:paymentReport.columns.fee}* on siinä
+aina, eikä siinä ole saraketta *{t:paymentReport.columns.settlement}*, koska kaikki rivit ovat samasta tilityksestä.
+Kulu on tyhjä, jos Paytrail ei ole ilmoittanut sitä.
 
 - Jos Paytrailin summa on eri kuin Koekalenterin, rivillä näkyvät molemmat. Tilityksen summissa on silloin
   Paytrailin summa.
@@ -163,7 +185,7 @@ ei ole tätä painiketta. Raportin näkevät ne, joilla on rooli kokeen nykyises
 !shot[EventPaymentReportPage/event-payment-report] Yhden kokeen maksuraportti
 
 Raportissa ovat kokeen kaikki toteutuneet maksut ja palautukset aikajärjestyksessä, myös perutuilta
-ja kesken jääneiltä ilmoittautumisilta. Rivit, maksajien nimet ja Excel-tiedosto ovat samanlaiset kuin
+ja kesken jääneiltä ilmoittautumisilta. Rivit, tilitykset, maksajien nimet ja Excel-tiedosto ovat samanlaiset kuin
 kuukauden raportissa, ja summat ovat koko kokeen summat. Kesken oleva palautus tulee raporttiin, kun se
 valmistuu.
 
