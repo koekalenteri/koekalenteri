@@ -21,6 +21,22 @@ const Form = ({ onChange, open }: FormProps) => (
   </>
 )
 
+interface GroupFieldProps extends FieldProps {
+  readonly flushOnBlur: true | 'group'
+}
+
+/** A field of several elements, as a date's day, month and year are. */
+const GroupField = ({ flushOnBlur, onChange }: GroupFieldProps) => {
+  const debounced = useDebouncedCallback(onChange, 300, { flushOnBlur })
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: the picker's field carries the role as an attribute
+    <div role="group">
+      <input aria-label="field" onChange={(e) => debounced(e.target.value)} />
+      <input aria-label="second part" />
+    </div>
+  )
+}
+
 const type = (value: string) => {
   const field = screen.getByRole('textbox', { name: 'field' })
   field.focus()
@@ -54,6 +70,36 @@ describe('useDebouncedCallback', () => {
 
     act(() => vi.advanceTimersByTime(300))
     expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  // KOE-1779: moving from the day to the month is not leaving the date.
+  it('waits while focus moves inside the group, and delivers once when it leaves the group', () => {
+    const onChange = vi.fn()
+    render(
+      <>
+        <button type="button">next</button>
+        <GroupField flushOnBlur="group" onChange={onChange} />
+      </>
+    )
+    type('a')
+
+    act(() => screen.getByRole('textbox', { name: 'second part' }).focus())
+    expect(onChange).not.toHaveBeenCalled()
+
+    act(() => screen.getByRole('button', { name: 'next' }).focus())
+    expect(onChange).toHaveBeenCalledWith('a')
+
+    act(() => vi.advanceTimersByTime(300))
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('delivers when focus moves on inside a group the field only happens to be in', () => {
+    const onChange = vi.fn()
+    render(<GroupField flushOnBlur onChange={onChange} />)
+    type('a')
+
+    act(() => screen.getByRole('textbox', { name: 'second part' }).focus())
+    expect(onChange).toHaveBeenCalledWith('a')
   })
 
   // The timer goes with the field: only a focusout delivers the value then.
