@@ -22,6 +22,8 @@ const renderAt = async (height: number, rows?: typeof manyRows) => {
 }
 
 const shownRows = (range: string) => page.getByText(range, { exact: true })
+const nextPage = page.getByRole('button', { name: 'Go to next page' })
+const previousPage = page.getByRole('button', { name: 'Go to previous page' })
 
 describe('StyledDataGrid with autoPageSize', () => {
   it.each([
@@ -47,31 +49,32 @@ describe('StyledDataGrid with autoPageSize', () => {
 
     await screen.rerender(<Grid height={900} />)
     await expect.element(shownRows('1–28 of 250')).toBeVisible()
+    expect(previousPage.element()).toHaveProperty('disabled', true)
   })
 
   it('pages through the rows in a window taller than a page', async () => {
     await renderAt(3200)
 
-    const next = page.getByRole('button', { name: 'Go to next page' })
-    await userEvent.click(next)
+    await userEvent.click(nextPage)
     await expect.element(shownRows('101–200 of 250')).toBeVisible()
     await expect.element(page.getByText('Koe 101', { exact: true })).toBeVisible()
-    await userEvent.click(next)
+    await userEvent.click(nextPage)
     await expect.element(shownRows('201–250 of 250')).toBeVisible()
-    await expect.element(next).toBeDisabled()
+    await expect.element(nextPage).toBeDisabled()
+    expect(previousPage.element()).toHaveProperty('disabled', false)
   })
 
   it('keeps to the last page when a taller window leaves fewer pages', async () => {
     const screen = await renderAt(900)
-    const next = page.getByRole('button', { name: 'Go to next page' })
     for (const range of ['29–56 of 250', '57–84 of 250', '85–112 of 250']) {
-      await userEvent.click(next)
+      await userEvent.click(nextPage)
       await expect.element(shownRows(range)).toBeVisible()
     }
 
     await screen.rerender(<Grid height={3200} />)
 
     await expect.element(shownRows('201–250 of 250')).toBeVisible()
+    expect(nextPage.element()).toHaveProperty('disabled', true)
   })
 
   it('shows a short list in a window taller than a page', async () => {
@@ -79,5 +82,6 @@ describe('StyledDataGrid with autoPageSize', () => {
 
     await expect.element(shownRows('1–5 of 5')).toBeVisible()
     await expect.element(page.getByText('Koe 5', { exact: true })).toBeVisible()
+    expect(nextPage.element()).toHaveProperty('disabled', true)
   })
 })
