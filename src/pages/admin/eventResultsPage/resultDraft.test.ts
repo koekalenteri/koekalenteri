@@ -70,19 +70,16 @@ describe('shownDraft (KOE-1775)', () => {
     })
   })
 
-  it('still asks about a whole result of which another writer has stored only the same stop', () => {
-    const start = storedResult([], { result: 'NOME-A1' })
-    const stop: ResultEdit = { resultCode: '-', retirement: { cause: 'injury' }, tasks: [] }
-    const current = storedResult([], {
-      judge: { id: 1, name: 'Toinen Tuomari' },
-      result: 'NOME-A-',
-      retirement: { cause: 'injury' },
-    })
+  it("still asks about another writer's stop when the secretary takes back the same one from a whole result", () => {
     const nomeA = { eventType: 'NOME-A' }
+    const start = storedResult([], { result: 'NOME-A0' })
+    const retirement = { cause: 'judgeStopped' as const }
+    const current = storedResult([], { result: 'NOME-A0', retirement })
 
-    const draft = shownDraft({ edit: stop, version: start }, current, nomeA)
+    const { version } = shownDraft({ edit: { resultCode: '0', retirement, tasks: [] }, version: start }, current, nomeA)
 
-    expect(rebaseResultEdit(draft, current, nomeA).outcomeCollided).toBe(true)
+    const takenBack: ResultEdit = { resultCode: '1', tasks: [] }
+    expect(rebaseResultEdit({ edit: takenBack, version }, current, nomeA).outcomeCollided).toBe(true)
   })
 
   it("measures the secretary's own certificate from the stored one once it is stored, so it can be cleared", () => {
