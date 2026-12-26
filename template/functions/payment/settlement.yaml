@@ -1,0 +1,32 @@
+  ReceiveSettlementReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambda/ReceiveSettlementReportFunction
+      Handler: handler.default
+      Policies:
+        - !Ref PaytrailParametersPolicy
+        # Anyone can call this one, so it gets the four actions it sends and not a policy template's set.
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:BatchGetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt TransactionTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt SettlementTable.Arn
+      Events:
+        ReceiveSettlementReport:
+          Type: Api
+          Properties:
+            Path: /payment/settlement/{organizerId}/{settlementId}/{requestId}
+            Method: POST
+            RestApiId: !Ref KoekalenteriApi
+
+  ReceiveSettlementReportFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Join ['/', ['/aws/lambda', !Ref ReceiveSettlementReportFunction]]
+      RetentionInDays: 180

@@ -1,5 +1,11 @@
 import type { TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb'
-import type { JsonPaymentTransaction, JsonRefundTransaction, JsonTransaction, SettledTransaction } from '../../../types'
+import type {
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
+  JsonTransaction,
+  SettledTransaction,
+  TransactionSettlement,
+} from '../../../types'
 import type { UpdateActions } from '../../utils/CustomDynamoClient'
 import { hasMoneyMoved } from '../../../lib/payment'
 import { CONFIG } from '../../config'
@@ -45,9 +51,30 @@ export const readSettledTransactions = async (from: string, to: string) =>
     values: { ':from': from, ':ok': 'ok', ':to': to },
   })) ?? []
 
-/** The payments of these ids, in one batch. */
+/** The payments and refunds of these ids, in batches. An id without a row is left out; no id may come twice. */
+export const readTransactions = async <T extends JsonTransaction = JsonTransaction>(transactionIds: string[]) =>
+  dynamoDB.batchGet<T>(transactionIds.map((transactionId) => ({ transactionId })))
+
+/** The payments of these ids. */
 export const readPaymentTransactions = async (transactionIds: string[]) =>
-  dynamoDB.batchGet<JsonPaymentTransaction>(transactionIds.map((transactionId) => ({ transactionId })))
+  readTransactions<JsonPaymentTransaction>(transactionIds)
+
+/**
+ * Stores which settlement the transaction was in and, when Paytrail told one, the payer's name (KOE-1527).
+ * Nothing else of the row is written, and no row is created: rejects when there is none.
+ */
+export const recordTransactionSettlement = async (
+  transactionId: string,
+  settlement: TransactionSettlement,
+  reportedPayerName: string | undefined
+) => {
+  await dynamoDB.update(
+    { transactionId },
+    { set: { settlement, ...(reportedPayerName ? { reportedPayerName } : {}) } },
+    undefined,
+    { expression: 'attribute_exists(transactionId)' }
+  )
+}
 
 const putNewTransaction = (transaction: JsonTransaction): TransactionItem => ({
   Put: {

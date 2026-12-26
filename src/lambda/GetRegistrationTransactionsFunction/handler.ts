@@ -18,9 +18,10 @@ const getRegistrationTransactionsLambda = lambda('getRegistrationTransactions', 
   )
   await Promise.all(cancelled.map((settled) => publishCancelledRegistration(settled)))
 
-  // The name Paytrail reported is for the club's payment report only (KOE-1527).
+  // The name Paytrail reported and the settlement are for the club's payment report only (KOE-1527).
   const answer = refreshedTransactions?.map(
-    ({ reportedPayerName: _reportedPayerName, ...transaction }): JsonRegistrationTransaction => transaction
+    ({ reportedPayerName: _reportedPayerName, settlement: _settlement, ...transaction }): JsonRegistrationTransaction =>
+      transaction
   )
 
   return response(200, answer, event)

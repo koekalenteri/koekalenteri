@@ -1,6 +1,7 @@
 import type { AuditUserSource } from './Database'
 import type { JsonDogEvent } from './Event'
 import type { CreatePaymentResponse } from './paytrail'
+import type { TransactionSettlement } from './Settlement'
 
 /**
  * One line of a transaction, as this application keeps it.
@@ -72,13 +73,15 @@ export interface JsonTransaction {
    * (`JsonRegistrationTransaction`) nor a mail (`transactionTemplateData`) has it (KOE-1527).
    */
   reportedPayerName?: string
+  /** The settlement the money was in, once its report has come. For the club's payment report only, as `reportedPayerName`. */
+  settlement?: TransactionSettlement
   user?: string
   /** Set when `user` was taken from the registration's people rather than a login; carried to the audit rows. */
   userSource?: AuditUserSource
 }
 
 /** A transaction as the entry's own transaction list answers it. */
-export type JsonRegistrationTransaction = Omit<JsonTransaction, 'reportedPayerName'>
+export type JsonRegistrationTransaction = Omit<JsonTransaction, 'reportedPayerName' | 'settlement'>
 
 export interface Transaction extends Omit<JsonRegistrationTransaction, 'createdAt' | 'statusAt'> {
   createdAt: Date

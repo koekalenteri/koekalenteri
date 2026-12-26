@@ -38,9 +38,7 @@ const HMAC_KEY_PREFIX = 'checkout-'
  */
 const SETTLEMENT_REPORT_FIELDS = [
   'transactionId',
-  'stamp',
   'amount',
-  'status',
   'payerName',
   'originalTradeReference',
   'refunditems',

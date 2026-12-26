@@ -61,6 +61,7 @@ import {
   stationExercises,
 } from '../../lib/resultTasks'
 import { rotationDogOf, roundInputsOf } from '../../lib/rotation'
+import { isRecord } from '../../lib/typeGuards'
 import { isObject, mapWithConcurrency, patchTo } from '../../lib/utils'
 import { isConditionalCheckFailure } from './api-gw'
 import { audit, registrationAuditKey } from './audit'
@@ -185,9 +186,6 @@ interface ProcessedResultSubmissions {
  * write fan-out a single request can command, not a limit anyone legitimate meets.
  */
 const MAX_RESULT_SUBMISSIONS = 200
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The judge as a client may name one: identity only, so nothing else rides along inside the object. */
 const pickJudge = (value: unknown): PublicJudge | undefined => {

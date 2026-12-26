@@ -8,8 +8,10 @@ import {
   createSettledRefundTransaction,
   readSettledTransactions,
   readTransaction,
+  readTransactions,
   readTransactionsByReference,
   recordDuplicatePayment,
+  recordTransactionSettlement,
 } from './transactionRepository'
 
 describe('readTransactionsByReference against DynamoDB-local', () => {
@@ -295,5 +297,59 @@ describe('the outcome of a payment against DynamoDB-local', () => {
       paymentStatus: 'SUCCESS',
       state: 'ready',
     })
+  })
+})
+
+describe('recordTransactionSettlement against DynamoDB-local (KOE-1527)', () => {
+  const client = new CustomDynamoClient('TransactionTable')
+  const settlement = {
+    amount: 5000,
+    fee: 14.4,
+    settledAt: '2026-12-02',
+    settlementId: '678',
+    settlementReference: null,
+  }
+
+  it('adds the settlement and the reported name to the row, and a repeat without a name keeps both', async () => {
+    const payment: JsonPaymentTransaction = {
+      amount: 5000,
+      createdAt: '2026-11-01T10:00:00.000Z',
+      payerName: 'Maija Maksaja',
+      reference: uniqueId('reference'),
+      stamp: uniqueId('stamp'),
+      status: 'ok',
+      transactionId: uniqueId('payment'),
+      type: 'payment',
+    }
+    const { transactionId } = payment
+    await client.write(payment)
+
+    await recordTransactionSettlement(transactionId, settlement, 'MAKSAJA MATTI')
+    await recordTransactionSettlement(transactionId, settlement, undefined)
+
+    await expect(readTransactions([transactionId, uniqueId('payment')])).resolves.toEqual([
+      { ...payment, reportedPayerName: 'MAKSAJA MATTI', settlement },
+    ])
+  })
+
+  it('stores a settlement without the amount and fee that could not be read', async () => {
+    const transactionId = uniqueId('payment')
+    await client.write({ transactionId })
+
+    await recordTransactionSettlement(transactionId, { ...settlement, amount: undefined, fee: undefined }, undefined)
+
+    await expect(readTransaction(transactionId)).resolves.toEqual({
+      settlement: { settledAt: '2026-12-02', settlementId: '678', settlementReference: null },
+      transactionId,
+    })
+  })
+
+  it('creates no row where there is none', async () => {
+    const transactionId = uniqueId('payment')
+
+    await expect(recordTransactionSettlement(transactionId, settlement, 'MAKSAJA MATTI')).rejects.toMatchObject({
+      name: 'ConditionalCheckFailedException',
+    })
+    await expect(readTransaction(transactionId)).resolves.toBeUndefined()
   })
 })

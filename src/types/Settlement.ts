@@ -21,6 +21,46 @@ export interface JsonSettlementRecord {
   requestId?: string
   requestedAt?: string
   receivedAt?: string
+  /** The report's payments and refunds that are ours, once it has been received. */
+  transactionIds?: string[]
+  /** The report's other rows, once it has been received. */
+  unknownTransactions?: UnknownTransactions
+  /** Why the deposit cannot be worked out from the report, once it has been received. Empty when it can. */
+  depositObstacles?: DepositObstacle[]
+}
+
+/**
+ * The rows of a settlement's report that are none of our transactions, such as a refund made in
+ * Paytrail's own panel. Nothing else is kept of them. The sums are in cents.
+ */
+export interface UnknownTransactions {
+  count: number
+  /** Payments less refunds. Without the rows an obstacle tells of: `amount`, `unclearKind`. */
+  amount: number
+  /** Paytrail's fees, which may have parts of a cent. */
+  fee: number
+}
+
+/**
+ * What in a settlement's report keeps the deposit from being worked out:
+ * - `amount`: a row without an amount that can be read
+ * - `commission`: a Shop-in-Shop commission, which we never ask for
+ * - `difference`: an amount that differs from our own
+ * - `fee`: a fee that is there but cannot be read
+ * - `refundItems`: a row that lists refunds, which may be rows of their own as well
+ * - `repeated`: the same payment or refund on several rows
+ * - `unclearKind`: a row that may be either a payment or a refund, and is none of ours
+ */
+export type DepositObstacle =
+  'amount' | 'commission' | 'difference' | 'fee' | 'refundItems' | 'repeated' | 'unclearKind'
+
+/** The settlement a payment or refund was in, as Paytrail reported it. */
+export interface TransactionSettlement
+  extends Pick<JsonSettlementRecord, 'settledAt' | 'settlementId' | 'settlementReference'> {
+  /** The amount Paytrail reported, in cents: a refund's may be negative. Absent when it could not be read. */
+  amount?: number
+  /** Paytrail's fee in cents, which may have parts of a cent. Absent when it reported none that can be read. */
+  fee?: number
 }
 
 /** `requested` while the report is waited for; an ask left unanswered is `new` again after a while. */
