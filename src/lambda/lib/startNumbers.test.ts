@@ -21,9 +21,13 @@ vi.doMock('./repositories/eventRepository', () => ({
   writeEventFields: mockWriteEventFields,
 }))
 
-const { freezeStartNumbers, parseStartNumberEntries, planStartNumbers, setStartNumbersPublishedState } = await import(
-  './startNumbers'
-)
+const {
+  freezeStartNumbers,
+  parseStartNumberEntries,
+  planStartNumbers,
+  setStartNumbersPublishedState,
+  settleStartNumber,
+} = await import('./startNumbers')
 
 const USER = 'Sihteeri'
 
@@ -39,6 +43,48 @@ const registration = (id: string, overrides: Partial<JsonRegistration> = {}): Js
 
 describe('startNumbers', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  describe('settleStartNumber', () => {
+    const slot = { date: '2026-09-12' as const, key: '2026-09-12-ap', number: 7, time: 'ap' as const }
+    const numbered = registration('run-1', { startGroup: slot })
+    const participant = { name: 'Olli Omistaja', source: 'registration' as const }
+
+    it('releases a number the move took, in the name of whoever moved the dog', async () => {
+      await expect(settleStartNumber(numbered, registration('run-1'), participant)).resolves.toBe(true)
+
+      expect(mockRemoveRegistrationField).toHaveBeenCalledWith('event-1', 'run-1', 'startGroup')
+      expect(mockAudit).toHaveBeenCalledWith({
+        auditKey: 'event-1:run-1',
+        messageKey: 'audit.messages.startNumberReleased',
+        messageParams: { number: 7 },
+        user: 'Olli Omistaja',
+        userSource: 'registration',
+      })
+    })
+
+    it('saves the new place of a number that went along', async () => {
+      const startGroup = { ...slot, key: '2026-09-12-ip', time: 'ip' as const }
+
+      await expect(settleStartNumber(numbered, { ...numbered, startGroup }, { name: USER })).resolves.toBe(true)
+
+      expect(mockUpdateRegistrationField).toHaveBeenCalledWith('event-1', 'run-1', 'startGroup', startGroup)
+      expect(mockAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ messageKey: 'audit.messages.startNumberMoved', user: USER })
+      )
+    })
+
+    it.each([
+      ['a number that stays in its place', numbered, numbered],
+      ['a dog that had none', registration('run-1'), registration('run-1')],
+      ['a dog that is not stored among the ready ones', undefined, registration('run-1')],
+    ])('writes nothing for %s', async (_case, before, after) => {
+      await expect(settleStartNumber(before, after, { name: USER })).resolves.toBe(false)
+
+      expect(mockRemoveRegistrationField).not.toHaveBeenCalled()
+      expect(mockUpdateRegistrationField).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+  })
 
   describe('freezeStartNumbers', () => {
     it("snapshots each participant's current group, for the class being published", async () => {

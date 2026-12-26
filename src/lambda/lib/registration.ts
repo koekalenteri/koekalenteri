@@ -565,6 +565,14 @@ export const findReadyTwin = async (
 
 const CREATING_REGISTRATION_RESERVATION_MS = 15 * 60 * 1000
 
+/** Whether the stored registration came of the same creation request, so that making it again is a retry and no conflict. */
+export const isSameCreation = (
+  requested: Pick<Patch<JsonRegistration>, 'creationIdempotencyKey'>,
+  stored: Pick<JsonRegistration, 'creationIdempotencyKey'>
+): boolean =>
+  typeof requested.creationIdempotencyKey === 'string' &&
+  requested.creationIdempotencyKey === stored.creationIdempotencyKey
+
 export const registrationConflictBody = (registration: Pick<JsonRegistration, 'cancelled' | 'state'>) =>
   registration.state === 'creating'
     ? {

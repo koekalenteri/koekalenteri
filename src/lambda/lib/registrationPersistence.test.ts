@@ -26,8 +26,17 @@ vi.doMock('./registration', () => ({
   getReadyRegistrationsByEventId: mockGetReadyRegistrationsByEventId,
   patchRegistration: mockPatchRegistration,
 }))
+const mockRemoveRegistrationField = vi.fn<() => Promise<void>>()
+const mockUpdateRegistrationField = vi.fn<() => Promise<void>>()
 vi.doMock('./repositories/registrationRepository', () => ({
+  removeRegistrationField: mockRemoveRegistrationField,
+  updateRegistrationField: mockUpdateRegistrationField,
   writeRegistration: mockWriteRegistration,
+}))
+const mockAudit = vi.fn<(record: object) => Promise<void>>()
+vi.doMock('./audit', async () => ({
+  ...(await vi.importActual<typeof import('./audit')>('./audit')),
+  audit: mockAudit,
 }))
 
 const { persistRegistrationWithGroups } = await import('./registrationPersistence')
@@ -107,6 +116,70 @@ describe('persistRegistrationWithGroups', () => {
       expect.objectContaining({ kind: 'saved', savedData: expect.objectContaining({ notes: 'new' }) })
     )
     expect(mockLockRegistrationPayments).not.toHaveBeenCalled()
+  })
+
+  describe("a participant's change of class (KOE-1781)", () => {
+    const slot = { date: '2026-09-12' as const, key: '2026-09-12-ap', number: 7, time: 'ap' as const }
+    const participant = { name: 'Olli Omistaja', source: 'registration' as const }
+    const { startGroup: _none, ...unnumbered } = { ...registration, class: 'ALO' as const, group: slot }
+    const numbered: JsonRegistration = { ...unnumbered, startGroup: slot }
+    const holder: JsonRegistration = { ...numbered, class: 'AVO', id: 'holder', startGroup: { ...slot, number: 8 } }
+
+    beforeEach(() => mockFixRegistrationGroups.mockImplementation(async (registrations) => registrations))
+
+    it('releases the number, though the row read back after the save still has it', async () => {
+      const data: JsonRegistration = { ...numbered, class: 'AVO' }
+      mockGetReadyRegistrationsByEventId.mockResolvedValue([numbered])
+      mockPatchRegistration.mockResolvedValue(data)
+
+      const result = await persistRegistrationWithGroups(data, numbered, NOME_B, participant)
+
+      expect(mockRemoveRegistrationField).toHaveBeenCalledWith(data.eventId, data.id, 'startGroup')
+      expect(mockAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageKey: 'audit.messages.startNumberReleased',
+          user: 'Olli Omistaja',
+          userSource: 'registration',
+        })
+      )
+      expect(mockPatchRegistration).toHaveBeenCalledWith(
+        data.eventId,
+        data.id,
+        numbered,
+        expect.not.objectContaining({ startGroup: expect.anything() })
+      )
+      expect(result).toEqual(
+        expect.objectContaining({ savedData: expect.not.objectContaining({ startGroup: expect.anything() }) })
+      )
+    })
+
+    it('goes by the rows under the lock, not by the one the edit read', async () => {
+      const data: JsonRegistration = { ...unnumbered, class: 'AVO' }
+      mockPatchRegistration.mockResolvedValue(data)
+
+      // The dog's number was entered after the edit read it.
+      mockGetReadyRegistrationsByEventId.mockResolvedValue([numbered])
+      await persistRegistrationWithGroups(data, unnumbered, NOME_B, participant)
+      expect(mockRemoveRegistrationField).toHaveBeenCalledTimes(1)
+
+      mockGetReadyRegistrationsByEventId.mockResolvedValue([numbered, holder])
+      await persistRegistrationWithGroups(data, unnumbered, NOME_B, participant)
+      expect(mockRemoveRegistrationField).toHaveBeenCalledTimes(1)
+    })
+
+    it('answers the place the number went along to, over an older one read back', async () => {
+      // Moved to the day before numbers went along with the dog (KOE-1705).
+      const old = { ...slot, date: '2026-09-11' as const, key: '2026-09-11-ap' }
+      const stored: JsonRegistration = { ...numbered, startGroup: old }
+      const data: JsonRegistration = { ...stored, class: 'AVO' }
+      mockGetReadyRegistrationsByEventId.mockResolvedValue([stored, holder])
+      mockPatchRegistration.mockResolvedValue(data)
+
+      const result = await persistRegistrationWithGroups(data, stored, NOME_B, participant)
+
+      expect(mockUpdateRegistrationField).toHaveBeenCalledWith(data.eventId, data.id, 'startGroup', slot)
+      expect(result).toEqual(expect.objectContaining({ savedData: expect.objectContaining({ startGroup: slot }) }))
+    })
   })
 
   it('releases acquired locks when persistence fails', async () => {

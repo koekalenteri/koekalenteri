@@ -44,6 +44,7 @@ import {
   findExistingRegistrationToEventForDog,
   getCancelAuditMessage,
   getRegistrationEditToken,
+  isSameCreation,
   recordLastEmail,
   registrationConflictBody,
 } from './registration'
@@ -425,10 +426,7 @@ export const resolveDuplicateRegistration = async ({
   ...options
 }: ResolveDuplicateRegistrationOptions): Promise<ResolvedDuplicateRegistration> => {
   const groupPatches = await repairReadyRegistrationGroups(duplicate.eventId, options.confirmedEvent, options.user)
-  const isIdempotentRetry =
-    typeof registration.creationIdempotencyKey === 'string' &&
-    registration.creationIdempotencyKey === duplicate.creationIdempotencyKey
-  if (!isIdempotentRetry) {
+  if (!isSameCreation(registration, duplicate)) {
     if (groupPatches.length) {
       const recounted = await recountRegistrations(duplicate.eventId)
       await publishRegistrationPatches(duplicate.eventId, groupPatches, recounted.organizer.id)

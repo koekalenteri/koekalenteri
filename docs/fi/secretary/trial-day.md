@@ -208,7 +208,8 @@ on poistettava ennen siirtoa luokkaan, jossa niitä ei jaeta. Kun koira siirret�
 ennalleen. Jos koiraa ei voi tuloksensa vuoksi palauttaa osallistujiin uuteen paikkaan, palauta se
 ensin entiselle paikalleen (sama päivä, luokka ja numero ryhmässä), poista tulos ja siirrä koira vasta sitten. Kun tulokset on luovutettu
 ylituomarille, muutos, joka muuttaisi tuloksia, ei enää onnistu, eikä tuloksen saanutta koiraa voi
-siirtää toiseen päivään.
+siirtää toiseen päivään. Luokan tai päivän vaihto voi vapauttaa siirretyn koiran starttinumeron
+([Ilmoittautumisajan jälkeen](/docs/secretary/after-entry-closes)).
 
 **Keskeytys.** Kentästä *{t:results.interruption}* kirjataan, jos koirakon koe päättyi kesken.
 Taulukossa kenttä näkyy rivillä pelkkänä viivana, kunnes keskeytys valitaan.
