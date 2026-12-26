@@ -138,13 +138,13 @@ and a click outside discard its draft as Cancel does. The edit, stations and tea
 behind: leaving unsaved asks, and the answer to leave discards that page's draft (KOE-1699, KOE-1700).
 A new event has one draft, `adminNewEventAtom`. Its `modifiedAt` is the time of the draft's last change,
 stamped by `useEventForm` and by the copy, and absent from a form only opened; the event list asks about
-a draft that has one before starting another (KOE-1782). `adminSaveEventAtom` is write-only: it sends
-what changed against the event stored under the saved event's id (`adminEventAtom(event.id)`), never
-against the selected one, which another tab may have moved to another event; a whole event would carry
-none of the fields the form cleared (KOE-1736). PutEvent merges the save into the stored event key by key
-(`patchMerge`), so a field taken away goes as null, and a changed object goes with a null for each key
-taken out of it (`patchTo`, KOE-1745); an array goes whole. After the call shown here it writes
-`adminEventIdAtom`, `adminCurrentEventAtom` and the public `eventsAtom`.
+a draft that has one before starting another or a copy over it (KOE-1782, KOE-1786). `adminSaveEventAtom`
+is write-only: it sends what changed against the event stored under the saved event's id
+(`adminEventAtom(event.id)`), never against the selected one, which another tab may have moved to another
+event; a whole event would carry none of the fields the form cleared (KOE-1736). PutEvent merges the save
+into the stored event key by key (`patchMerge`), so a field taken away goes as null, and a changed object
+goes with a null for each key taken out of it (`patchTo`, KOE-1745); an array goes whole. After the call
+shown here it writes `adminEventIdAtom`, `adminCurrentEventAtom` and the public `eventsAtom`.
 
 ```mermaid
 graph LR

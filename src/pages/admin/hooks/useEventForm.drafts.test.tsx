@@ -95,3 +95,27 @@ describe('useEventForm over a draft begun before the last save of the event (KOE
     expect(sessionStorage.getItem(DRAFT_KEY)).not.toBeNull()
   })
 })
+
+// KOE-1786: the page is left once its draft is dropped; a form put back to the stored event on the way out
+// would correct it, as the places are, into a new draft.
+describe('useEventForm of a page being left', () => {
+  const opened: DogEvent = { ...eventWithStaticDates, location: 'Muutettu paikka' }
+
+  beforeEach(() => sessionStorage.setItem(DRAFT_KEY, JSON.stringify(opened)))
+  afterEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  it('drops the draft and goes on showing what was edited', () => {
+    const { result } = renderHook(
+      () => useEventForm({ eventId: eventWithStaticDates.id, form: 'edit', storedEvent: eventWithStaticDates }),
+      { wrapper: wrapperFor(eventWithStaticDates) }
+    )
+
+    act(() => result.current.discardChanges())
+
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull()
+    expect(result.current.event).toMatchObject({ location: opened.location })
+  })
+})

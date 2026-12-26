@@ -4,7 +4,7 @@ import type { DogEvent } from '../../types'
 import { ThemeProvider } from '@mui/material'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TestProvider as Provider } from 'test-utils/AtomProvider'
@@ -183,6 +183,23 @@ describe('EventEditPage', () => {
       expect(screen.queryByText('unsavedChanges.title')).not.toBeInTheDocument()
       expect(screen.getByText('event list')).toBeInTheDocument()
     })
+  })
+
+  // KOE-1786: the cancelled form went back to the stored total while still counting the places by day, and
+  // corrected them to zero in a notice and a draft of its own.
+  it('neither corrects the places nor leaves a draft when a change to places per day is cancelled', async () => {
+    const stored: DogEvent = { ...eventWithStaticDates, paymentTime: 'registration', places: 10, state: 'draft' }
+    const { user } = await renderEditPage(stored)
+    fireEvent.click(screen.getByText('event.placesEditor.perDay'))
+    await flushPromises()
+    expect(sessionStorage.getItem(`adminEditableEvent/edit/Id__${stored.id}`)).toContain('placesPerDay')
+
+    await user.click(screen.getByRole('button', { name: 'cancel' }))
+    await flushPromises()
+
+    expect(screen.getByText('event list')).toBeInTheDocument()
+    expect(screen.queryByText(/^event\.placesEditor\.corrected/)).not.toBeInTheDocument()
+    expect(sessionStorage.getItem(`adminEditableEvent/edit/Id__${stored.id}`)).toBeNull()
   })
 
   // KOE-1736: the exercises' own scoring is a trial's that follows NOWT. The form removes it when the
