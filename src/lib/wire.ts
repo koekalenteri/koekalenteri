@@ -47,6 +47,7 @@ import type {
   JsonRegistration,
   JsonRegistrationDate,
   JsonRegistrationGroup,
+  JsonRegistrationTransaction,
   JsonStartNumberPatch,
   JsonStationEntry,
   JsonStationEntryConflict,
@@ -59,7 +60,6 @@ import type {
   JsonStationTurnPhase,
   JsonStoredEventResult,
   JsonTestResult,
-  JsonTransaction,
   JsonUser,
   KcEventInfo,
   KcResult,
@@ -249,7 +249,10 @@ export const toEmailTemplate = converter<JsonEmailTemplate, EmailTemplate>()(dbR
 
 export const toEventType = converter<JsonEventType, EventType>()(dbRecordRules)
 
-export const toTransaction = converter<JsonTransaction, Transaction>()({ createdAt: timestamp, statusAt: timestamp })
+export const toTransaction = converter<JsonRegistrationTransaction, Transaction>()({
+  createdAt: timestamp,
+  statusAt: timestamp,
+})
 
 export const toAuditRecord = converter<JsonAuditRecord, AuditRecord>()({ timestamp })
 

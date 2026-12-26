@@ -1001,7 +1001,7 @@ describe('payment', () => {
     })
   })
 
-  it('transactionTemplateData leaves the recorded payer out and keeps the rest (KOE-1765)', () => {
+  it('transactionTemplateData leaves the payer names out and keeps the rest (KOE-1765, KOE-1527)', () => {
     const transaction: JsonPaymentTransaction = {
       amount: 5000,
       createdAt: '2026-01-01T12:00:00.000Z',
@@ -1012,7 +1012,9 @@ describe('payment', () => {
       type: 'payment',
     }
 
-    expect(transactionTemplateData({ ...transaction, payerName: 'Maija Maksaja' })).toEqual(transaction)
+    expect(
+      transactionTemplateData({ ...transaction, payerName: 'Maija Maksaja', reportedPayerName: 'MAKSAJA MATTI' })
+    ).toStrictEqual(transaction)
   })
 
   describe('hasMoneyMoved (KOE-1527)', () => {

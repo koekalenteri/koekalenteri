@@ -403,7 +403,11 @@ describe('refundSuccessLambda', () => {
 
   // The mail goes to the entry's current payer, who may be another person than the payment's (KOE-1765).
   it("names the refund's payer on the audit row and keeps the name out of the mail", async () => {
-    mockReadTransaction.mockResolvedValue({ ...mockTransaction, payerName: 'Maija Maksaja' })
+    mockReadTransaction.mockResolvedValue({
+      ...mockTransaction,
+      payerName: 'Maija Maksaja',
+      reportedPayerName: 'MAKSAJA MATTI',
+    })
 
     await refundSuccessLambda(event)
 
@@ -419,6 +423,14 @@ describe('refundSuccessLambda', () => {
       expect.any(String),
       ['payer@example.com'],
       expect.not.objectContaining({ payerName: expect.anything() }),
+      expect.anything()
+    )
+    expect(mockSendTemplatedMail).not.toHaveBeenCalledWith(
+      'refund',
+      'fi',
+      expect.any(String),
+      ['payer@example.com'],
+      expect.objectContaining({ reportedPayerName: expect.anything() }),
       expect.anything()
     )
   })

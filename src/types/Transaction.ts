@@ -59,19 +59,28 @@ export interface JsonTransaction {
   /** Short-lived owner token for serializing post-payment side effects. */
   postPaymentLease?: { expiresAt: number; token: string }
   /**
-   * On a payment, the name typed as the entry's payer when the payment was created: not a name
-   * Paytrail reported, nor the account holder's, which this application never learns. On a refund,
-   * the person it goes to: the payer of the refunded payment, or for an email refund the entry's
-   * payer at that moment, whom Paytrail asks for the account number. A refund of a payment that
-   * records no payer has none. Read it through `paymentPayerName` (KOE-1765).
+   * On a payment, the name typed as the entry's payer when the payment was created, not the name
+   * Paytrail reported (`reportedPayerName`). On a refund, the person it goes to: the payer of the
+   * refunded payment, or for an email refund the entry's payer at that moment, whom Paytrail asks for
+   * the account number. A refund of a payment that records no payer has none. Read it through
+   * `paymentPayerName` (KOE-1765).
    */
   payerName?: string
+  /**
+   * On a payment, the payer's name as Paytrail reported it, which may be another person's than the typed
+   * `payerName`. For the club's payment report only: neither the entry's transactions
+   * (`JsonRegistrationTransaction`) nor a mail (`transactionTemplateData`) has it (KOE-1527).
+   */
+  reportedPayerName?: string
   user?: string
   /** Set when `user` was taken from the registration's people rather than a login; carried to the audit rows. */
   userSource?: AuditUserSource
 }
 
-export interface Transaction extends Omit<JsonTransaction, 'createdAt' | 'statusAt'> {
+/** A transaction as the entry's own transaction list answers it. */
+export type JsonRegistrationTransaction = Omit<JsonTransaction, 'reportedPayerName'>
+
+export interface Transaction extends Omit<JsonRegistrationTransaction, 'createdAt' | 'statusAt'> {
   createdAt: Date
   /** Handling fee in cents. Only present on refund transactions. */
   handlingCost?: number
@@ -127,6 +136,11 @@ export interface PaymentReportRow {
    * payment, so it is not known to be who paid: a reader says where the name comes from.
    */
   currentPayerName?: string
+  /**
+   * The payer's name as Paytrail reported it: a refund has its payment's, except an email refund, which
+   * may have gone to another person. Absent when Paytrail has reported none.
+   */
+  reportedPayerName?: string
 }
 
 /** A club's payments and refunds settled in one Finnish calendar month (KOE-1527). */

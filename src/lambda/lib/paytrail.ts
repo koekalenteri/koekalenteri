@@ -39,21 +39,42 @@ const HMAC_KEY_PREFIX = 'checkout-'
  *
  * - All checkout- headers in alphabetical order. The header keys must be in lowercase. Each header key and value are separated with :
  * HTTP body in exactly the same format as it will be sent, or empty string if no body
+ *
+ * A string body is signed as it is: what Paytrail sent is checked as it came. An object is signed as the
+ * JSON it is sent as.
  */
 export const calculateHmac = (
   // Request headers on the way out, callback parameters on the way in: both are checkout- key/value
   // pairs, and Paytrail signs them the same way.
   secret: string,
   params: Record<string, string | undefined>,
-  body?: object | undefined
+  body?: object | string,
+  algorithm: PaytrailHeaders['checkout-algorithm'] = 'sha256'
 ): string => {
+  const signedBody = typeof body === 'object' ? JSON.stringify(body) : body
+
   const hmacPayload = keysOf(params)
     .sort((a, b) => a.localeCompare(b))
     .map((key) => [key, params[key]].join(':'))
-    .concat(body ? JSON.stringify(body) : '')
+    .concat(signedBody ?? '')
     .join('\n')
 
-  return createHmac('sha256', secret).update(hmacPayload).digest('hex')
+  return createHmac(algorithm, secret).update(hmacPayload).digest('hex')
+}
+
+const isSignatureAlgorithm = (value: string | undefined): value is PaytrailHeaders['checkout-algorithm'] =>
+  value === 'sha256' || value === 'sha512'
+
+/** The parameters Paytrail signs, among all that came. */
+const signedParamsOf = (params: Record<string, string | undefined>) =>
+  Object.fromEntries(Object.entries(params).filter(([key]) => key.startsWith(HMAC_KEY_PREFIX)))
+
+/** The length is checked first because timingSafeEqual throws on differing lengths. */
+const isSameSignature = (expected: string, received: string | undefined): boolean => {
+  const hmac = Buffer.from(expected)
+  const signature = Buffer.from(received ?? '')
+
+  return hmac.length === signature.length && timingSafeEqual(hmac, signature)
 }
 
 export class PaytrailError extends Error {
@@ -250,17 +271,32 @@ export class PaytrailClient {
     return this.request<RefundPaymentResponse>('POST', `payments/${transactionId}/refund`, body, transactionId)
   }
 
-  /**
-   * Whether the `signature` on a redirect or callback really came from Paytrail. The comparison is
-   * length-checked first because timingSafeEqual throws on differing lengths.
-   */
+  /** Whether the `signature` on a redirect or callback really came from Paytrail. */
   async verifyCallbackSignature(params: Partial<PaytrailCallbackParams>): Promise<boolean> {
     const cfg = await this.getConfig()
-    const signature = Buffer.from(params.signature ?? '')
-    const signedParams = Object.fromEntries(Object.entries(params).filter(([key]) => key.startsWith(HMAC_KEY_PREFIX)))
-    const hmac = Buffer.from(calculateHmac(cfg.PAYTRAIL_SECRET, signedParams))
 
-    return hmac.length === signature.length && timingSafeEqual(hmac, signature)
+    return isSameSignature(calculateHmac(cfg.PAYTRAIL_SECRET, signedParamsOf(params)), params.signature)
+  }
+
+  /**
+   * Whether a request with a body, posted to us, is signed by Paytrail for our own account. `rawBody` is
+   * the body exactly as it came: parsed and written again it may not match.
+   *
+   * It does not tell that the body is one Paytrail wrote. The payer's browser gets parameters signed with
+   * the same secret (`providers[].parameters` of a created payment), and some of them as headers with the
+   * rest as the body verify too. The caller holds the body to the JSON it expects before acting on it.
+   * Nor does a signature expire: the same request verifies again later.
+   */
+  async verifySignedBody(headers: Record<string, string | undefined>, rawBody: string): Promise<boolean> {
+    const cfg = await this.getConfig()
+    const received = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]))
+    const algorithm = received['checkout-algorithm']
+
+    if (received['checkout-account'] !== cfg.PAYTRAIL_MERCHANT_ID) return false
+    if (received['checkout-method'] !== 'POST' || !isSignatureAlgorithm(algorithm)) return false
+
+    const expected = calculateHmac(cfg.PAYTRAIL_SECRET, signedParamsOf(received), rawBody, algorithm)
+    return isSameSignature(expected, received.signature)
   }
 }
 

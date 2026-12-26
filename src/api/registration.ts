@@ -14,7 +14,7 @@ import type {
   JsonEventResultsResponse,
   JsonPublicRegistration,
   JsonRegistration,
-  JsonTransaction,
+  JsonRegistrationTransaction,
   PublicRegistration,
   PublicStartList,
   Registration,
@@ -262,7 +262,10 @@ export const getRegistrationTransactions = async (
   signal?: AbortSignal
 ): Promise<Transaction[] | undefined> =>
   (
-    await http.get<JsonTransaction[]>(`/admin/registration/transactions/${eventId}/${id}`, withToken({ signal }, token))
+    await http.get<JsonRegistrationTransaction[]>(
+      `/admin/registration/transactions/${eventId}/${id}`,
+      withToken({ signal }, token)
+    )
   ).map(toTransaction)
 
 /** One dog's result as entered. Totals are derived on the server, never sent. */
