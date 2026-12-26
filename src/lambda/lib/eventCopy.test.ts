@@ -65,6 +65,8 @@ const sourceRegistrations = (): JsonRegistration[] => {
       internalNotes: 'Sihteerin muistiinpano',
       modifiedBy: 'Matti Meikäläinen',
       notes: 'Soittakaa Matille',
+      openPayments: ['tx-1'],
+      openRefunds: ['tx-2'],
       owner: {
         email: 'matti@example.fi',
         location: 'Espoo',
@@ -72,7 +74,12 @@ const sourceRegistrations = (): JsonRegistration[] => {
         name: 'Matti Meikäläinen',
         phone: '+358 40 765 4321',
       },
+      paidAmount: 40,
       payer: { email: 'maija@example.fi', name: 'Maija Maksaja', phone: '+46 70 123 45 67' },
+      paymentCreationAt: '2026-01-01',
+      paymentCreationStamp: 'stamp-1',
+      refundCreationAt: '2026-01-01',
+      refundCreationStamp: 'stamp-2',
     },
     {
       ...second,
@@ -240,6 +247,11 @@ describe('createEventCopy', () => {
     expect(first.creationIdempotencyKey).toBeUndefined()
     expect(copy.event.turns).toBeUndefined()
     expect(copy.event.registrationGroupsLock).toBeUndefined()
+  })
+
+  it('leaves out the payments and refunds open in the source, and keeps what is paid (KOE-1780)', () => {
+    expect(Object.keys(first).filter((field) => /^open|Creation/.test(field))).toEqual([])
+    expect(first.paidAmount).toBe(40)
   })
 
   it('leaves out what was sent to Kennelliitto and the state read from it: they belong to the trial they were sent to (KOE-1140)', () => {

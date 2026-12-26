@@ -4,13 +4,12 @@ import { addDays, daysBetween, isDayKey } from '../../lib/day'
 import {
   getEventSeason,
   groupKeyOf,
+  resetCopiedEvent,
   shiftPlacesPerDay,
   shiftStations,
   shiftTeamDays,
-  stripInvitationAttachments,
-  stripKennelliittoLink,
 } from '../../lib/event'
-import { clearInvitationState, getRegistrationGroupKey, isStarter } from '../../lib/registration'
+import { getRegistrationGroupKey, isStarter, withoutSourceEventState } from '../../lib/registration'
 import {
   legacyEventDay,
   legacyRegistrationDays,
@@ -18,7 +17,7 @@ import {
   rekeyRegistrationDays,
   requestDay,
 } from '../../lib/storedDays'
-import { saveEvent } from '../lib/event'
+import { findQualificationStartDate, saveEvent } from '../lib/event'
 import { authorizeEvent } from '../lib/eventAuth'
 import { removeEventRuntimeState } from '../lib/eventCopy'
 import { parseJSONWithFallback } from '../lib/json'
@@ -47,23 +46,15 @@ const copyEventLambda = lambda('copyEvent', async (event) => {
 
   // The source's live timeline and locks belong to its own run of the trial.
   removeEventRuntimeState(item)
-  // The link to a Kennelliitto trial belongs to the event it was made for (KOE-1534): a second event
-  // with the same GUID would send its results to the original's trial.
-  stripKennelliittoLink(item)
-  // The invitation attachments were written for the source's dates and instructions (KOE-1564).
-  stripInvitationAttachments(item)
   item.id = nanoid(10)
   item.name = `Kopio - ${item.name ?? ''}`
-  item.state = 'draft'
-  // Publish decisions belong to the source event's runs, not the copy (see copyDogEvent).
-  item.startListPublished = false
-  item.startNumbersPublished = false
-  delete item.resultsPublished
+  resetCopiedEvent(item)
+  // The entries keep their ids, so the teams keep their dogs; the run-off was run at the source.
+  item.teams?.forEach((team) => {
+    delete team.runOffWon
+  })
   item.createdAt = timestamp
   item.createdBy = user.name
-  delete item.entryOrigEndDate
-  // A copy made here is this environment's own event, not a copy from another one (KOE-1639)
-  delete item.copiedFrom
 
   // modification info is always updated, and the copy is a new row for the incremental fetch
   item.modifiedAt = timestamp
@@ -92,23 +83,23 @@ const copyEventLambda = lambda('copyEvent', async (event) => {
   if (item.placesPerDay) item.placesPerDay = shiftPlacesPerDay(item.placesPerDay, days)
   // The days a team competition counts move with their days (KOE-1726).
   if (item.teamCompetition) item.teamCompetition = shiftTeamDays(item.teamCompetition, days)
+  // The entries come along, and their eligibility and priority are read by the period before the first
+  // save of the event would work it out.
+  if (item.eventType === 'NOME-B SM') {
+    item.qualificationStartDate = await findQualificationStartDate(item.eventType, item.entryEndDate)
+  }
 
   await publishEventChange(await saveEvent(item))
 
   const registrations = await readEventRegistrations(id)
 
-  const copies = (registrations ?? []).map((reg) => {
+  const copies = (registrations ?? []).map((source) => {
+    // What was sent, answered and run at the source event stays there; what is paid comes along.
+    const reg = withoutSourceEventState(source)
     reg.eventId = item.id
     // These values belong to the source creation attempt and must not be
     // inherited by a registration in the copied event.
     removeRegistrationCreationMetadata(reg)
-    // What the dog did at the source event stays there: a copied entry has not run, and a frozen
-    // start number would pin it to the source's published order.
-    delete reg.startGroup
-    delete reg.eventResult
-    delete reg.kcResult
-    // The entry was invited to the source event; the copy's secretary sends the copy's invitation.
-    clearInvitationState(reg)
     rekeyRegistrationDays(reg, legacyRegistrationDays)
     reg.dates.forEach((d) => {
       d.date = shift(d.date)
