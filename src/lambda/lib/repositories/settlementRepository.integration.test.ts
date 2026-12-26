@@ -96,6 +96,48 @@ describe('settlement requests against DynamoDB-local (KOE-1527)', () => {
     await expect(readSettlement(organizerId, '678')).resolves.toEqual({ ...settlement, ...report })
   })
 
+  describe('fetched again', () => {
+    const storeReceived = async (organizerId: string) => {
+      const first = requestOf(organizerId)
+      await claimSettlementRequest(first, staleBefore)
+      await receiveSettlement(organizerId, '678', first.requestId, { ...report, depositObstacles: ['fee', 'repeated'] })
+      return readSettlement(organizerId, '678')
+    }
+
+    it('keeps the report whole beside one new request, and after it is taken back', async () => {
+      const organizerId = uniqueId('club')
+      const received = await storeReceived(organizerId)
+      const requests = [requestOf(organizerId), requestOf(organizerId)]
+
+      const claimed = await Promise.all(requests.map((request) => claimSettlementRequest(request, staleBefore, true)))
+
+      expect(claimed.toSorted()).toEqual([false, true])
+      const { requestedAt, requestId } = requests[claimed.indexOf(true)]
+      await expect(readSettlement(organizerId, '678')).resolves.toEqual({ ...received, requestedAt, requestId })
+
+      await releaseSettlementRequest(organizerId, '678', requestId)
+      await expect(readSettlement(organizerId, '678')).resolves.toEqual(received)
+    })
+
+    it('leaves nothing of the earlier report once the new one is stored', async () => {
+      const organizerId = uniqueId('club')
+      await storeReceived(organizerId)
+      const again = requestOf(organizerId)
+      await claimSettlementRequest(again, staleBefore, true)
+      const replacing = {
+        depositObstacles: [],
+        receivedAt: '2026-12-26T11:00:00.000Z',
+        transactions: [{ transactionId: 'payment-3' }],
+        unknownTransactions: { amount: 0, count: 0, fee: 0 },
+      }
+
+      await expect(receiveSettlement(organizerId, '678', again.requestId, replacing)).resolves.toBe(true)
+
+      const { requestedAt: _requestedAt, requestId: _requestId, ...settlement } = again
+      await expect(readSettlement(organizerId, '678')).resolves.toEqual({ ...settlement, ...replacing })
+    })
+  })
+
   it('receives no report for another request, and creates no row for one that is not there', async () => {
     const organizerId = uniqueId('club')
     const request = requestOf(organizerId)

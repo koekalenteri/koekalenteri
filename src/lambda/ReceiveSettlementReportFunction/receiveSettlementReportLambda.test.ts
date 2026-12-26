@@ -258,13 +258,13 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
     })
   })
 
-  it('receives a settlement without payments', async () => {
+  it('receives a report without rows, and tells that the deposit cannot be computed from it', async () => {
     await expect(post('[]')).resolves.toMatchObject({ statusCode: 200 })
 
     expect(mockReadTransactions).toHaveBeenCalledWith([])
     expect(settlements.get('club-1/678')).toEqual({
       ...settlement,
-      depositObstacles: [],
+      depositObstacles: ['empty'],
       receivedAt: '2026-12-26T10:00:00.000Z',
       transactions: [],
       unknownTransactions: { amount: 0, count: 0, fee: 0 },
@@ -280,6 +280,27 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
     expect(settlements.get('club-1/678')?.transactions).toEqual([
       { amount: 4400, fee: 145, transactionId: 'payment-1' },
     ])
+  })
+
+  it('replaces the whole of an earlier report with one fetched again', async () => {
+    await post(JSON.stringify([row({ amount: 44 }), row({ amount: 44 }), refundRow, unknownRow]))
+    const received = settlements.get('club-1/678')
+    expect(received?.depositObstacles).toEqual(['difference', 'repeated'])
+    settlements.set('club-1/678', { ...settlement, ...received, requestId: 'request-2' })
+    vi.setSystemTime('2026-12-26T11:00:00.000Z')
+    onTestFinished(() => {
+      vi.setSystemTime('2026-12-26T10:00:00.000Z')
+    })
+
+    await expect(post(JSON.stringify([row()]), { requestId: 'request-2' })).resolves.toMatchObject({ statusCode: 200 })
+
+    expect(settlements.get('club-1/678')).toEqual({
+      ...settlement,
+      depositObstacles: [],
+      receivedAt: '2026-12-26T11:00:00.000Z',
+      transactions: [reported[0]],
+      unknownTransactions: { amount: 0, count: 0, fee: 0 },
+    })
   })
 
   describe('refuses without writing anything', () => {

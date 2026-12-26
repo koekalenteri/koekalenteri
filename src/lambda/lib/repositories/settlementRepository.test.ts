@@ -94,6 +94,16 @@ describe('settlementRepository', () => {
     })
   })
 
+  it('claimSettlementRequest stores a request made again beside a received report, unless one is live', async () => {
+    await expect(claimSettlementRequest(request, '2026-12-26T09:45:00.000Z', true)).resolves.toBe(true)
+
+    const { organizerId, settlementId, ...set } = request
+    expect(mockUpdate).toHaveBeenCalledWith({ organizerId, settlementId }, { set }, undefined, {
+      expression: '(attribute_not_exists(requestId) OR requestedAt < :staleBefore)',
+      values: { ':staleBefore': '2026-12-26T09:45:00.000Z' },
+    })
+  })
+
   it('claimSettlementRequest answers false when the condition fails, and passes another failure on', async () => {
     mockUpdate.mockRejectedValueOnce(conditionFailure)
     await expect(claimSettlementRequest(request, '')).resolves.toBe(false)
