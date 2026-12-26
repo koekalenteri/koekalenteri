@@ -15,7 +15,7 @@ covers:
   - src/lambda/GetSettlementsFunction/**
   - src/lambda/GetSettlementReportFunction/**
   - src/lambda/RequestSettlementReportFunction/**
-sourceHash: f55aaf
+sourceHash: 79149d
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -107,6 +107,8 @@ when it comes. If it does not come in a minute, the page says so, and
 **{t:paymentReport.settlement.lookAgain}** looks whether it has come since. A fetched report stays in
 Koekalenteri and need not be fetched the next time. **{t:paymentReport.settlement.fetchAgain}** asks Paytrail
 for a new report. The earlier one is shown until the new one comes, and stays if it does not.
+
+!shot[PaymentReportPage/settlement-report] One settlement's payment report
 
 The settlement's totals are above the table:
 

@@ -107,6 +107,8 @@ sen, kun se tulee. Jos raportti ei tule minuutissa, sivu kertoo siitä, ja
 eikä sitä tarvitse hakea seuraavalla kerralla. **{t:paymentReport.settlement.fetchAgain}** pyytää
 Paytrailista uuden raportin. Aiempi raportti näkyy, kunnes uusi tulee, ja jos uusi ei tule, aiempi jää.
 
+!shot[PaymentReportPage/settlement-report] Yhden tilityksen maksuraportti
+
 Taulukon yläpuolella ovat tilityksen summat:
 
 | Rivi | Mitä se kertoo |
