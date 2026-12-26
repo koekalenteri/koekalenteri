@@ -218,6 +218,24 @@ interface PaymentAddress {
   country: string
 }
 
+/** One of a merchant's settlements, as `GET /settlements` lists them. */
+export interface PaytrailSettlement {
+  id: number | string
+  createdAt: string
+  settledAt?: string | null
+  settlementReference?: string | null
+}
+
+/** What `POST /settlements/:id/payments/report` takes. The report comes later, posted to `callbackUrl`. */
+export interface SettlementReportRequest {
+  requestType: 'json'
+  callbackUrl: string
+  /** Paytrail answers only these fields of each payment. */
+  reportFields: readonly string[]
+  /** The account whose settlement it is: Paytrail takes a number. */
+  submerchant: number
+}
+
 export interface CallbackUrl {
   /**
    * Called on successful payment

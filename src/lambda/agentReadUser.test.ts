@@ -33,6 +33,7 @@ const REFUSED = [
   'email-suppression-table',
   'judge-table-v2',
   'official-table',
+  'settlement-table',
   'user-link-table-v2',
   'user-table-v2',
   'ws-connections-table',

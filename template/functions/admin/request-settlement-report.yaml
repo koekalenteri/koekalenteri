@@ -1,0 +1,21 @@
+  RequestSettlementReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambda/RequestSettlementReportFunction
+      Handler: handler.default
+      Policies:
+        - !Ref PaytrailParametersPolicy
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrganizerTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SettlementTable
+        - !Ref AuthorizePolicy
+      Events:
+        RequestSettlementReport:
+          Type: Api
+          Properties:
+            Path: /admin/payment-report/settlements
+            Method: POST
+            RestApiId: !Ref KoekalenteriApi
+            Auth:
+              Authorizer: CognitoAuthorizer
