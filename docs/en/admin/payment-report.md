@@ -4,16 +4,19 @@ audience: admin
 order: 45
 covers:
   - src/pages/admin/PaymentReportPage.tsx
+  - src/pages/admin/EventPaymentReportPage.tsx
   - src/pages/admin/paymentReportPage/**
   - src/lib/paymentReport.ts
   - src/lambda/lib/paymentReport.ts
   - src/lambda/GetPaymentReportFunction/**
-sourceHash: 11927c
+  - src/lambda/GetEventPaymentReportFunction/**
+sourceHash: a21830
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
 secretary or the treasurer can compare Koekalenteri with Paytrail's monthly report and write the
-vouchers for the club's bookkeeping.
+vouchers for the club's bookkeeping. One trial's payments and refunds have a
+report of their own, described at the end of the page.
 
 ## Opening the report
 
@@ -81,3 +84,22 @@ The file also has the ids that the table on the page leaves out:
 *{t:paymentReport.columns.transactionId}*, for refunds
 *{t:paymentReport.columns.paymentTransactionId}*, and *{t:paymentReport.columns.reference}*. The file has
 people's names in it, so keep it as you keep the club's other bookkeeping records.
+
+## One trial's report
+
+A trial's payments and refunds can also be seen in a report of their own, though they are spread over
+several months. Open the trial and press **{t:paymentReport.title}** in the *{t:eventManagement.actions}*
+section of the *{t:eventManagement.tabs.management}* panel, or select the trial in the event list and
+press **{t:paymentReport.title}** above the list. A cancelled trial's report opens from the list. On a
+phone this button is not above the list. Everyone with a role in the club that organizes the trial now
+sees the report.
+
+!shot[EventPaymentReportPage/event-payment-report] One trial's payment report
+
+The report has all the completed payments and refunds of the trial in order of time, those of cancelled
+and unfinished entries too. The rows, the payers' names and the Excel file are like those of the month's
+report, and the totals are the whole trial's. A refund in progress comes to the report when it completes.
+
+The report is gathered from the trial's entries. If an entry is no longer in Koekalenteri, its payment
+or refund is not in the trial's report or its totals. It is in the club's monthly report, where its row
+says *{t:paymentReport.registrationMissing}*.

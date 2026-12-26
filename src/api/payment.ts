@@ -1,4 +1,10 @@
-import type { CreatePaymentResponse, PaymentReport, RefundPaymentResponse, VerifyPaymentResponse } from '../types'
+import type {
+  CreatePaymentResponse,
+  EventPaymentReport,
+  PaymentReport,
+  RefundPaymentResponse,
+  VerifyPaymentResponse,
+} from '../types'
 import { isPaytrailRefusal } from '../lib/payment'
 import http, { APIError, withRegistrationAuth, withToken, withUserRouteFallback } from './http'
 
@@ -82,3 +88,11 @@ export const getPaymentReport = async (
     `/admin/payment-report?${new URLSearchParams({ month, organizerId })}`,
     withToken({ signal }, token)
   )
+
+/** An event's payments and refunds over its whole life (KOE-1527). */
+export const getEventPaymentReport = async (
+  eventId: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<EventPaymentReport> =>
+  http.get<EventPaymentReport>(`/admin/payment-report/${encodeURIComponent(eventId)}`, withToken({ signal }, token))

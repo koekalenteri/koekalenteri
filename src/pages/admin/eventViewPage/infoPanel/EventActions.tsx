@@ -3,6 +3,7 @@ import FormatListBulleted from '@mui/icons-material/FormatListBulleted'
 import FormatListNumberedOutlined from '@mui/icons-material/FormatListNumberedOutlined'
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined'
 import MailOutline from '@mui/icons-material/MailOutlined'
+import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
@@ -88,6 +89,15 @@ const EventActions = ({ eventFinished, eventId, hasRegistrations }: Props) => {
           variant="outlined"
         >
           {t('eventManagement.teams')}
+        </Button>
+        <Button
+          fullWidth
+          href={Path.admin.eventPaymentReport(eventId)}
+          startIcon={<ReceiptLongOutlined />}
+          sx={actionButtonSx}
+          variant="outlined"
+        >
+          {t('paymentReport.title')}
         </Button>
       </Stack>
     </Box>

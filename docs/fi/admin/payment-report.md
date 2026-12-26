@@ -4,15 +4,18 @@ audience: admin
 order: 45
 covers:
   - src/pages/admin/PaymentReportPage.tsx
+  - src/pages/admin/EventPaymentReportPage.tsx
   - src/pages/admin/paymentReportPage/**
   - src/lib/paymentReport.ts
   - src/lambda/lib/paymentReport.ts
   - src/lambda/GetPaymentReportFunction/**
+  - src/lambda/GetEventPaymentReportFunction/**
 ---
 
 Maksuraportti kokoaa yhdistyksen kokeiden maksut ja palautukset kuukaudelta. Sen avulla koesihteeri
 tai rahastonhoitaja voi verrata Koekalenterin tietoja Paytrailin kuukausiraporttiin ja tehdä
-kirjanpidon tositteet.
+kirjanpidon tositteet. Yhden kokeen maksuista ja palautuksista saa
+oman raporttinsa, josta kerrotaan sivun lopussa.
 
 ## Raportin avaaminen
 
@@ -81,3 +84,22 @@ Tiedostossa on lisäksi tunnukset, joita sivun taulukossa ei ole:
 *{t:paymentReport.columns.transactionId}*, palautuksilla
 *{t:paymentReport.columns.paymentTransactionId}* sekä *{t:paymentReport.columns.reference}*. Tiedostossa
 on ihmisten nimiä, joten säilytä sitä kuten muutakin yhdistyksen kirjanpitoaineistoa.
+
+## Yhden kokeen raportti
+
+Kokeen maksut ja palautukset saa myös omaan raporttiinsa, vaikka ne jakautuvat usealle kuukaudelle.
+Avaa koe ja paina *{t:eventManagement.tabs.management}* -paneelin *{t:eventManagement.actions}*-osiossa
+**{t:paymentReport.title}**, tai valitse koe tapahtumalistasta ja paina listan yläpuolella
+**{t:paymentReport.title}**. Perutun kokeen raportti avautuu listasta. Puhelimella listan yläpuolella
+ei ole tätä painiketta. Raportin näkevät ne, joilla on rooli kokeen nykyisessä järjestäjäyhdistyksessä.
+
+!shot[EventPaymentReportPage/event-payment-report] Yhden kokeen maksuraportti
+
+Raportissa ovat kokeen kaikki toteutuneet maksut ja palautukset aikajärjestyksessä, myös perutuilta
+ja kesken jääneiltä ilmoittautumisilta. Rivit, maksajien nimet ja Excel-tiedosto ovat samanlaiset kuin
+kuukauden raportissa, ja summat ovat koko kokeen summat. Kesken oleva palautus tulee raporttiin, kun se
+valmistuu.
+
+Raportti kootaan kokeen ilmoittautumisista. Jos ilmoittautumista ei enää ole Koekalenterissa, sen maksu
+tai palautus ei ole kokeen raportissa eikä sen summissa. Yhdistyksen kuukausiraportissa se on, ja
+rivillä lukee *{t:paymentReport.registrationMissing}*.

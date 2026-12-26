@@ -20,8 +20,8 @@ interface Props {
 }
 
 /**
- * The head of a batch entry screen: the way back, the title, which trial this is, and whatever else
- * the screen says beneath them. The trial is not left to the screen, so a secretary never enters
+ * The head of a screen of one trial (its batch entry screens, its payment report): the way back, the
+ * title, which trial this is, and whatever else the screen says beneath them. The trial is not left to the screen, so a secretary never enters
  * against the wrong one unawares (KOE-1699).
  */
 export function EntryPageHeader({ event, title, back, children }: Props) {

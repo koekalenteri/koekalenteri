@@ -101,7 +101,7 @@ export interface JsonRefundTransaction extends JsonTransaction {
 /** A payment or refund whose money has moved (`hasMoneyMoved`), as `readSettledTransactions` reads them. */
 export type SettledTransaction = (JsonPaymentTransaction | JsonRefundTransaction) & { status: 'ok'; statusAt: string }
 
-/** One settled payment or refund as the club's monthly payment report lists it (KOE-1527). */
+/** One settled payment or refund as the payment reports list it (KOE-1527). */
 export interface PaymentReportRow {
   transactionId: string
   type: 'payment' | 'refund'
@@ -155,4 +155,11 @@ export interface PaymentReport {
    * are counted to every club's report and are in none's `rows`.
    */
   eventMissing: { payments: number; refunds: number }
+}
+
+/** An event's settled payments and refunds over its whole life (KOE-1527). */
+export interface EventPaymentReport {
+  eventId: string
+  /** In the order they settled. */
+  rows: PaymentReportRow[]
 }

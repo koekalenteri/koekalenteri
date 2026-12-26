@@ -165,6 +165,10 @@ exports[`routes > should match a snapshot 1`] = `
               },
               {
                 "lazy": [Function],
+                "path": "/admin/event/payment-report/:id",
+              },
+              {
+                "lazy": [Function],
                 "path": "/admin/event/startnumbers/:id",
               },
               {

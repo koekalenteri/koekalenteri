@@ -58,6 +58,7 @@ export const Path = {
     emailTemplates: `${ADMIN_ROOT}/templates`,
     eventBreakdown: `${ADMIN_ROOT}/event-breakdown`,
 
+    eventPaymentReport: (id: string = ':id') => `${ADMIN_EVENTS}/payment-report/${id}`,
     events: `${ADMIN_EVENTS}`,
     eventTypes: `${ADMIN_ROOT}/types`,
     index: `${ADMIN_EVENTS}`,

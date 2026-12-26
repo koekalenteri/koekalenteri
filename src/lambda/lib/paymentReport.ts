@@ -1,14 +1,22 @@
-import type { JsonDogEvent, PaymentReport, SettledTransaction } from '../../types'
+import type {
+  EventPaymentReport,
+  JsonDogEvent,
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
+  PaymentReport,
+  SettledTransaction,
+} from '../../types'
 import { dayEnd, dayStart, monthDays, TIME_ZONE } from '../../lib/day'
+import { hasMoneyMoved } from '../../lib/payment'
 import { findRefundedPayment, toPaymentReportRow } from '../../lib/paymentReport'
 import { mapWithConcurrency } from '../../lib/utils'
 import { LambdaError } from './lambda'
 import { logger } from './log'
 import { readEvent } from './repositories/eventRepository'
-import { readRegistration } from './repositories/registrationRepository'
+import { readEventRegistrations, readRegistration } from './repositories/registrationRepository'
 import { readSettledTransactions, readTransactionsByReference } from './repositories/transactionRepository'
 
-/** How many of the report's rows are worked on at once, each with one or two reads of its own. */
+/** How many of a report's rows or entries are worked on at once, each with one or two reads of its own. */
 const READ_CONCURRENCY = 20
 
 /** Reads each key once, however many rows ask for it. */
@@ -114,4 +122,31 @@ export const getPaymentReport = async (organizerId: string, month: string): Prom
 
   const refunds = eventMissing.filter(({ type }) => type === 'refund').length
   return { eventMissing: { payments: eventMissing.length - refunds, refunds }, month, organizerId, rows }
+}
+
+const isSettled = (transaction: JsonPaymentTransaction | JsonRefundTransaction): transaction is SettledTransaction =>
+  hasMoneyMoved(transaction)
+
+/**
+ * The event's payments and refunds over its whole life, in the order they settled (KOE-1527): the rows
+ * the monthly reports have of it. They are found through its entries, cancelled and unfinished ones too,
+ * so a transaction whose registration is missing is not among them; the club's monthly report lists it.
+ */
+export const getEventPaymentReport = async (event: JsonDogEvent): Promise<EventPaymentReport> => {
+  const registrations = await readEventRegistrations(event.id)
+
+  const rows = await mapWithConcurrency(registrations, READ_CONCURRENCY, async (registration) => {
+    const transactions = await readReferenceTransactions(`${event.id}:${registration.id}`)
+    return transactions.filter(isSettled).map((transaction) =>
+      toPaymentReportRow({
+        event,
+        refundedPayment: transaction.type === 'refund' ? findRefundedPayment(transaction, transactions) : undefined,
+        registration,
+        transaction,
+      })
+    )
+  })
+
+  // ISO instants, which sort as text.
+  return { eventId: event.id, rows: rows.flat().sort((a, b) => a.settledAt.localeCompare(b.settledAt)) }
 }

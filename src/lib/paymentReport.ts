@@ -178,11 +178,17 @@ export const paymentReportRowTexts = (row: PaymentReportRow, t: TFunction<'trans
 /** Cents as euros; a row without the amount keeps an empty cell, not a zero. */
 const euros = (cents: number | undefined): number | undefined => (cents === undefined ? undefined : cents / 100)
 
+/** What the page and the spreadsheet show of a report. Only a month's report tells of missing events. */
+export type PaymentReportContent = Pick<PaymentReport, 'rows'> & Partial<Pick<PaymentReport, 'eventMissing'>>
+
 /** Tells how many of the month's payments and refunds have no event, or undefined when none do. */
 export const missingEventsNote = (
-  { payments, refunds }: PaymentReport['eventMissing'],
+  eventMissing: PaymentReportContent['eventMissing'],
   t: TFunction<'translation'>
 ): string | undefined => {
+  if (!eventMissing) return undefined
+
+  const { payments, refunds } = eventMissing
   const count = payments + refunds
   if (count === 0) return undefined
 
@@ -195,7 +201,7 @@ export const missingEventsNote = (
   return t('paymentReport.eventMissing.note', { count, transactions })
 }
 
-const missingEventsRows = (eventMissing: PaymentReport['eventMissing'], t: TFunction<'translation'>) => {
+const missingEventsRows = (eventMissing: PaymentReportContent['eventMissing'], t: TFunction<'translation'>) => {
   const note = missingEventsNote(eventMissing, t)
   return note ? [[], [note]] : []
 }
@@ -205,7 +211,7 @@ const missingEventsRows = (eventMissing: PaymentReport['eventMissing'], t: TFunc
  * comes after an empty row, so that it is no part of the data a sum or a filter takes.
  */
 export const paymentReportSpreadsheetRows = (
-  { eventMissing, rows }: Pick<PaymentReport, 'eventMissing' | 'rows'>,
+  { eventMissing, rows }: PaymentReportContent,
   t: TFunction<'translation'>,
   language: Language
 ): (number | string | undefined)[][] => [

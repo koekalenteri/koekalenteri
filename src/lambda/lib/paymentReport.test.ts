@@ -1,21 +1,25 @@
-import type { JsonPaymentTransaction, JsonRefundTransaction } from '../../types'
+import type { JsonPaymentTransaction, JsonRefundTransaction, JsonRegistration } from '../../types'
 import { vi } from 'vitest'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
 
 const mockReadEvent = vi.fn()
+const mockReadEventRegistrations = vi.fn()
 const mockReadRegistration = vi.fn()
 const mockReadSettledTransactions = vi.fn()
 const mockReadTransactionsByReference = vi.fn()
 
 vi.doMock('./repositories/eventRepository', () => ({ readEvent: mockReadEvent }))
-vi.doMock('./repositories/registrationRepository', () => ({ readRegistration: mockReadRegistration }))
+vi.doMock('./repositories/registrationRepository', () => ({
+  readEventRegistrations: mockReadEventRegistrations,
+  readRegistration: mockReadRegistration,
+}))
 vi.doMock('./repositories/transactionRepository', () => ({
   readSettledTransactions: mockReadSettledTransactions,
   readTransactionsByReference: mockReadTransactionsByReference,
 }))
 
-const { getPaymentReport } = await import('./paymentReport')
+const { getEventPaymentReport, getPaymentReport } = await import('./paymentReport')
 
 const payment = (overrides: Partial<JsonPaymentTransaction> = {}): JsonPaymentTransaction => ({
   amount: 5000,
@@ -370,5 +374,114 @@ describe('getPaymentReport', () => {
   it('refuses a month that is none before reading anything', async () => {
     await expect(getPaymentReport('club-1', '2026-13')).rejects.toMatchObject({ status: 400 })
     expect(mockReadSettledTransactions).not.toHaveBeenCalled()
+  })
+})
+
+describe('getEventPaymentReport', () => {
+  const event = asJsonConfirmedEvent({
+    endDate: '2026-06-06',
+    eventType: 'NOU',
+    id: 'event-1',
+    name: 'Kevätkoe',
+    organizer: { id: 'club-1' },
+    startDate: '2026-06-06',
+  })
+  const entry = (id: string, overrides: Partial<JsonRegistration> = {}) =>
+    asJsonRegistration({ dog: { name: `Koira ${id}` }, eventId: 'event-1', id, state: 'ready', ...overrides })
+
+  beforeEach(() => vi.resetAllMocks())
+
+  it('lists the payments and refunds of every entry over the months, in the order they settled', async () => {
+    mockReadEventRegistrations.mockResolvedValue([entry('reg-1'), entry('reg-2')])
+    storeTransactions(
+      payment(),
+      refund(),
+      payment({ reference: 'event-1:reg-2', statusAt: '2026-06-01T10:00:00.000Z', transactionId: 'payment-2' }),
+      payment({ reference: 'event-other:reg-9', transactionId: 'payment-other' })
+    )
+
+    const report = await getEventPaymentReport(event)
+
+    expect(report.eventId).toBe('event-1')
+    expect(report.rows.map(({ dogName, transactionId }) => [transactionId, dogName])).toEqual([
+      ['payment-1', 'Koira reg-1'],
+      ['payment-2', 'Koira reg-2'],
+      ['refund-1', 'Koira reg-1'],
+    ])
+    expect(mockReadSettledTransactions).not.toHaveBeenCalled()
+  })
+
+  it('lists a refund with what its payment records, as the monthly report does', async () => {
+    mockReadEventRegistrations.mockResolvedValue([entry('reg-1')])
+    mockReadEvent.mockResolvedValue(event)
+    mockReadRegistration.mockResolvedValue(entry('reg-1'))
+    storeTransactions(payment(), refund())
+
+    const { rows } = await getEventPaymentReport(event)
+
+    expect(rows[1]).toMatchObject({
+      amount: -4500,
+      bankReference: '12344',
+      handlingCost: 500,
+      payerName: 'Maija Maksaja',
+      paymentTransactionId: 'payment-1',
+    })
+    expect(rows[1]).toEqual((await getPaymentReport('club-1', '2026-11')).rows[0])
+  })
+
+  it('includes the payments of cancelled and unfinished entries', async () => {
+    mockReadEventRegistrations.mockResolvedValue([
+      entry('cancelled', { cancelled: true }),
+      entry('unfinished', { state: 'creating' }),
+    ])
+    storeTransactions(
+      payment({ reference: 'event-1:cancelled', transactionId: 'payment-1' }),
+      payment({
+        duplicatePaymentAt: '2026-05-11T10:00:00.000Z',
+        reference: 'event-1:unfinished',
+        statusAt: '2026-05-11T10:00:00.000Z',
+        transactionId: 'payment-2',
+      })
+    )
+
+    const { rows } = await getEventPaymentReport(event)
+
+    expect(rows.map(({ dogName, duplicate }) => ({ dogName, duplicate }))).toEqual([
+      { dogName: 'Koira cancelled', duplicate: undefined },
+      { dogName: 'Koira unfinished', duplicate: true },
+    ])
+  })
+
+  it('leaves out what has moved no money', async () => {
+    mockReadEventRegistrations.mockResolvedValue([entry('reg-1')])
+    storeTransactions(
+      payment({ status: 'new', statusAt: undefined, transactionId: 'new' }),
+      payment({ status: 'pending', transactionId: 'pending' }),
+      payment({ status: 'fail', transactionId: 'failed' }),
+      payment({ transactionId: 'paid' }),
+      refund({ status: 'pending', transactionId: 'pending refund' }),
+      // An email refund that waits for the customer's account number.
+      refund({ provider: 'email refund', statusAt: undefined, transactionId: 'waiting refund' })
+    )
+
+    const { rows } = await getEventPaymentReport(event)
+
+    expect(rows.map((row) => row.transactionId)).toEqual(['paid'])
+  })
+
+  it('has no rows for an event without entries, and none for one whose entries have no payments', async () => {
+    storeTransactions()
+    mockReadEventRegistrations.mockResolvedValueOnce([])
+    await expect(getEventPaymentReport(event)).resolves.toEqual({ eventId: 'event-1', rows: [] })
+
+    mockReadEventRegistrations.mockResolvedValueOnce([entry('reg-1')])
+    await expect(getEventPaymentReport(event)).resolves.toEqual({ eventId: 'event-1', rows: [] })
+  })
+
+  it("fails when an entry's transactions are not read, rather than leave them out", async () => {
+    mockReadEventRegistrations.mockResolvedValue([entry('reg-1')])
+    mockReadTransactionsByReference.mockResolvedValue(undefined)
+
+    await expect(getEventPaymentReport(event)).rejects.toThrow("Transactions of 'event-1:reg-1' were not read")
   })
 })

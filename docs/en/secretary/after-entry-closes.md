@@ -22,7 +22,7 @@ covers:
   - src/pages/admin/StartListPreviewPage.tsx
   - src/pages/admin/startListPage/**
   - src/pages/ClassStartNumbersPage.tsx
-sourceHash: c3d99d
+sourceHash: c5516d
 ---
 
 Once entry has closed, the secretary's work goes step by step: picking the participants, the
@@ -462,3 +462,9 @@ the results in Omakoira, the results can no longer be edited in Koekalenteri or 
 the results page opens read-only and says so. If the judge returns the trial, editing opens again: the
 results page reads the trial's state from Kennelliitto whenever it is opened, and the locked page's
 **{t:results.kennelliitto.refreshState}** button reads it at once.
+
+## The trial's payments and refunds
+
+The **{t:paymentReport.title}** button in the panel's *{t:eventManagement.actions}* section opens a report
+of all the trial's payments and refunds with their totals, which can also be had as an Excel file for the
+club's treasurer. [Payment report](/docs/admin/payment-report) says what is in the report.

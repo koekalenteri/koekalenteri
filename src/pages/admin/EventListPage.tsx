@@ -7,6 +7,7 @@ import DeleteOutline from '@mui/icons-material/DeleteOutlined'
 import DriveFileMoveOutlined from '@mui/icons-material/DriveFileMoveOutlined'
 import EditOutlined from '@mui/icons-material/EditOutlined'
 import FormatListNumberedOutlined from '@mui/icons-material/FormatListNumberedOutlined'
+import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
@@ -76,7 +77,7 @@ export default function EventListPage() {
   const newEvent = useAtomValue(adminNewEventAtom)
   const resetNewEvent = useResetAtom(adminNewEventAtom)
   const isAdmin = useAtomValue(isAdminAtom)
-  // A phone's toolbar has room for five captions; copying between environments is desk work
+  // A phone's toolbar has room for five captions; copying between environments and bookkeeping are desk work
   const phone = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'))
   // prod copies to test and dev, test and dev to each other, nothing to prod (KOE-1471)
   const copyToTargets = useMemo(() => (isAdmin && !phone ? copyTargets(apiStage()) : []), [isAdmin, phone])
@@ -121,6 +122,10 @@ export default function EventListPage() {
     if (await actions.copyCurrent()) void navigate(Path.admin.newEvent)
   }, [actions, navigate])
   const viewAction = useCallback(() => navigate(Path.admin.viewEvent(selectedEventID)), [navigate, selectedEventID])
+  const paymentReportAction = useCallback(
+    () => navigate(Path.admin.eventPaymentReport(selectedEventID)),
+    [navigate, selectedEventID]
+  )
 
   // The row the pointer landed on, not the selection: a double click's own click has not settled
   // the selected event yet, so reading state here left the first double click doing nothing.
@@ -196,6 +201,15 @@ export default function EventListPage() {
           onClick={viewAction}
           text={t('registrations')}
         />
+        {/* Here as well as in the event view, which a cancelled trial does not open (KOE-1527). */}
+        {!phone && (
+          <AutoButton
+            startIcon={<ReceiptLongOutlined />}
+            disabled={!selectedEventID}
+            onClick={paymentReportAction}
+            text={t('paymentReport.title')}
+          />
+        )}
       </Stack>
       {copyToOpen && selectedEvent && (
         <CopyToEnvironmentDialog
