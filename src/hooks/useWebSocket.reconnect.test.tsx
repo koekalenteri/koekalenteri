@@ -328,6 +328,57 @@ describe('useWebSocket after the connection comes back', () => {
       expect(getRegistrations).toHaveBeenCalledTimes(1)
     }, 10_000)
 
+    // The server handles a socket's messages side by side, so a subscribe right behind the token is
+    // refused: the token's user is not on the connection yet.
+    it('subscribes a page opened before the user is known only once the server knows the user (KOE-1777)', async () => {
+      const { result } = await openSecretaryView()
+
+      const socket = await reconnect()
+      act(() => socket.open())
+      act(() => result.current.subscribeEvent(EVENT_ID))
+      act(() => result.current.subscribeAdmin())
+      expect(socket.sent).toEqual([{ action: 'authenticate', token: TOKEN }])
+
+      await act(async () => socket.receive({ authenticated: true }))
+      expect(socket.sent.slice(1)).toEqual([
+        { action: 'subscribe', channel: 'admin' },
+        { action: 'subscribe', channel: 'event', eventId: EVENT_ID },
+      ])
+    }, 10_000)
+
+    it('keeps the live updates when the server refuses one channel of a user it knows (KOE-1777)', async () => {
+      const { result, store } = await openSecretaryView()
+      expectConsoleOutput(/ws: subscription refused/)
+      const socket = FakeSocket.latest()
+
+      act(() => result.current.subscribeEvent('event-of-another-club'))
+      await act(async () => socket.receive({ ok: false, status: 403 }))
+      // An answer to a message the server could not use, such as leaving an event it never let in.
+      await act(async () => socket.receive({ ok: false, status: 400 }))
+      await act(async () =>
+        socket.receive({
+          eventId: EVENT_ID,
+          patch: [{ id: 'dog-1', notes: 'live', updatedAt: DURING_OUTAGE }],
+          scope: 'admin:event-registrations',
+        })
+      )
+
+      expect(socket.readyState).toBe(FakeSocket.OPEN)
+      expect(await notesInList(store)).toBe('live')
+      expect(await reconnect()).not.toBe(socket)
+    }, 10_000)
+
+    it('closes the socket of a user it knew when the connection has expired', async () => {
+      const { result } = await openSecretaryView()
+      expectConsoleOutput(/ws: authentication failed/)
+      const socket = FakeSocket.latest()
+
+      act(() => result.current.subscribeEvent('next-event'))
+      await act(async () => socket.receive({ ok: false, status: 401 }))
+
+      expect(socket.readyState).not.toBe(FakeSocket.OPEN)
+    }, 10_000)
+
     it('leaves the page as it was when both reads fail, and reports them', async () => {
       const { store } = await openSecretaryView()
       expectConsoleOutput(/reportError Error: events down/, /reportError Error: registrations down/)

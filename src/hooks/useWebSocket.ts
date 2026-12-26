@@ -359,6 +359,8 @@ export const useWebSocket = () => {
   const adminUsersRef = useRef<Array<{ id: string; name?: string }>>([])
   const currentUserRef = useRef<{ id: string; name?: string } | undefined>(undefined)
   const authFailedTokenRef = useRef<string | undefined>(undefined)
+  /** The socket the server has said it knows the user of. Another socket, also a new one, is not it. */
+  const authenticatedSocketRef = useRef<WebSocket | undefined>(undefined)
 
   const currentUser = resolvedCurrentUser?.id ? resolvedCurrentUser : undefined
   const idToken = resolvedIdToken
@@ -536,6 +538,16 @@ export const useWebSocket = () => {
     return false
   }, [])
 
+  /**
+   * For the channels that need a role. The server handles the messages of a socket side by side, so
+   * one sent before the authentication is answered is refused with 403 (KOE-1777). Nothing is lost
+   * by not sending it: the answer sends every subscription the page holds by then.
+   */
+  const sendIfAuthenticated = useCallback(
+    (msg: object) => authenticatedSocketRef.current === wsRef.current && sendIfOpen(msg),
+    [sendIfOpen]
+  )
+
   const resendActiveSubscriptions = useCallback(
     (socket = wsRef.current) => {
       if (adminSubscribedRef.current) {
@@ -567,8 +579,8 @@ export const useWebSocket = () => {
 
   const subscribeAdmin = useCallback(() => {
     adminSubscribedRef.current = true
-    sendIfOpen({ action: 'subscribe', channel: 'admin' })
-  }, [sendIfOpen])
+    sendIfAuthenticated({ action: 'subscribe', channel: 'admin' })
+  }, [sendIfAuthenticated])
 
   const subscribeEvent = useCallback(
     (eventId: string) => {
@@ -579,10 +591,10 @@ export const useWebSocket = () => {
         setViewers([])
       }
       eventIdRef.current = eventId
-      const sent = sendIfOpen({ action: 'subscribe', channel: 'event', eventId })
+      const sent = sendIfAuthenticated({ action: 'subscribe', channel: 'event', eventId })
       console.debug('ws:event subscribe state updated', { eventId, sent })
     },
-    [sendIfOpen]
+    [sendIfAuthenticated]
   )
 
   const unsubscribeEvent = useCallback(() => {
@@ -732,6 +744,30 @@ export const useWebSocket = () => {
     return true
   }, [])
 
+  const handleRefusal = useCallback(
+    (data: { ok?: unknown; status?: unknown }, token: string | undefined, ws: WebSocket, connectionId: number) => {
+      if (data.ok !== false || (data.status !== 401 && data.status !== 403)) return false
+
+      // The server knows the user and refuses one channel: another club's event, or a role that is
+      // gone. The connection and its other subscriptions go on.
+      if (data.status === 403 && authenticatedSocketRef.current === ws) {
+        console.warn('ws: subscription refused', { connectionId })
+        return true
+      }
+
+      console.warn('ws: authentication failed', {
+        connectionId,
+        status: data.status,
+        token: token ? getIdTokenDiagnostics(token) : undefined,
+      })
+      if (token) authFailedTokenRef.current = token
+      shouldReconnectRef.current = false
+      ws.close()
+      return true
+    },
+    []
+  )
+
   const handleMessageData = useCallback(
     (data: any, token: string | undefined, ws: WebSocket, connectionId: number) => {
       console.debug('ws: ', data)
@@ -760,21 +796,12 @@ export const useWebSocket = () => {
           token: token ? getIdTokenDiagnostics(token) : undefined,
         })
         authFailedTokenRef.current = undefined
+        authenticatedSocketRef.current = ws
         resendActiveSubscriptions(ws)
         return
       }
 
-      if (data.ok === false && (data.status === 401 || data.status === 403)) {
-        console.warn('ws: authentication failed', {
-          connectionId,
-          status: data.status,
-          token: token ? getIdTokenDiagnostics(token) : undefined,
-        })
-        if (token) authFailedTokenRef.current = token
-        shouldReconnectRef.current = false
-        ws.close()
-        return
-      }
+      if (handleRefusal(data, token, ws, connectionId)) return
 
       if (data.eventId) {
         handleEventPatchMessage(data)
@@ -785,6 +812,7 @@ export const useWebSocket = () => {
       handleAdminMessage,
       handleEventPatchMessage,
       handlePublicStartListMessage,
+      handleRefusal,
       resendActiveSubscriptions,
     ]
   )

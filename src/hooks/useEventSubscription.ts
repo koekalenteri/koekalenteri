@@ -6,7 +6,7 @@ import { useWebSocketContext } from './useWebSocketContext'
  *
  * Sends `{ action: 'subscribe', channel: 'event', eventId }` on mount / when
  * `eventId` changes and `{ action: 'unsubscribe', channel: 'event' }` on
- * unmount — without opening a second connection.
+ * unmount — without opening a second connection. The subscribe is held until the server knows the user.
  *
  * Must be rendered inside `WebSocketProvider`.
  *

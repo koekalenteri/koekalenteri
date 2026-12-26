@@ -49,10 +49,15 @@ Authentication is optional for public broadcasts, but required for admin and eve
 Authentication says who the user is; each channel decides what they may see. A signed-in user
 without admin or club roles authenticates (`admin: false`, no `memberOf`), keeps the public start
 list and registration channels, and is refused the admin and event channels by
-`connectionPolicy.ts` and `subscriptionService.ts` (KOE-1735). The client (`src/hooks/useWebSocket.ts`)
-reads any `{ ok: false, status: 401 }` or `403` answer as a failed authentication and closes the
-socket for good, so it sends the admin and event subscribes only for a user with admin access: the
-hooks that send them mount under `AdminAccessGuard` (KOE-1734).
+`connectionPolicy.ts` and `subscriptionService.ts` (KOE-1735). The hooks that subscribe to those two
+mount under `AdminAccessGuard` (KOE-1734).
+
+The messages of one socket are handled side by side, so an admin or event subscribe sent right after
+`authenticate` can be handled first and is then refused with 403. The client
+(`src/hooks/useWebSocket.ts`) sends those two only once `{ authenticated: true }` has come (KOE-1777).
+A 403 after that refuses one subscription, and the connection stays. A 401 at any time, or a 403
+before it, is a failed authentication: the client closes the socket and connects again when it has a
+new token.
 
 ## Outbound payload scopes
 
