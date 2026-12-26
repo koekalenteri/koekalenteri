@@ -10,19 +10,26 @@ covers:
   - src/lambda/lib/paymentReport.ts
   - src/lambda/GetPaymentReportFunction/**
   - src/lambda/GetEventPaymentReportFunction/**
-sourceHash: 7155fe
+  - src/lib/settlement.ts
+  - src/lambda/lib/settlement.ts
+  - src/lambda/GetSettlementsFunction/**
+  - src/lambda/GetSettlementReportFunction/**
+  - src/lambda/RequestSettlementReportFunction/**
+sourceHash: a4e536
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
 secretary or the treasurer can compare Koekalenteri with Paytrail's monthly report and write the
-vouchers for the club's bookkeeping. One trial's payments and refunds have a
-report of their own, described at the end of the page.
+vouchers for the club's bookkeeping. The same report can be had of one Paytrail settlement, to compare with
+the bank statement, and of one trial. They are described at the end of the page.
 
 ## Opening the report
 
 The report is in the admin menu under **{t:paymentReport.title}**, and everyone with a role in the club
 sees it. With several clubs, choose one under *{t:organization}*; an only club is chosen already.
-*{t:paymentReport.month}* starts at the previous month. The current month can be chosen too, but its
+Above the club you choose whether the report covers a month (**{t:paymentReport.scope.month}**) or one
+settlement (**{t:paymentReport.scope.settlement}**). It starts with the month, and
+*{t:paymentReport.month}* at the previous one. The current month can be chosen too, but its
 report is still filling up. A month still to come cannot be chosen.
 
 !shot[PaymentReportPage/payment-report] A club's payment report for one month
@@ -84,6 +91,60 @@ The file also has the ids that the table on the page leaves out:
 *{t:paymentReport.columns.transactionId}*, for refunds
 *{t:paymentReport.columns.paymentTransactionId}*, and *{t:paymentReport.columns.reference}*. The file has
 people's names in it, so keep it as you keep the club's other bookkeeping records.
+
+## One settlement's report
+
+A settlement is a sum Paytrail has paid to the club's account at one time. Its report tells which payments
+and refunds the sum is made of, and how much Paytrail has deducted in fees.
+
+Choose **{t:paymentReport.scope.settlement}**. Koekalenteri fetches the list of the club's settlements from
+Paytrail, and *{t:paymentReport.settlement.choice}* has the newest one chosen. A settlement is known by its
+day of payment and its reference. Paytrail does not give every settlement a reference, and then only the day
+is shown.
+
+Press **{t:paymentReport.settlement.fetch}**. Paytrail sends the report after a moment, and the page shows it
+when it comes. If it does not come in a minute, the page says so, and
+**{t:paymentReport.settlement.lookAgain}** looks whether it has come since. A fetched report stays in
+Koekalenteri and need not be fetched the next time. **{t:paymentReport.settlement.fetchAgain}** asks Paytrail
+for a new report. The earlier one is shown until the new one comes, and stays if it does not.
+
+The settlement's totals are above the table:
+
+| Line | What it says |
+| --- | --- |
+| *{t:paymentReport.totals.payments}* | the number and the sum of the payments listed |
+| *{t:paymentReport.totals.refunds}* | the number and the sum of the refunds listed, with a minus sign |
+| *{t:paymentReport.settlement.totals.unlisted}* | Koekalenteri's payments and refunds whose details are incomplete, for example because the trial is gone |
+| *{t:paymentReport.settlement.totals.unknown}* | Paytrail's transactions that Koekalenteri does not know, such as refunds made in the merchant panel |
+| *{t:paymentReport.settlement.totals.fees}* | the fees of all the settlement's transactions, with a minus sign |
+| *{t:paymentReport.settlement.totals.deposit}* | the lines above added up |
+
+The two lines in the middle are left out when there are no such transactions.
+
+**Compare the computed settlement with Paytrail's own settlement report.** Paytrail's monthly fee and the
+money the club has transferred to Paytrail for refunds are not in what Koekalenteri receives. The sum on the
+bank statement may therefore differ from the computed one even when every row is right.
+
+Sometimes the line *{t:paymentReport.settlement.totals.deposit}* says
+*{t:paymentReport.settlement.noDeposit}*. The report then has something that could make the sum wrong, and the
+page tells the reasons. See the settlement's sum in Paytrail's settlement report in that case.
+
+The table is the same as in the month's report, with the column *{t:paymentReport.columns.fee}* added. The
+fee is empty if Paytrail has not reported it.
+
+- If Paytrail's amount is not the same as Koekalenteri's, the row shows both. The settlement's totals then use
+  Paytrail's amount.
+- Paytrail's fees may have parts of a cent. A row's fee is rounded to a cent, but the total is rounded only at
+  the end. The rows' fees together may therefore differ a little from the total.
+- A payment or a refund is in the settlement of the club the money was paid to, even if the trial's organizer
+  has been changed since.
+
+**{t:paymentReport.download}** downloads the same rows as an Excel file, with the settlement's totals and the
+notes below them. The column *{t:paymentReport.columns.reportedAmount}* has every row's amount by Paytrail,
+and the column *{t:paymentReport.columns.fee}* the fee before rounding.
+
+If too many requests have been sent to Paytrail, the page says when you can try again. If the club has no
+Paytrail account in Koekalenteri, its settlements cannot be fetched, but the month's report works.
 
 ## One trial's report
 

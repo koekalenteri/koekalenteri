@@ -49,7 +49,8 @@ Tilitysraportti lähtee PDF:nä osoitteeseen, joka on määritelty Paytrailin ka
 *Asetukset*-välilehdellä raporttien vastaanottajaksi, ja kaikki raportit löytyvät paneelin
 kohdasta *Tilitysraportit*. Koekalenterin oma [Maksuraportti](/docs/admin/payment-report) näyttää
 kuukauden maksut ja palautukset kokeineen ja koirineen, ja siihen Paytrailin raporttia voi verrata.
-Saman raportin saa myös yhdestä kokeesta, kaikilta kuukausilta.
+Saman raportin saa myös yhdestä tilityksestä, Paytrailin kuluineen, sekä yhdestä kokeesta, kaikilta
+kuukausilta.
 
 ## Maksun palautus
 

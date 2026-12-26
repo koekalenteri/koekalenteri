@@ -18,7 +18,9 @@ The API server does what API Gateway does before a lambda runs: strips the `/dev
 CORS preflight, and for a route with the Cognito authorizer turns the Bearer token's payload into
 `requestContext.authorizer.claims`. The token's signature is not checked. The fake bank at
 `/paytrail/bank/<transactionId>` has buttons for a paid, a cancelled and a forged return; the
-messages SES was asked to send are at `GET http://127.0.0.1:9000/_sent`.
+messages SES was asked to send are at `GET http://127.0.0.1:9000/_sent`. A test gives its club's
+settlements, and the rows of their reports, with `giveSettlements` (`fixtures/fakes.ts`); the fake
+lists them and posts a report, signed, when the application asks for it.
 
 ## Running locally
 

@@ -898,6 +898,7 @@
       "eventDate": "Event date",
       "eventName": "Event",
       "eventType": "Type",
+      "fee": "Paytrail's fee (€)",
       "handler": "Handler",
       "handlingCost": "Handling fee kept (€)",
       "kind": "Kind",
@@ -906,6 +907,7 @@
       "paymentTransactionId": "Original payment's id",
       "provider": "Payment method",
       "reference": "Koekalenteri reference",
+      "reportedAmount": "Amount by Paytrail (€)",
       "settledAt": "Time of payment or refund",
       "transactionId": "Paytrail transaction id"
     },
@@ -945,6 +947,70 @@
       "recorded": "Payer typed on the entry"
     },
     "registrationMissing": "Registration not found",
+    "scope": {
+      "month": "Month",
+      "settlement": "Settlement",
+      "title": "What the report covers"
+    },
+    "settlement": {
+      "choice": "Settlement",
+      "choose": "Choose an organization.",
+      "empty": "Paytrail has no settlements for this organization yet.",
+      "failed": {
+        "list": "The settlements could not be loaded.",
+        "noAccount": "The organization has no valid Paytrail account in Koekalenteri, so its settlements cannot be fetched. The month's report can still be opened.",
+        "report": "The settlement's report could not be loaded.",
+        "tooMany": "Too many requests have been sent to Paytrail. Try again in a moment.",
+        "tooManyMinutes_one": "Too many requests have been sent to Paytrail. Try again in {{count}} minute.",
+        "tooManyMinutes_other": "Too many requests have been sent to Paytrail. Try again in {{count}} minutes.",
+        "tooManySeconds_one": "Too many requests have been sent to Paytrail. Try again in {{count}} second.",
+        "tooManySeconds_other": "Too many requests have been sent to Paytrail. Try again in {{count}} seconds."
+      },
+      "fetch": "Fetch the report",
+      "fetchAgain": "Fetch again",
+      "fetchedAt": "The report was fetched from Paytrail on {{time}}.",
+      "lookAgain": "Look again",
+      "name": "Paid {{date}}",
+      "nameUnpaid": "Created {{date}}, day of payment not known",
+      "nameWithReference": "{{name}}, reference {{reference}}",
+      "noDeposit": "Cannot be computed",
+      "noRows": "The settlement has no payments or refunds that can be listed.",
+      "notes": {
+        "compare": "Compare the computed settlement with Paytrail's own settlement report. Paytrail's monthly fee and money transferred to Paytrail for refunds are not in it.",
+        "rounding": "Paytrail's fees have parts of a cent. They are rounded on each row, and in the total only at the end, so the rows' fees together may differ a little from the total.",
+        "unknown_one": "The settlement has {{count}} transaction that is not in Koekalenteri, such as a refund made in Paytrail's merchant panel. It is not listed. Its amount is on a line of its own and its fee is in Paytrail's fees.",
+        "unknown_other": "The settlement has {{count}} transactions that are not in Koekalenteri, such as refunds made in Paytrail's merchant panel. They are not listed. Their amount is on a line of its own and their fees are in Paytrail's fees.",
+        "unlisted_one": "The settlement has {{count}} payment or refund of Koekalenteri that cannot be listed, because its details in Koekalenteri are incomplete. Its amount is on a line of its own and its fee is in Paytrail's fees.",
+        "unlisted_other": "The settlement has {{count}} payments or refunds of Koekalenteri that cannot be listed, because their details in Koekalenteri are incomplete. Their amount is on a line of its own and their fees are in Paytrail's fees."
+      },
+      "notFetched": "This settlement's report has not been fetched from Paytrail yet.",
+      "notReceived": "The report did not come from Paytrail. You can fetch it again.",
+      "notReceivedAgain": "The new report did not come from Paytrail. This page shows the report fetched earlier.",
+      "notYet": "The report has not come from Paytrail yet. You can look again in a moment.",
+      "obstacles": {
+        "amount": "The report has a payment or refund whose amount could not be read. It is in the number of transactions, but not in the sums.",
+        "commission": "The report has a commission that Koekalenteri cannot take into account.",
+        "difference": "Paytrail's amount of a payment or refund is not the same as in Koekalenteri. If it is listed, its row shows both amounts. The sums above use Paytrail's amount.",
+        "empty": "Paytrail's report has no payments or refunds at all.",
+        "fee": "Paytrail's fee of a transaction is missing from the report, or could not be read.",
+        "otherSettlement": "The report has a payment or refund that has already been in another settlement.",
+        "refundItems": "The report has a payment whose details list refunds too. The same refunds may be in the report as rows of their own, so they could be counted twice.",
+        "repeated": "The same payment or refund is in the report several times.",
+        "title": "The settlement's sum cannot be computed. Check it in Paytrail's own settlement report.",
+        "unclearKind": "The report has a transaction that may be either a payment or a refund. It is in the number of transactions, but not in the sums."
+      },
+      "reportedAmount": "Paytrail: {{amount}}",
+      "totals": {
+        "deposit": "Computed settlement",
+        "fees": "Paytrail's fees",
+        "title": "The settlement's totals",
+        "unknown": "Transactions not in Koekalenteri",
+        "unlisted": "Koekalenteri transactions not listed"
+      },
+      "unreadableAmount": "amount cannot be read",
+      "waiting": "Waiting for the report from Paytrail. The page shows it when it comes.",
+      "waitingAgain": "Waiting for a new report from Paytrail. The earlier report is shown until it comes."
+    },
     "title": "Payment report",
     "totals": {
       "handlingCost": "Handling fees kept",

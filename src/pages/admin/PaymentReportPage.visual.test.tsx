@@ -1,4 +1,11 @@
-import type { Language, PaymentReport, PaymentReportRow } from '../../types'
+import type {
+  Language,
+  PaymentReport,
+  PaymentReportRow,
+  Settlement,
+  SettlementReport,
+  SettlementReportContent,
+} from '../../types'
 import CssBaseline from '@mui/material/CssBaseline'
 import { createTheme, ThemeProvider } from '@mui/material/styles'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
@@ -7,7 +14,7 @@ import { Suspense } from 'react'
 import { MemoryRouter } from 'react-router'
 import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
-import { getPaymentReport } from '../../api/payment'
+import { getPaymentReport, getSettlementReport, getSettlements } from '../../api/payment'
 import theme from '../../assets/Theme'
 import { locales, muiLocales } from '../../i18n'
 import { TestProvider } from '../../test-utils/AtomProvider'
@@ -74,6 +81,8 @@ const rows: PaymentReportRow[] = [
 vi.mock(import('../../api/payment'), async (importOriginal) => ({
   ...(await importOriginal()),
   getPaymentReport: vi.fn<typeof getPaymentReport>(),
+  getSettlementReport: vi.fn<typeof getSettlementReport>(),
+  getSettlements: vi.fn<typeof getSettlements>(),
 }))
 vi.mock(import('../../api/user'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -92,8 +101,8 @@ const report = (reportRows: PaymentReportRow[], eventMissing = { payments: 0, re
 })
 
 /** Wide enough for the whole table, as a desktop shows it beside the open menu. */
-const renderPage = async (language: Language = 'fi', width = 1600) => {
-  await page.viewport(width, 1100)
+const renderPage = async (language: Language = 'fi', width = 1600, height = 1100) => {
+  await page.viewport(width, height)
 
   return render(
     <div data-testid="visual-root" style={{ background: '#fff', width }}>
@@ -173,6 +182,98 @@ it('says that the report could not be loaded (KOE-1527)', async () => {
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-failed')
 })
 
+const settlement: Settlement = {
+  createdAt: '2026-12-01',
+  settledAt: '2026-12-02',
+  settlementId: '20',
+  settlementReference: '2612 0215 4471',
+  status: 'new',
+}
+const receivedSettlement: Settlement = {
+  ...settlement,
+  receivedAt: '2026-12-03T08:15:00.000Z',
+  status: 'received',
+}
+
+/** A settlement of the month's rows, one refund made in Paytrail's panel and one entry whose trial is gone. */
+const settlementReport = (overrides: Partial<SettlementReportContent> = {}): SettlementReport => ({
+  ...receivedSettlement,
+  organizerId: '1',
+  report: {
+    depositObstacles: [],
+    rows: rows.map((row) => ({ ...row, fee: 55 })),
+    unknown: { amount: -3500, count: 1, fee: 0 },
+    unlisted: { amount: 4000, count: 1, fee: 55 },
+    ...overrides,
+  },
+})
+
+const renderSettlement = async (
+  listed: Settlement[],
+  report?: SettlementReport,
+  language: Language = 'fi',
+  width = 1600
+) => {
+  vi.mocked(getPaymentReport).mockResolvedValue({
+    eventMissing: { payments: 0, refunds: 0 },
+    month: '2026-11',
+    organizerId: '1',
+    rows: [],
+  })
+  vi.mocked(getSettlements).mockResolvedValue(listed)
+  if (report) vi.mocked(getSettlementReport).mockResolvedValue(report)
+  // The notes make it longer than a month's.
+  const screen = await renderPage(language, width, 1500)
+  await screen.getByRole('button', { exact: true, name: language === 'fi' ? 'Tilitys' : 'Settlement' }).click()
+  return screen
+}
+
+it("shows a settlement's sums, rows and fees (KOE-1527)", async () => {
+  const screen = await renderSettlement([receivedSettlement], settlementReport())
+
+  await expect.element(screen.getByRole('table', { name: 'Tilityksen summat' })).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('settlement-report')
+})
+
+it('scrolls the rows of a settlement in their own box on a phone (KOE-1527)', async () => {
+  const screen = await renderSettlement([receivedSettlement], settlementReport(), 'fi', 390)
+
+  await expect.element(screen.getByRole('region', { name: 'Maksuraportti' })).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('settlement-report-phone')
+})
+
+it("says why a settlement cannot be computed, and shows Paytrail's amount beside ours (KOE-1527)", async () => {
+  const [paid, twice, refunded] = rows
+  const screen = await renderSettlement(
+    [receivedSettlement],
+    settlementReport({
+      depositObstacles: ['difference', 'amount', 'refundItems'],
+      rows: [
+        { ...paid, fee: 14.4, reportedAmount: 4500 },
+        { ...twice, fee: 14.4, reportedAmount: null },
+        { ...refunded, fee: 14.4 },
+      ],
+    })
+  )
+
+  await expect.element(screen.getByRole('alert')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('settlement-report-not-computable')
+})
+
+it("offers to fetch a settlement's report (KOE-1527)", async () => {
+  const screen = await renderSettlement([settlement], undefined, 'fi', 900)
+
+  await expect.element(screen.getByRole('button', { name: 'Hae raportti' })).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('settlement-report-not-fetched')
+})
+
+it('says that a club has no settlements (KOE-1527)', async () => {
+  const screen = await renderSettlement([], undefined, 'fi', 900)
+
+  await expect.element(screen.getByText('Paytrailissa ei ole vielä tilityksiä tälle yhdistykselle.')).toBeVisible()
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot('settlement-report-empty')
+})
+
 // The guide's English page shows the report in English (KOE-1437).
 describeInLanguage('en', () => {
   it("shows a club's month with its totals, a double charge and a refund", async () => {
@@ -181,5 +282,12 @@ describeInLanguage('en', () => {
 
     await expect.element(screen.getByText("The entry's current payer")).toBeVisible()
     await expect(screen.getByTestId('visual-root')).toMatchScreenshot('payment-report-en')
+  })
+
+  it("shows a settlement's sums, rows and fees", async () => {
+    const screen = await renderSettlement([receivedSettlement], settlementReport(), 'en')
+
+    await expect.element(screen.getByRole('table', { name: "The settlement's totals" })).toBeVisible()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot('settlement-report-en')
   })
 })

@@ -1,4 +1,4 @@
-import type { ClassKey, ConfirmedEvent, DayKey, Registration } from '../types'
+import type { ClassKey, ConfirmedEvent, DayKey, Registration, Settlement } from '../types'
 import { formatDate } from '../i18n/dates'
 
 export type InvitationAttachmentItem = Pick<ConfirmedEvent | Registration, 'eventType' | 'invitationAttachment'> & {
@@ -26,9 +26,19 @@ export const eventClassStatsFileName = (season: number): string => `kokeet-luoki
 export const eventPaymentReportFileName = (item: Pick<ConfirmedEvent, 'eventType' | 'startDate'>): string =>
   `${['maksut', formatDate(item.startDate, 'yyyyMMdd'), item.eventType].filter(Boolean).join('-')}.xlsx`
 
-/** `month` is `yyyy-MM`. The club's name keeps its letters and digits; the rest a file name may refuse. */
-export const paymentReportFileName = (organizerName: string, month: string): string => {
+/** The club's name keeps its letters and digits; the rest a file name may refuse. */
+const organizerFileName = (content: string, organizerName: string, time: string): string => {
   const words = organizerName.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? []
 
-  return `${['maksut', ...words, month].join('-')}.xlsx`
+  return `${[content, ...words, time].join('-')}.xlsx`
 }
+
+/** `month` is `yyyy-MM`. */
+export const paymentReportFileName = (organizerName: string, month: string): string =>
+  organizerFileName('maksut', organizerName, month)
+
+/** Named by the day the settlement was paid, or was made when that is not known. */
+export const settlementReportFileName = (
+  organizerName: string,
+  { createdAt, settledAt }: Pick<Settlement, 'createdAt' | 'settledAt'>
+): string => organizerFileName('tilitys', organizerName, formatDate(settledAt ?? createdAt, 'yyyy-MM-dd'))

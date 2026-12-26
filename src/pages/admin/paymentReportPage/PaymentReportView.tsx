@@ -1,16 +1,11 @@
 import type { PaymentReportContent } from '@/lib/paymentReport'
-import DownloadOutlined from '@mui/icons-material/DownloadOutlined'
 import Alert from '@mui/material/Alert'
-import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import { useAtomValue } from 'jotai'
-import { enqueueSnackbar } from 'notistack'
 import { useTranslation } from 'react-i18next'
-import { reportError } from '@/lib/client/error'
-import { errorSnackbarOptions } from '@/lib/client/snackbar'
-import { downloadXlsx } from '@/lib/client/xlsx'
 import { missingEventsNote, paymentReportSpreadsheetRows } from '@/lib/paymentReport'
 import { languageAtom } from '../../state'
+import PaymentReportDownload from './PaymentReportDownload'
 import PaymentReportTable from './PaymentReportTable'
 import PaymentReportTotals from './PaymentReportTotals'
 
@@ -31,19 +26,6 @@ export default function PaymentReportView({ emptyText, fileName, refundsInProgre
   const { rows } = report
   const missingNote = missingEventsNote(report.eventMissing, t)
 
-  const download = async () => {
-    try {
-      await downloadXlsx({
-        fileName,
-        rows: paymentReportSpreadsheetRows(report, t, language),
-        sheetName: t('paymentReport.title'),
-      })
-    } catch (error) {
-      reportError(error)
-      enqueueSnackbar(t('paymentReport.downloadFailed'), errorSnackbarOptions)
-    }
-  }
-
   return (
     <>
       {rows.length === 0 ? (
@@ -54,15 +36,10 @@ export default function PaymentReportView({ emptyText, fileName, refundsInProgre
       {missingNote && <Alert severity="info">{missingNote}</Alert>}
       {rows.length > 0 && (
         <>
-          <Button
-            onClick={() => void download()}
-            size="small"
-            startIcon={<DownloadOutlined />}
-            sx={{ alignSelf: 'flex-start' }}
-            variant="outlined"
-          >
-            {t('paymentReport.download')}
-          </Button>
+          <PaymentReportDownload
+            fileName={fileName}
+            getRows={() => paymentReportSpreadsheetRows(report, t, language)}
+          />
           <PaymentReportTable rows={rows} />
         </>
       )}
