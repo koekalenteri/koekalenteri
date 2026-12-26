@@ -368,6 +368,35 @@ describe('EventListPage', () => {
       expect(screen.getByTestId('where')).toHaveTextContent(Path.admin.newEvent)
     })
 
+    // A cancelled trial has no registrations view, where the report opens too (KOE-1527).
+    it('opens the payment report of the selected event, a cancelled one too', async () => {
+      const cancelled = { ...eventWithEntryClosed, id: 'cancelled', state: 'cancelled' as const }
+      await renderWith(({ set }) => {
+        set(idTokenAtom, TEST_ID_TOKEN)
+        set(adminEventsAtom, [cancelled])
+        set(adminEventIdAtom, cancelled.id)
+      })
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: 'registrations' })).toBeDisabled()
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'paymentReport.title' }))
+      })
+      await flushPromises()
+
+      expect(screen.getByTestId('where')).toHaveTextContent(Path.admin.eventPaymentReport('cancelled'))
+    })
+
+    it('has no payment report to open without a selected event', async () => {
+      await renderWith(({ set }) => {
+        set(idTokenAtom, TEST_ID_TOKEN)
+        set(adminEventIdAtom, undefined)
+      })
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: 'paymentReport.title' })).toBeDisabled()
+    })
+
     describe('the delete button by stage (KOE-1640)', () => {
       afterEach(() => vi.unstubAllEnvs())
 

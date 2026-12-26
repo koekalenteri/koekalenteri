@@ -1,7 +1,7 @@
 import { API_BASE_URL } from '../routeConfig'
 import fetchMock from '../test-utils/fetchMock'
 import mockResponse from './__mocks__/paymentCreate.response.json'
-import { createPayment, getPaymentReport } from './payment'
+import { createPayment, getEventPaymentReport, getPaymentReport } from './payment'
 
 fetchMock.enableMocks()
 
@@ -99,6 +99,17 @@ describe('payment', () => {
     expect(await getPaymentReport('club & co', '2026-11', 'id-token')).toEqual(report)
     expect(fetchMock).toHaveBeenCalledWith(
       `${API_BASE_URL}/admin/payment-report?month=2026-11&organizerId=club+%26+co`,
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer id-token' }) })
+    )
+  })
+
+  it('asks for one event with the id token (KOE-1527)', async () => {
+    const report = { eventId: 'event-1', rows: [] }
+    fetchMock.mockResponseOnce(JSON.stringify(report))
+
+    expect(await getEventPaymentReport('event-1', 'id-token')).toEqual(report)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/admin/payment-report/event-1`,
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer id-token' }) })
     )
   })

@@ -912,6 +912,11 @@
     "download": "Download Excel",
     "downloadFailed": "Downloading the Excel file failed. Please try again.",
     "empty": "The report has no payments or refunds for the selected month.",
+    "event": {
+      "empty": "The report has no payments or refunds for this event.",
+      "refundsInProgress": "Refunds in progress appear in the report when they complete.",
+      "totals": "The event's totals"
+    },
     "eventMissing": {
       "both": "{{payments}} and {{refunds}}",
       "note_one": "The month also has {{transactions}} whose event is not found in Koekalenteri. The organization cannot be determined, so it is left out of this report and its totals.",

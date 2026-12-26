@@ -142,6 +142,21 @@ it('lists the events on a phone', async () => {
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('event-list-phone')
 })
 
+// Captions that do not fit on one row go to the next, not over each other or off the page (KOE-1527).
+it('keeps the captions of the toolbar inside their buttons on a narrow screen', async () => {
+  const screen = await renderAt({ height: 420, width: 600 })
+
+  const report = screen.getByRole('button', { name: 'Maksuraportti' })
+  await expect.element(report).toBeVisible()
+  const root = screen.getByTestId('visual-root').element().getBoundingClientRect()
+  const toolbar = [...(report.element().parentElement?.children ?? [])]
+  expect(toolbar).toHaveLength(6)
+  for (const button of toolbar) {
+    expect(button.scrollWidth).toBe(button.clientWidth)
+    expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(root.right)
+  }
+})
+
 // event.classes keeps the order the classes were picked in, one entry per class and day: VOI picked
 // first on a two-day trial still reads "ALO, AVO, VOI", each class once (KOE-1596).
 it('lists the classes as ALO, AVO, VOI whatever order they were picked in (KOE-1596)', async () => {

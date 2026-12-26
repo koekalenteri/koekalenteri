@@ -912,6 +912,11 @@
     "download": "Lataa Excel",
     "downloadFailed": "Excel-tiedoston lataus epäonnistui. Yritä uudelleen.",
     "empty": "Raportissa ei ole maksuja eikä palautuksia valitulta kuukaudelta.",
+    "event": {
+      "empty": "Raportissa ei ole maksuja eikä palautuksia tältä kokeelta.",
+      "refundsInProgress": "Kesken olevat palautukset näkyvät raportissa, kun ne valmistuvat.",
+      "totals": "Kokeen summat"
+    },
     "eventMissing": {
       "both": "{{payments}} ja {{refunds}}",
       "note_one": "Kuukaudella on lisäksi {{transactions}}, jonka koetta ei löydy Koekalenterista. Yhdistystä ei voi päätellä, joten se ei ole mukana tässä raportissa eikä summissa.",

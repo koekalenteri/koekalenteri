@@ -468,3 +468,9 @@ tuloksia ei voi enää muokata Koekalenterissa eikä Omakoirassa: tulossivu avau
 luettavaksi ja kertoo sen. Jos tuomari palauttaa kokeen, muokkaus avautuu uudelleen: tulossivu lukee
 kokeen tilan Kennelliitosta aina, kun se avataan, ja lukitun sivun painike
 **{t:results.kennelliitto.refreshState}** lukee sen heti.
+
+## Kokeen maksut ja palautukset
+
+Paneelin *{t:eventManagement.actions}*-osion painike **{t:paymentReport.title}** avaa raportin kokeen
+kaikista maksuista ja palautuksista summineen, ja sen saa myös Excel-tiedostona yhdistyksen
+rahastonhoitajalle. [Maksuraportti](/docs/admin/payment-report) kertoo, mitä raportissa on.

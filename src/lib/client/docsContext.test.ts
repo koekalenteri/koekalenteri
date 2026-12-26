@@ -19,6 +19,7 @@ describe('docsPathForRoute', () => {
     ['/admin/event/results/abc123', 'secretary/trial-day'],
     ['/admin/event/results/abc123/station/st1', 'secretary/trial-day'],
     ['/admin/event/stations/abc123', 'secretary/trial-day'],
+    ['/admin/event/payment-report/abc123', 'admin/payment-report'],
     ['/admin/judge', 'secretary/directories'],
     ['/admin/officials', 'secretary/directories'],
     ['/admin/organizations', 'admin/payments'],

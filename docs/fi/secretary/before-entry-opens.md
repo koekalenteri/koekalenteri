@@ -27,7 +27,8 @@ Listausta voi muokata itselle sopivaksi: **Sarakkeet** valitsee näkyvät sarakk
 rajaa rivejä, **{t:organization}**-valinta näyttää vain yhden yhdistyksen kokeet, ja **{t:showFinishedEvents}** tuo listaan myös valmiit kokeet. Päättynyt koe pysyy
 listassa, kunnes sen tulokset on julkaistu kaikissa luokissa, se on peruttu tai sen päättymisestä
 on kulunut 30 päivää. Rivin valinta klikkaamalla aktivoi yläreunan
-painikkeet: *{t:edit}*, *{t:copy}*, *{t:delete}* ja *{t:registrations}*. *{t:delete}* on käytettävissä
+painikkeet: *{t:edit}*, *{t:copy}*, *{t:delete}*, *{t:registrations}* ja
+[*{t:paymentReport.title}*](/docs/admin/payment-report). *{t:delete}* on käytettävissä
 vain, kun kokeen tila on *{t:event.states.draft}*, *{t:event.states.tentative}* tai
 *{t:event.states.cancelled}*.
 

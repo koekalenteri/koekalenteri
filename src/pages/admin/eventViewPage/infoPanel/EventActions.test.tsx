@@ -135,6 +135,18 @@ describe('InfoPanel>', () => {
     ).toHaveAttribute('href', Path.admin.teams(event.id))
   })
 
+  it("opens the event's payment report (KOE-1527)", async () => {
+    const { user } = renderWithUserEvents(
+      <InfoPanel onRefreshResultsState={noStateRead} event={eventWithStaticDates} registrations={[]} />,
+      { wrapper: Provider }
+    )
+    await openInfoPanel(user)
+
+    expect(
+      within(sectionOf('eventManagement.actions')).getByRole('link', { name: 'paymentReport.title' })
+    ).toHaveAttribute('href', Path.admin.eventPaymentReport(eventWithStaticDates.id))
+  })
+
   it('sends a message to a chosen group of recipients (KOE-1073)', async () => {
     const { user } = renderWithUserEvents(
       <InfoPanel

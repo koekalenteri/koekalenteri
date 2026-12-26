@@ -1,5 +1,6 @@
 import {
   eventClassStatsFileName,
+  eventPaymentReportFileName,
   invitationAttachmentFileName,
   paymentReportFileName,
   startListFileName,
@@ -26,6 +27,12 @@ describe('fileName', () => {
 
   it('names the class export after its season', () => {
     expect(eventClassStatsFileName(2025)).toBe('kokeet-luokittain-2025.xlsx')
+  })
+
+  it("names an event's payment report after its day and type (KOE-1527)", () => {
+    expect(eventPaymentReportFileName({ eventType: 'NOME-B', startDate: '2026-11-07' })).toBe(
+      'maksut-20261107-NOME-B.xlsx'
+    )
   })
 
   it.each([

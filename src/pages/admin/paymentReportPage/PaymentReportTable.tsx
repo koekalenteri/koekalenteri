@@ -22,7 +22,7 @@ const formatCents = (cents: number | undefined) =>
 
 const NO_WRAP = { whiteSpace: 'nowrap' } as const
 
-/** The month's payments and refunds. The transactions' ids, too long to read here, are in the spreadsheet. */
+/** The report's payments and refunds. The transactions' ids, too long to read here, are in the spreadsheet. */
 export default function PaymentReportTable({ rows }: Props) {
   const { t } = useTranslation()
   const language = useAtomValue(languageAtom)
