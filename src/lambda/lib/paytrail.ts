@@ -34,7 +34,7 @@ const HMAC_KEY_PREFIX = 'checkout-'
 /**
  * What is asked of each payment of a settlement: what tells which of ours it is, what the sums need and
  * the payer's name. Paytrail's other fields hold the payer's address, which nothing here needs.
- * `refunditems` is not among them: Paytrail documents it for the report of a period only.
+ * Paytrail documents `refunditems` for the report of a period only, but takes it here too.
  */
 const SETTLEMENT_REPORT_FIELDS = [
   'transactionId',
@@ -43,6 +43,7 @@ const SETTLEMENT_REPORT_FIELDS = [
   'status',
   'payerName',
   'originalTradeReference',
+  'refunditems',
   'paymentMethodFee',
   'paymentMethodCommission',
   'shopInShopCommission',

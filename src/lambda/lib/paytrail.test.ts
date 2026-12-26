@@ -239,6 +239,7 @@ describe('paytrail', () => {
           'status',
           'payerName',
           'originalTradeReference',
+          'refunditems',
           'paymentMethodFee',
           'paymentMethodCommission',
           'shopInShopCommission',
