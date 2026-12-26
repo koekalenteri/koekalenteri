@@ -309,28 +309,29 @@ export const depositObstacleTexts = (
   t: TFunction<'translation'>
 ): string[] => depositObstacles.map((obstacle) => t(`paymentReport.settlement.obstacles.${obstacle}`))
 
-/** The reasons for which a transaction's amount or fee may be missing from the sums. */
-const PARTIAL_SUMS: DepositObstacle[] = ['amount', 'fee', 'unclearKind']
-
 /**
  * How to read the sums: what a deposit that was worked out is compared with, what is not in the listed rows,
- * and why the fees of the rows may not add up to their sum: `rounding` where they are shown in whole cents,
- * `exactFees` where they are not.
+ * and why the fees of the rows may not add up to their sum: some may be of transactions not listed, and the
+ * sum is rounded. `fees` tells whether the rows show theirs in whole cents (`rounding`) or not (`exactFees`).
  */
 export const settlementNotes = (
   { depositObstacles, rows, unknown, unlisted }: SettlementReportContent,
   fees: 'exactFees' | 'rounding',
   t: TFunction<'translation'>
 ): string[] => {
-  const isInSums = !depositObstacles.some((obstacle) => PARTIAL_SUMS.includes(obstacle))
-  const notListed = (kind: 'unknown' | 'unlisted', count: number) => {
-    const note = t(`paymentReport.settlement.notes.${kind}`, { count })
-    return isInSums ? `${note} ${t('paymentReport.settlement.notes.inSums', { count })}` : note
+  const hasAllAmounts = !depositObstacles.includes('amount') && !depositObstacles.includes('unclearKind')
+  const hasAllFees = !depositObstacles.includes('fee')
+  const notListed = (kind: 'unknown' | 'unlisted', { count, fee }: SettlementReportContent['unlisted']): string => {
+    const sentences = [t(`paymentReport.settlement.notes.${kind}`, { count })]
+    if (hasAllAmounts) sentences.push(t('paymentReport.settlement.notes.amountInSums', { count }))
+    // None of theirs may have been read, and then there is no difference to explain.
+    if (hasAllFees || fee) sentences.push(t('paymentReport.settlement.notes.feeInSums', { count }))
+    return sentences.join(' ')
   }
   const notes: string[] = []
   if (!depositObstacles.length) notes.push(t('paymentReport.settlement.notes.compare'))
-  if (unlisted.count) notes.push(notListed('unlisted', unlisted.count))
-  if (unknown.count) notes.push(notListed('unknown', unknown.count))
+  if (unlisted.count) notes.push(notListed('unlisted', unlisted))
+  if (unknown.count) notes.push(notListed('unknown', unknown))
   if (rows.some(({ fee = 0 }) => !Number.isInteger(fee))) notes.push(t(`paymentReport.settlement.notes.${fees}`))
   return notes
 }

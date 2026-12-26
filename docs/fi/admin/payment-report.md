@@ -115,7 +115,7 @@ Taulukon yläpuolella ovat tilityksen summat:
 | *{t:paymentReport.totals.refunds}* | luettelossa olevien palautusten määrä ja summa, miinusmerkkisenä |
 | *{t:paymentReport.settlement.totals.unlisted}* | Koekalenterin maksut ja palautukset, joiden tiedot ovat puutteelliset, esimerkiksi koska koetta ei enää ole |
 | *{t:paymentReport.settlement.totals.unknown}* | Paytrailin tapahtumat, joita Koekalenteri ei tunne, esimerkiksi kauppiaspaneelissa tehdyt palautukset |
-| *{t:paymentReport.settlement.totals.fees}* | tilityksen tapahtumien kulut yhteensä, miinusmerkkisenä. Jos sivu kertoo, että jonkin tapahtuman kulu puuttuu tai sitä ei voinut lukea, se ei ole mukana |
+| *{t:paymentReport.settlement.totals.fees}* | tilityksen tapahtumien kulut yhteensä, myös niiden, jotka eivät ole luettelossa, miinusmerkkisenä. Jos sivu kertoo, että jonkin tapahtuman kulu puuttuu tai sitä ei voinut lukea, se ei ole mukana |
 | *{t:paymentReport.settlement.totals.deposit}* | edellä olevat rivit yhteensä |
 
 Kahta keskimmäistä riviä ei näy, jos sellaisia tapahtumia ei ole.
@@ -141,8 +141,9 @@ Taulukko on sama kuin kuukauden raportissa, mutta siinä on lisäksi sarake
 
 **{t:paymentReport.download}** lataa samat rivit Excel-tiedostona. Rivien alla kerrotaan, mikä tilitys on kyseessä
 ja milloin sen raportti on haettu, ja niiden jälkeen tulevat tilityksen summat ja huomautukset. Maksupäivä
-ja viite ovat myös tiedoston nimessä. Sarakkeessa *{t:paymentReport.columns.reportedAmount}* on jokaisen
-rivin summa Paytrailin mukaan ja sarakkeessa *{t:paymentReport.columns.fee}* pyöristämätön kulu.
+(tai luontipäivä, jos maksupäivä ei ole tiedossa) ja viite ovat myös tiedoston nimessä. Sarakkeessa
+*{t:paymentReport.columns.reportedAmount}* on jokaisen rivin summa Paytrailin mukaan ja sarakkeessa
+*{t:paymentReport.columns.fee}* pyöristämätön kulu.
 
 Jos Paytrailiin on lähetetty liian monta pyyntöä, sivu kertoo, milloin voit yrittää uudelleen. Jos
 yhdistyksellä ei ole Koekalenterissa Paytrail-tiliä, tilityksiä ei voi hakea, mutta kuukauden raportti

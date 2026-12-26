@@ -15,7 +15,7 @@ covers:
   - src/lambda/GetSettlementsFunction/**
   - src/lambda/GetSettlementReportFunction/**
   - src/lambda/RequestSettlementReportFunction/**
-sourceHash: 864ed6
+sourceHash: f55aaf
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -116,7 +116,7 @@ The settlement's totals are above the table:
 | *{t:paymentReport.totals.refunds}* | the number and the sum of the refunds listed, with a minus sign |
 | *{t:paymentReport.settlement.totals.unlisted}* | Koekalenteri's payments and refunds whose details are incomplete, for example because the trial is gone |
 | *{t:paymentReport.settlement.totals.unknown}* | Paytrail's transactions that Koekalenteri does not know, such as refunds made in the merchant panel |
-| *{t:paymentReport.settlement.totals.fees}* | the fees of the settlement's transactions together, with a minus sign. If the page says that a transaction's fee is missing or could not be read, it is not included |
+| *{t:paymentReport.settlement.totals.fees}* | the fees of the settlement's transactions together, those not listed too, with a minus sign. If the page says that a transaction's fee is missing or could not be read, it is not included |
 | *{t:paymentReport.settlement.totals.deposit}* | the lines above added up |
 
 The two lines in the middle are left out when there are no such transactions.
@@ -142,7 +142,8 @@ fee is empty if Paytrail has not reported it.
 
 **{t:paymentReport.download}** downloads the same rows as an Excel file. Below the rows it says which settlement
 this is and when its report was fetched, and then come the settlement's totals and the notes. The day of
-payment and the reference are in the file's name too. The column
+payment (or the day the settlement was created, if the day of payment is not known) and the reference are in
+the file's name too. The column
 *{t:paymentReport.columns.reportedAmount}* has every row's amount by Paytrail, and the column
 *{t:paymentReport.columns.fee}* the fee before rounding.
 

@@ -487,24 +487,40 @@ describe('settlement (KOE-1527)', () => {
 
       expect(settlementNotes(paid, 'rounding', fi)).toEqual([expect.stringContaining('Vertaa laskettua tilitystä')])
       expect(settlementNotes(report({ ...notListed, depositObstacles: ['repeated'] }), 'rounding', fi)).toEqual([
-        expect.stringMatching(/^Tilityksessä on 2 Koekalenterin maksua.* Niiden summa on omalla rivillään ja kulut/),
-        expect.stringMatching(/^Tilityksessä on 1 tapahtuma, jota ei.* Sen summa on omalla rivillään ja kulu mukana/),
+        expect.stringMatching(
+          /^Tilityksessä on 2 Koekalenterin maksua.* Niiden summa on omalla rivillään\. Niistä luetut kulut/
+        ),
+        expect.stringMatching(
+          /^Tilityksessä on 1 tapahtuma, jota ei.* Sen summa on omalla rivillään\. Sen kulu on mukana/
+        ),
         expect.stringContaining('sentin osia'),
       ])
     })
 
-    it.each<DepositObstacle>(['amount', 'fee', 'unclearKind'])(
-      'settlementNotes do not say that all is in the sums when they lack something (%s)',
+    it.each<DepositObstacle>(['amount', 'unclearKind'])(
+      'settlementNotes do not say that the amounts are in the sums when one may not be (%s), but tell of the fees',
       (obstacle) => {
         const notes = settlementNotes(report({ ...notListed, depositObstacles: [obstacle] }), 'rounding', fi)
 
         expect(notes).toEqual([
-          expect.stringMatching(/^Tilityksessä on 2 Koekalenterin maksua .* puutteelliset\.$/),
-          expect.stringMatching(/^Tilityksessä on 1 tapahtuma, jota ei .* Se ei ole luettelossa\.$/),
+          expect.stringMatching(/ puutteelliset\. Niistä luetut kulut ovat mukana Paytrailin kuluissa\.$/),
+          expect.stringMatching(/ Se ei ole luettelossa\. Sen kulu on mukana Paytrailin kuluissa\.$/),
           expect.stringContaining('sentin osia'),
         ])
       }
     )
+
+    it('settlementNotes tell of the fees that were read when one could not be, and of none where none was', () => {
+      const notes = settlementNotes(report({ ...notListed, depositObstacles: ['fee'] }), 'rounding', fi)
+
+      expect(notes).toEqual([
+        expect.stringMatching(
+          / Niiden summa on omalla rivillään\. Niistä luetut kulut ovat mukana Paytrailin kuluissa\.$/
+        ),
+        expect.stringMatching(/ Se ei ole luettelossa\. Sen summa on omalla rivillään\.$/),
+        expect.stringContaining('sentin osia'),
+      ])
+    })
 
     it('depositObstacleTexts say that a missing fee is not in the sum of the fees', () => {
       expect(depositObstacleTexts({ depositObstacles: ['fee'] }, fi)).toEqual([
