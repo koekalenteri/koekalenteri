@@ -4,6 +4,9 @@ import { httpError } from '../lib/lambda'
 import { PaytrailError } from '../lib/paytrail'
 import { constructAPIGwEvent } from '../test-utils/helpers'
 
+// The configuration reads the stage once, as it is imported; the address Paytrail posts to has to carry it.
+vi.hoisted(() => vi.stubEnv('STAGE_NAME', 'dev'))
+
 const mockAuthorizeWithMemberOf = vi.fn()
 const mockRequestSettlementReport = vi.fn()
 
@@ -36,11 +39,7 @@ describe('requestSettlementReportLambda', () => {
 
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body)).toEqual({ ...settlement, status: 'requested' })
-    expect(mockRequestSettlementReport).toHaveBeenCalledWith(
-      'club-1',
-      '678',
-      expect.stringMatching(/^api\.example\.com\//)
-    )
+    expect(mockRequestSettlementReport).toHaveBeenCalledWith('club-1', '678', 'api.example.com/dev')
   })
 
   it.each([

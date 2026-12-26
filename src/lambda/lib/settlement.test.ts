@@ -114,6 +114,13 @@ describe('settlement (KOE-1527)', () => {
       expect(JSON.stringify(settlements)).not.toContain('request-of-another')
     })
 
+    it('takes a Paytrail id saved with spaces around it', async () => {
+      mockReadOrganizer.mockResolvedValue({ id: 'club-1', name: 'Kerho', paytrailMerchantId: ' 695874 ' })
+
+      await expect(listSettlements('club-1')).resolves.toHaveLength(2)
+      expect(mockFetch).toHaveBeenCalledExactlyOnceWith(LIST_URL, expect.anything())
+    })
+
     it.each([
       ['a club without a Paytrail id', { id: 'club-1', name: 'Kerho' }],
       ['a club whose Paytrail id is no number', { id: 'club-1', name: 'Kerho', paytrailMerchantId: '6958x' }],
@@ -239,6 +246,31 @@ describe('settlement (KOE-1527)', () => {
       await expect(request()).rejects.toMatchObject(expected)
       expect(mockRelease).toHaveBeenCalledExactlyOnceWith('club-1', '678', 'request-1')
       expect(JSON.stringify(loggedLines(errorSpy))).not.toContain('MAKSAJA')
+    })
+
+    it('has taken the request back by the time it answers the refusal', async () => {
+      answers[REPORT_URL] = () => refusal(404)
+      const steps: string[] = []
+      mockRelease.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        steps.push('taken back')
+      })
+
+      await request().catch(() => steps.push('refused'))
+
+      expect(steps).toEqual(['taken back', 'refused'])
+    })
+
+    it('answers the report as it stands when it came just before the request was stored', async () => {
+      mockClaim.mockResolvedValue(false)
+      mockReadSettlement.mockResolvedValueOnce(undefined).mockResolvedValueOnce(received)
+
+      await expect(request()).resolves.toEqual({
+        ...settlement,
+        receivedAt: '2026-12-26T09:00:00.000Z',
+        status: 'received',
+      })
+      expect(mockFetch).toHaveBeenCalledExactlyOnceWith(LIST_URL, expect.anything())
     })
 
     it('keeps the request when the answer to it cannot be read: Paytrail took it', async () => {
