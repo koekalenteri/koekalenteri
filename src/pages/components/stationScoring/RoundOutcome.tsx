@@ -74,7 +74,8 @@ export const cellLayout = (inline: boolean, outcome: string, name: string) => {
   const idle = inline && outcome === SCORED
 
   return {
-    cellSx: inline && !idle ? { width: 190 } : undefined,
+    // The label stands on the field's top edge: without room above, the row above or the header cuts it.
+    cellSx: inline && !idle ? { pt: 0.75, width: 190 } : undefined,
     fieldSx: idle ? { minWidth: 0, width: 72 } : { minWidth: 190 },
     label: idle ? undefined : name,
     slotProps: idle ? idleSelectProps(name) : undefined,

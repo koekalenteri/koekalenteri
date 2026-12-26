@@ -2272,7 +2272,6 @@ describe('classAwardsCertificates (KOE-1704)', () => {
     ['Koulutus', undefined],
     ['', undefined],
     ['NOU', undefined],
-    ['', undefined],
   ])('is false for a dog of %s in class %s', (eventType, eventClass) => {
     expect(classAwardsCertificates({ eventType }, eventClass)).toEqual(false)
   })

@@ -1324,6 +1324,7 @@
     },
     "certificateWarning": {
       "noFirstPrize": "Check the result: a certificate takes a 1st prize.",
+      "otherPlacement": "Check the placement: the certificate goes to the winner and the reserve certificate to the second.",
       "sameCertificate": "Check: another dog has the same certificate.",
       "tooFewDogs": "Check the number of dogs: a certificate takes at least six."
     },

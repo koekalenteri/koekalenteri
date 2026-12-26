@@ -40,7 +40,7 @@ import { makeArray } from '../../lib/judge'
 import { countSentResults, kcResultBadges } from '../../lib/kennelliittoResults'
 import { IMPLICIT_STATION_ID, liveFormat, scoresAtPosts } from '../../lib/liveFormat'
 import { getRegistrationClass, isScorableRegistration } from '../../lib/registration'
-import { placementsFor } from '../../lib/results'
+import { formatEventResult, nowtTotals, placementsFor } from '../../lib/results'
 import {
   dogRound,
   editVersion,
@@ -48,6 +48,7 @@ import {
   exercisesAtPost,
   outcomeToSave,
   roundColumns,
+  toScoredTasks,
 } from '../../lib/resultTasks'
 import { dayStations, rotationDogOf } from '../../lib/rotation'
 import { Path } from '../../routeConfig'
@@ -257,16 +258,31 @@ export default function EventResultsPage() {
     settleEdits: settleDrafts,
   } = useResultDrafts(registrations, formatOwner, scoped ? exercisesHere : undefined)
   // What to check of the certificates as saving now would leave them, another writer's among them, over every dog
-  // of the trial: the other day of a two-day NOME-A counts too. No result is worked out for a dog with none.
+  // of the trial: the other day of a two-day NOME-A counts too. Nothing is worked out while no dog has one.
   // A row whose field still shows another certificate than its save would leave says nothing of the one unseen.
   const warnings = useMemo(() => {
     const dogs = scorable.map((registration) => {
       const { edit } = rebasedEdit(registration.id, registration.eventResult)
-      const { certificate } = edit
-      const resultCode = certificate && resultCodeOfEdit(edit, formatType, fullRoundFor(registration))
-      return { certificate, registration, resultCode }
+      return { certificate: edit.certificate, edit, registration }
     })
-    const found = certificateWarnings(dogs, formatOwner)
+    if (!dogs.some(({ certificate }) => certificate)) return new Map()
+    // Ranked by the scores on screen, as the result beside the field is, not by the stored ones.
+    const scored = dogs.map(({ edit, registration, ...dog }) => {
+      const round = fullRoundFor(registration)
+      const resultCode = resultCodeOfEdit(edit, formatType, round)
+      const result =
+        resultCode && formatEventResult(resultCode, formatType, getRegistrationClass(registration, formatOwner))
+      const eventResult = { ...nowtTotals(toScoredTasks(round, edit.tasks)), result }
+      return { ...dog, ranked: { ...registration, eventResult }, registration, resultCode }
+    })
+    const ranks = placementsFor(
+      scored.map(({ ranked }) => ranked),
+      formatOwner
+    )
+    const found = certificateWarnings(
+      scored.map((dog) => ({ ...dog, placement: ranks.get(dog.registration.id) })),
+      formatOwner
+    )
     for (const { certificate, registration } of dogs) {
       const shown = edits[registration.id]
       if (shown && shown.certificate !== certificate) found.delete(registration.id)

@@ -1324,6 +1324,7 @@
     },
     "certificateWarning": {
       "noFirstPrize": "Tarkista tulos: sertifikaatti edellyttää 1. palkintoa.",
+      "otherPlacement": "Tarkista sijoitus: SERT annetaan voittajalle ja vara-SERT toiseksi sijoittuneelle.",
       "sameCertificate": "Tarkista: sama sertifikaatti on toisellakin koiralla.",
       "tooFewDogs": "Tarkista osallistujamäärä: sertifikaatti edellyttää vähintään kuutta koiraa."
     },

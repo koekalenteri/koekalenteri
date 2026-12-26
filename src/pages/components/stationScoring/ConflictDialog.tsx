@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { certificateOf } from '@/lib/certificates'
 import { formatTypeOf } from '@/lib/event'
 import { formatPoints } from '@/lib/exerciseScoring'
-import { shownEventResult } from '@/lib/results'
+import { formatCertificate, shownEventResult } from '@/lib/results'
 import {
   byAddress,
   differingExercises,
@@ -128,10 +128,8 @@ const outcomeOf = (version: EventResultVersion, other: EventResultVersion, t: TF
 }
 
 /** The certificate of a version, or that it has none: taking one away reads as a choice too (KOE-1704). */
-const certificateText = (version: EventResultVersion, t: TFunction<'translation'>) => {
-  const certificate = certificateOf(version)
-  return certificate ? t(`results.certificates.${certificate}`) : t('results.certificateNone')
-}
+const certificateText = (version: EventResultVersion, t: TFunction<'translation'>) =>
+  formatCertificate(certificateOf(version), t) || t('results.certificateNone')
 
 /**
  * One version of a whole result: the result as Kennelliitto lists it (KOE-1592) with its points where it has

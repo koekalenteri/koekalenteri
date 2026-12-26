@@ -3909,6 +3909,36 @@ describe('the certificates (KOE-1704)', () => {
     expect(vi.mocked(putEventResults).mock.lastCall?.[1]).toHaveLength(2)
   })
 
+  it('checks the placement of a NOWT dog by the scores on screen', async () => {
+    const round = (points: number): EventResult => ({
+      cert: points === 18,
+      maxPoints: 40,
+      points: points * 2,
+      result: 'VOI1',
+      tasks: [
+        { exercise: 1, part: 0, points, updatedAt: atStart, updatedBy: 'Sihteeri' },
+        { exercise: 2, part: 0, points, updatedAt: atStart, updatedBy: 'Sihteeri' },
+      ],
+      updatedAt: atStart,
+      updatedBy: 'Sihteeri',
+    })
+    const oneExerciseEach: ConfirmedEvent = {
+      ...voiEvent,
+      stations: voiEvent.stations?.map((station) => ({ ...station, tasks: 1 })),
+    }
+    const dogs = voiDogs().map((reg) => ({ ...reg, eventResult: round(reg.id === 'run-1' ? 18 : 17) }))
+    const { user } = await renderScoringPage('fi', dogs, oneExerciseEach)
+    await flushPromises()
+    expect(field()).not.toHaveAccessibleDescription(/otherPlacement/)
+
+    for (const input of within(rowFor('Toinen')).getAllByRole('textbox')) {
+      await user.clear(input)
+      await score(user, input, '20')
+    }
+
+    expect(field()).toHaveAccessibleDescription(/otherPlacement/)
+  })
+
   it('checks the stored certificates without a pick, and a picked one against them', async () => {
     const user = await renderNomeA({ 'run-1': decided(), 'run-2': decided({ cert: true }) })
     expect(field('Toinen')).toHaveAccessibleDescription('results.certificateWarning.tooFewDogs')

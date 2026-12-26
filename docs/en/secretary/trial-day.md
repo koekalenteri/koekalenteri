@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: ba80ea
+sourceHash: 66cd0a
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -239,11 +239,14 @@ it shows on the row as a dash until a certificate is chosen. What you record goe
 to Omakoira with the result, and *{t:results.certificateNone}* takes it away.
 
 The page makes a note under the field when there is something to check: the result is not a 1st prize, there
-are fewer than six dogs, or another dog has the same certificate. In a NOWT trial the VOI dogs of the same
+are fewer than six dogs, another dog has the same certificate, or in a NOWT trial the certificate is on
+another dog than the winner or the reserve certificate on another than the second. The placement is worked
+out from the scores on screen. In a NOWT trial the VOI dogs of the same
 day are compared, in a NOME-A trial and in the championships the dogs of the whole trial. Every dog lifted
 to the participants counts, also one with no result yet. The note does not stop you from saving, since the
 judges decide on the certificate. The page does not know how much game or how many dummies the dog
-retrieved, so check that yourself.
+retrieved, and it does not check the placement in a NOME-A trial or in the championships, so check those
+yourself.
 
 A view narrowed to one post does not have the field. If you have chosen a certificate and save in a narrowed
 view, the page warns that the certificate was not saved: it is still there under *{t:results.scopeAll}*. If a
@@ -257,7 +260,7 @@ leave the page without saving, the page asks first: **{t:unsavedChanges.stay}** 
 **{t:unsavedChanges.leave}** discards the changes. Closing or reloading the tab gets the browser's own
 warning.
 
-Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, the row shows what you have until you save, and your save changes only what you changed: the other writer's scores and interruption stay, under their name, and the row shows them after the save. If the same exercise or interruption you changed has meanwhile been recorded differently elsewhere, the save stops at
+Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, the row shows what you have until you save, and your save changes only what you changed: the other writer's scores and interruption stay, under their name, and so does the certificate, and the row shows them after the save. If the same exercise, interruption or certificate you changed has meanwhile been recorded differently elsewhere, the save stops at
 the dialog **{t:results.conflictTitle}**, which shows both versions and asks which one stands;
 **{t:results.conflictResolve}** saves the choices. The dialog says who saved the result last, and shows
 each version's result and points and the exercises whose score, reason for a zero or judge differs. It also

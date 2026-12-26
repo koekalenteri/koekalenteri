@@ -246,10 +246,12 @@ sertifikaatti valitaan. Merkintä lähtee Omakoiraan tuloksen mukana, ja sen poi
 *{t:results.certificateNone}*.
 
 Sivu huomauttaa kentän alla, jos merkinnässä on tarkistettavaa: tulos ei ole 1. palkinto, koiria on alle
-kuusi tai sama sertifikaatti on toisellakin koiralla. NOWT-kokeessa verrataan saman päivän VOI-koiria,
+kuusi, sama sertifikaatti on toisellakin koiralla tai NOWT-kokeessa SERT on muulla kuin voittajalla tai
+vara-SERT muulla kuin toiseksi sijoittuneella. Sijoitus lasketaan näkyvissä olevista pisteistä. NOWT-kokeessa verrataan saman päivän VOI-koiria,
 NOME-A-kokeessa ja SM-kokeissa koko kokeen koiria. Mukaan lasketaan kaikki osallistujiksi nostetut
 koirat, myös ne, joilla ei vielä ole tulosta. Huomautus ei estä tallennusta, sillä sertifikaatista päättävät tuomarit. Riistojen tai damien
-määrää sivu ei tiedä, joten se on tarkistettava itse.
+määrää sivu ei tiedä, eikä se tarkista sijoitusta NOME-A-kokeessa eikä SM-kokeissa, joten ne on
+tarkistettava itse.
 
 Yhteen suorituspaikkaan rajatussa näkymässä kenttää ei ole. Jos olet valinnut sertifikaatin ja tallennat
 rajatussa näkymässä, sivu varoittaa, että sertifikaatti jäi tallentamatta: se on tallella näkymässä
@@ -263,7 +265,7 @@ poistuu tallentamatta, sivu kysyy ensin: **{t:unsavedChanges.stay}** jää sivul
 **{t:unsavedChanges.leave}** hylkää muutokset. Välilehden sulkemisesta tai uudelleenlataamisesta
 varoittaa selain itse.
 
-Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat koiran riviä, kun joku tallentaa saman koiran tuloksia, rivillä näkyvät omat tietosi tallennukseen asti, ja tallennus muuttaa vain ne, joita muutit: toisen tallentamat pisteet ja keskeytys säilyvät tallentajineen, ja rivi näyttää ne tallennuksen jälkeen. Jos sama rasti tai keskeytys on ehditty kirjata muualla toisin kuin itse sen muutit, tallennus pysähtyy ikkunaan
+Toisen koesihteerin tallennukset päivittyvät sivulle itsestään. Jos muokkaat koiran riviä, kun joku tallentaa saman koiran tuloksia, rivillä näkyvät omat tietosi tallennukseen asti, ja tallennus muuttaa vain ne, joita muutit: toisen tallentamat pisteet ja keskeytys säilyvät tallentajineen, samoin sertifikaatti, ja rivi näyttää ne tallennuksen jälkeen. Jos sama rasti, keskeytys tai sertifikaatti on ehditty kirjata muualla toisin kuin itse sen muutit, tallennus pysähtyy ikkunaan
 **{t:results.conflictTitle}**, joka näyttää molemmat versiot ja kysyy, kumpi jää voimaan;
 **{t:results.conflictResolve}** tallentaa valinnat. Ikkuna kertoo, kuka on tallentanut tuloksen viimeksi, ja näyttää
 kummankin version tuloksen, pisteet ja ne rastit, joiden pisteet, nollan syy tai tuomari eroavat. Se näyttää myös,

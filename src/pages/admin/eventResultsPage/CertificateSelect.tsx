@@ -6,6 +6,7 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import { useTranslation } from 'react-i18next'
 import { CERTIFICATES } from '@/lib/certificates'
+import { formatCertificate } from '@/lib/results'
 import { cellLayout } from '../../components/stationScoring/RoundOutcome'
 
 interface Props {
@@ -58,7 +59,7 @@ export const CertificateSelect = ({
         <MenuItem value="">{t('results.certificateNone')}</MenuItem>
         {offered.map((item) => (
           <MenuItem key={item} value={item}>
-            {t(`results.certificates.${item}`)}
+            {formatCertificate(item, t)}
           </MenuItem>
         ))}
       </TextField>

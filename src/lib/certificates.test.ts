@@ -54,6 +54,41 @@ describe('certificateWarnings (§3.4, §5.4.1)', () => {
     expect(certificateWarnings([winner, second, ...others(4)], nowt)).toEqual(new Map())
   })
 
+  describe('the placement of a NOWT day', () => {
+    const placed = (certificate: 'cert' | 'resCert', placement?: number, id = 'dog') =>
+      dog(id, {}, { certificate, placement, resultCode: '1' })
+    const winners = (count: number) =>
+      Array.from({ length: count }, (_, index) => dog(`winner-${index}`, {}, { placement: 1, resultCode: '1' }))
+
+    it.each([
+      ['cert', 1, false],
+      ['cert', 2, true],
+      ['resCert', 1, true],
+      ['resCert', 2, false],
+      ['resCert', 3, true],
+      ['cert', undefined, false],
+    ] as const)('asks to check %s on place %s: %s', (certificate, placement, asked) => {
+      expect(certificateWarnings([placed(certificate, placement), ...others(5)], nowt)).toEqual(
+        new Map(asked ? [['dog', ['otherPlacement']]] : [])
+      )
+    })
+
+    it('leaves the second of two dogs tied for the win to the judges', () => {
+      expect(certificateWarnings([placed('resCert', 1), ...winners(1), ...others(4)], nowt)).toEqual(new Map())
+    })
+
+    it('names only the prize of a dog without a first prize', () => {
+      const second = dog('dog', {}, { certificate: 'cert', placement: 2, resultCode: '2' })
+      expect(certificateWarnings([second, ...others(5)], nowt)).toEqual(new Map([['dog', ['noFirstPrize']]]))
+    })
+
+    it("does not go by a day's rank in a championship", () => {
+      const event = { eventType: 'NOWT SM' }
+      const third = dog('dog', event, { certificate: 'cert', placement: 3, resultCode: '1' })
+      expect(certificateWarnings([third, ...others(5, event)], event)).toEqual(new Map())
+    })
+  })
+
   it.each(['2', '0', '-', undefined] as const)('asks to check either certificate on the result %s', (resultCode) => {
     for (const certificate of ['cert', 'resCert'] as const) {
       const rows = [dog('one', {}, { certificate, resultCode }), ...others(5)]
