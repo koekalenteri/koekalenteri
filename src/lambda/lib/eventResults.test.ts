@@ -1099,6 +1099,15 @@ describe('eventResults', () => {
       expect(await more()).toEqual([expect.objectContaining({ id: 'dog-a' })])
     })
 
+    it('works the result out for the class a dog was changed to while it waited', async () => {
+      // VOI's round has as many exercises as the ALO one the dog did, so only the result tells them apart.
+      const write = await plan([scoredDog({ class: 'VOI', ...reserve })], [scoredDog({ class: 'VOI' })])
+
+      expect(await write()).toEqual([
+        expect.objectContaining({ eventResult: expect.objectContaining({ result: 'VOI1' }), id: 'dog-a' }),
+      ])
+    })
+
     it('refuses a class that awards no certificate while the dog has one', async () => {
       const eventResult: JsonEventResult = {
         ...scoredDog().eventResult,
@@ -1140,6 +1149,12 @@ describe('eventResults', () => {
 
       it('keeps the result through a move of day', async () => {
         const write = await plan([dog()], [dog(thirdDay)], judged)
+
+        expect(await write()).toEqual([])
+      })
+
+      it('keeps the result of a dog that comes back from the reserve list', async () => {
+        const write = await plan([dog(reserve)], [dog()], judged)
 
         expect(await write()).toEqual([])
       })

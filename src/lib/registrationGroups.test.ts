@@ -270,6 +270,20 @@ describe('applyRegistrationGroupMoves', () => {
       expect(placementsAfter([back, numbered('x', second, 21)], ['b', second]).b).toEqual({ ...second, number: 7 })
     })
 
+    it('is released from two dogs that change days with each other, in either order', () => {
+      const source = [dog, numbered('x', second, 21)]
+      const released = { b: undefined, x: undefined }
+
+      expect(placementsAfter(source, ['b', second], ['x', first])).toEqual(released)
+      expect(placementsAfter(source, ['x', first], ['b', second])).toEqual(released)
+    })
+
+    it('leaves a dog the request does not move, also one moved to its day before numbers went along', () => {
+      const movedEarlier = { ...numbered('old', second, 3), startGroup: { ...first, number: 3 } }
+
+      expect(placementsAfter([dog, movedEarlier], ['b', firstAfternoon]).old).toEqual({ ...first, number: 3 })
+    })
+
     it('stays within the group, and gives no number to a dog without one', () => {
       expect(placementsAfter([dog], ['b', first]).b).toEqual({ ...first, number: 7 })
       expect(
