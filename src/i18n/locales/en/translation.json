@@ -593,7 +593,8 @@
   },
   "eventDraft": {
     "createNew": "Create a new event",
-    "description": "You have an unsaved event draft (edited {{ago}} ago). Do you want to continue editing or create an entirely new event?"
+    "description": "You have an unsaved event draft (edited {{ago}} ago). Do you want to continue editing or create an entirely new event?",
+    "descriptionCopy": "You have an unsaved event draft (edited {{ago}} ago). Do you want to continue editing or copy the selected event over the draft?"
   },
   "eventInfo": "Event information",
   "eventManagement": {
