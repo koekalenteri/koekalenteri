@@ -10,7 +10,7 @@
 // The stamp is two meta tags index.html gets at build time (config/webpack.config.js): the
 // package.json version, and the commit the build was made from. The version alone cannot tell a
 // fresh page from an old one, since many commits share a version; the revision can. `--allow-descendant`
-// is for dev, where main may move between the deploy job's checkout and Amplify's clone: a later
+// is for dev, where main may move between the deploy job's last look and Amplify's clone: a later
 // commit on main is then the right build too, an earlier one never is.
 // `--html` checks a local build instead, which CI does on every frontend build so that a template or
 // minifier change cannot drop the stamp unnoticed until the next release.
