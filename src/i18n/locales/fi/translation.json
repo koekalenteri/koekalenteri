@@ -594,7 +594,7 @@
   "eventDraft": {
     "createNew": "Luo uusi tapahtuma",
     "description": "Sinulla on tallentamaton tapahtuman luonnos (muokattu {{ago}} sitten). Haluatko jatkaa muokkaamista vai luoda kokonaan uuden tapahtuman?",
-    "descriptionCopy": "Sinulla on tallentamaton tapahtuman luonnos (muokattu {{ago}} sitten). Haluatko jatkaa muokkaamista vai kopioida valitun tapahtuman luonnoksen tilalle?"
+    "descriptionCopy": "Sinulla on tallentamaton tapahtuman luonnos (muokattu {{ago}} sitten). Haluatko jatkaa muokkaamista vai kopioida sen tilalle valitun tapahtuman?"
   },
   "eventInfo": "Tapahtuman tiedot",
   "eventManagement": {
