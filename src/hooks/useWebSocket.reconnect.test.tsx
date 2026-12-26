@@ -366,6 +366,17 @@ describe('useWebSocket after the connection comes back', () => {
       expect(await reconnect()).not.toBe(socket)
     }, 10_000)
 
+    it('closes the socket of a user it knew when the connection has expired', async () => {
+      const { result } = await openSecretaryView()
+      expectConsoleOutput(/ws: authentication failed/)
+      const socket = FakeSocket.latest()
+
+      act(() => result.current.subscribeEvent('next-event'))
+      await act(async () => socket.receive({ ok: false, status: 401 }))
+
+      expect(socket.readyState).not.toBe(FakeSocket.OPEN)
+    }, 10_000)
+
     it('leaves the page as it was when both reads fail, and reports them', async () => {
       const { store } = await openSecretaryView()
       expectConsoleOutput(/reportError Error: events down/, /reportError Error: registrations down/)

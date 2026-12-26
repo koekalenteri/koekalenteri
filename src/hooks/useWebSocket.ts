@@ -544,10 +544,7 @@ export const useWebSocket = () => {
    * by not sending it: the answer sends every subscription the page holds by then.
    */
   const sendIfAuthenticated = useCallback(
-    (msg: object) => {
-      const socket = authenticatedSocketRef.current
-      return !!socket && socket === wsRef.current && sendIfOpen(msg, socket)
-    },
+    (msg: object) => authenticatedSocketRef.current === wsRef.current && sendIfOpen(msg),
     [sendIfOpen]
   )
 
@@ -604,12 +601,12 @@ export const useWebSocket = () => {
     const eventId = eventIdRef.current
     console.debug('ws:event unsubscribe requested', { eventId })
     if (!eventId) return
-    const sent = sendIfAuthenticated({ action: 'unsubscribe', channel: 'event' })
+    const sent = sendIfOpen({ action: 'unsubscribe', channel: 'event' })
     eventIdRef.current = undefined
     rawViewersRef.current = []
     setViewers([])
     console.debug('ws:event unsubscribe state cleared', { eventId, sent })
-  }, [sendIfAuthenticated])
+  }, [sendIfOpen])
 
   const subscribePublicStartList = useCallback(
     (eventId: string, listener: PublicStartListListener) => {
@@ -747,6 +744,30 @@ export const useWebSocket = () => {
     return true
   }, [])
 
+  const handleRefusal = useCallback(
+    (data: { ok?: unknown; status?: unknown }, token: string | undefined, ws: WebSocket, connectionId: number) => {
+      if (data.ok !== false || (data.status !== 401 && data.status !== 403)) return false
+
+      // The server knows the user and refuses one channel: another club's event, or a role that is
+      // gone. The connection and its other subscriptions go on.
+      if (data.status === 403 && authenticatedSocketRef.current === ws) {
+        console.warn('ws: subscription refused', { connectionId })
+        return true
+      }
+
+      console.warn('ws: authentication failed', {
+        connectionId,
+        status: data.status,
+        token: token ? getIdTokenDiagnostics(token) : undefined,
+      })
+      if (token) authFailedTokenRef.current = token
+      shouldReconnectRef.current = false
+      ws.close()
+      return true
+    },
+    []
+  )
+
   const handleMessageData = useCallback(
     (data: any, token: string | undefined, ws: WebSocket, connectionId: number) => {
       console.debug('ws: ', data)
@@ -780,24 +801,7 @@ export const useWebSocket = () => {
         return
       }
 
-      // The server knows the user and refuses one channel: another club's event, or a role that is
-      // gone. The connection and its other subscriptions go on.
-      if (data.ok === false && data.status === 403 && authenticatedSocketRef.current === ws) {
-        console.warn('ws: subscription refused', { connectionId })
-        return
-      }
-
-      if (data.ok === false && (data.status === 401 || data.status === 403)) {
-        console.warn('ws: authentication failed', {
-          connectionId,
-          status: data.status,
-          token: token ? getIdTokenDiagnostics(token) : undefined,
-        })
-        if (token) authFailedTokenRef.current = token
-        shouldReconnectRef.current = false
-        ws.close()
-        return
-      }
+      if (handleRefusal(data, token, ws, connectionId)) return
 
       if (data.eventId) {
         handleEventPatchMessage(data)
@@ -808,6 +812,7 @@ export const useWebSocket = () => {
       handleAdminMessage,
       handleEventPatchMessage,
       handlePublicStartListMessage,
+      handleRefusal,
       resendActiveSubscriptions,
     ]
   )
