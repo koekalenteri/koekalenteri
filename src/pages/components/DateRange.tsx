@@ -1,4 +1,5 @@
 import type { Theme } from '@mui/material'
+import type { FocusEvent } from 'react'
 import type { DayKey } from '../../types'
 import type { PickerValue } from './dayPicker'
 import Box from '@mui/material/Box'
@@ -58,28 +59,36 @@ const coerceToDayValue = (picked: PickerValue, bounds: Bounds, fallback: DayValu
 /**
  * One end of the range as its field holds it. A picked day is passed on 100 ms after the last change, or
  * as focus leaves the field: a day typed just before Tallenna is clicked is there for that click. The
- * field shows it meanwhile, since the picker takes back a day its value does not follow, and the month
- * typed next would then land on the old day. What is no whole day yet, such as a year being typed, is not
- * passed on, and the day typed before it still is (KOE-1779).
+ * field shows what it holds until then, whole day or not: the picker takes back what its value does not
+ * follow, and the month typed next would then land on the old day. What is no whole day yet, such as the
+ * 31st of a month without one or a year being typed, is not passed on, nor does it replace the day that
+ * waits. A whole day the bounds reject is passed on as the old value, but may be on its way to one they
+ * take: the 5th before the month is changed. Left like that, the field goes back to the value, and an
+ * empty one empties again (KOE-1779).
  */
-const useRangeDay = (value: DayValue, pass: (picked: PickerValue, untrack: () => void) => void) => {
+const useRangeDay = (value: DayValue, bounds: Bounds, pass: (day: DayValue) => void) => {
   const typed = useTypedIntoEmpty(value)
-  const [waiting, setWaiting] = useState<PickerValue>(null)
+  const [held, setHeld] = useState<{ readonly picked: PickerValue }>()
   const passSoon = useDebouncedCallback(
     (picked: PickerValue) => {
-      setWaiting(null)
-      pass(picked, typed.untrack)
+      const day = coerceToDayValue(picked, bounds, value)
+      if (picked && day !== pickedDayOf(picked)) typed.untrack()
+      else setHeld((current) => (current?.picked === picked ? undefined : current))
+      pass(day)
     },
     100,
     { flushOnBlur: 'group' }
   )
   const onChange = (picked: PickerValue) => {
     typed.track(picked)
+    setHeld({ picked })
     if (picked && (!isValid(picked) || isYearBeingTyped(picked))) return
-    setWaiting(picked)
     passSoon(picked)
   }
-  return { onChange, shown: waiting ?? typed.shown }
+  const onBlur = (event: FocusEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setHeld(undefined)
+  }
+  return { onBlur, onChange, shown: held ? held.picked : typed.shown }
 }
 
 function dayStyle(date: Date, selected: boolean, defaultDay?: DayKey) {
@@ -112,21 +121,13 @@ export default function DateRange({
   // The end is never before the start.
   const endBounds: Bounds = { max: range?.end, min: laterDay(range?.start, start ?? undefined) }
 
-  /** A whole date the bounds reject falls back to the old value, and an empty field empties again. */
-  const accept = (picked: PickerValue, bounds: Bounds, fallback: DayValue, untrack: () => void) => {
-    const day = coerceToDayValue(picked, bounds, fallback)
-    if (picked && day !== pickedDayOf(picked)) untrack()
-    return day
-  }
-  const startField = useRangeDay(start, (picked, untrack) =>
-    onChange?.(accept(picked, startBounds, start, untrack), end)
-  )
-  const endField = useRangeDay(end, (picked, untrack) => onChange?.(start, accept(picked, endBounds, end, untrack)))
+  const startField = useRangeDay(start, startBounds, (day) => onChange?.(day, end))
+  const endField = useRangeDay(end, endBounds, (day) => onChange?.(start, day))
 
   return (
     // Side by side where both fit with their labels readable, one under the other on a phone.
     <Box sx={{ columnGap: 1, display: 'flex', flexWrap: 'wrap', rowGap: 1, width: '100%' }}>
-      <FormControl sx={{ flex: '1 1 200px' }}>
+      <FormControl onBlur={startField.onBlur} sx={{ flex: '1 1 200px' }}>
         <DatePicker
           referenceDate={pickerDate(defaultStart)}
           disabled={startDisabled}
@@ -149,7 +150,7 @@ export default function DateRange({
         />
       </FormControl>
 
-      <FormControl sx={{ flex: '1 1 200px' }}>
+      <FormControl onBlur={endField.onBlur} sx={{ flex: '1 1 200px' }}>
         <DatePicker
           referenceDate={pickerDate(defaultEnd)}
           disabled={endDisabled}

@@ -284,6 +284,91 @@ describe('DateRange', () => {
         }
       })
 
+      // On its way to the 31st of March the field holds the 31st of February, a date that is none: taken back,
+      // it left the 3rd behind (KOE-1779).
+      it.each([
+        ['at once', 0],
+        ['with pauses', 200],
+      ])('reports a day the old month does not have, typed %s', async (_, pause) => {
+        const changeHandler = vi.fn()
+        const { user } = renderWithUserEvents(
+          <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
+            <StatefulDateRange
+              end={null}
+              endLabel="end"
+              onChange={changeHandler}
+              start="2027-02-15"
+              startLabel="start"
+            />
+          </LocalizationProvider>,
+          undefined,
+          { advanceTimers: vi.advanceTimersByTime }
+        )
+        const group = screen.getByRole('group', { name: 'start' })
+
+        await user.click(within(group).getAllByRole('spinbutton')[0])
+        for (const key of '31032027') {
+          await user.keyboard(key)
+          act(() => {
+            vi.advanceTimersByTime(pause)
+          })
+        }
+        await user.click(document.body)
+
+        expect(changeHandler).toHaveBeenLastCalledWith('2027-03-31', null)
+        expect(group).toHaveTextContent('31.03.2027')
+      })
+
+      it('takes an end whose day comes before the start until the month is typed (KOE-1779)', async () => {
+        const { changeHandler, group } = await typeInto('end', '0511', { end: oct(20), start: oct(10) })
+
+        expect(changeHandler).not.toHaveBeenCalledWith(oct(10), oct(5))
+        expect(changeHandler).toHaveBeenLastCalledWith(oct(10), '2026-11-05')
+        expect(group).toHaveTextContent('05.11.2026')
+      })
+
+      it('passes a typed day on after 100 ms without a key', async () => {
+        const changeHandler = vi.fn()
+        const { startInput, user } = renderComponent({
+          end: null,
+          endLabel: 'end',
+          onChange: changeHandler,
+          start: oct(10),
+          startLabel: 'start',
+        })
+
+        await user.click(within(startInput).getAllByRole('spinbutton')[0])
+        await user.keyboard('15')
+        act(() => {
+          vi.advanceTimersByTime(90)
+        })
+        expect(changeHandler).not.toHaveBeenCalled()
+        act(() => {
+          vi.advanceTimersByTime(20)
+        })
+        expect(changeHandler).toHaveBeenCalledExactlyOnceWith(oct(15), null)
+        // The parent keeps its own day here, and the field shows what the parent has.
+        expect(startInput).toHaveTextContent('10.10.2026')
+      })
+
+      it('shows the value again when the field is left holding no whole day', async () => {
+        const changeHandler = vi.fn()
+        const { startInput, user } = renderComponent({
+          end: null,
+          endLabel: 'end',
+          onChange: changeHandler,
+          start: oct(10),
+          startLabel: 'start',
+        })
+
+        await user.click(within(startInput).getAllByRole('spinbutton')[2])
+        await user.keyboard('2')
+        expect(startInput).toHaveTextContent('10.10.0002')
+        await user.click(document.body)
+
+        expect(startInput).toHaveTextContent('10.10.2026')
+      })
+
       it('reports no year still being typed as focus leaves the field (KOE-1481)', async () => {
         const changeHandler = vi.fn()
         const { startInput, user } = renderComponent({
@@ -434,6 +519,8 @@ describe('DateRange', () => {
         // the invalid, out-of-order value is rejected: end falls back to its previous value
         expect(changeHandler).toHaveBeenCalledWith(oct(15), oct(16))
         expect(changeHandler).not.toHaveBeenCalledWith(oct(15), oct(1))
+        await user.click(document.body)
+        expect(screen.getByRole('group', { name: 'end' })).toHaveTextContent('16.10.2026')
       })
 
       it.runIf(zone === 'America/New_York')(
