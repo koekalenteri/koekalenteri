@@ -90,7 +90,8 @@ on ihmisten nimiä, joten säilytä sitä kuten muutakin yhdistyksen kirjanpitoa
 Kokeen maksut ja palautukset saa myös omaan raporttiinsa, vaikka ne jakautuvat usealle kuukaudelle.
 Avaa koe ja paina *{t:eventManagement.tabs.management}* -paneelin *{t:eventManagement.actions}*-osiossa
 **{t:paymentReport.title}**, tai valitse koe tapahtumalistasta ja paina listan yläpuolella
-**{t:paymentReport.title}**. Perutun kokeen raportti avautuu listasta. Puhelimella listan yläpuolella
+**{t:paymentReport.title}**. Perutun kokeen raportti avautuu listasta. Kokeen
+päivän jälkeen peruttu koe näkyy listassa vasta, kun **{t:showFinishedEvents}** on päällä. Puhelimella listan yläpuolella
 ei ole tätä painiketta. Raportin näkevät ne, joilla on rooli kokeen nykyisessä järjestäjäyhdistyksessä.
 
 !shot[EventPaymentReportPage/event-payment-report] Yhden kokeen maksuraportti

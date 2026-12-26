@@ -185,6 +185,20 @@ describe('EventPaymentReportPage', () => {
     expect(downloadButton()).toBeInTheDocument()
   })
 
+  it('shows progress in place of the failure while a new try is on its way', async () => {
+    vi.mocked(getEventPaymentReport)
+      .mockRejectedValueOnce(new Error('500'))
+      .mockReturnValueOnce(new Promise(() => {}))
+    const { user } = await renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'error.tryAgain' }))
+    await flushPromises()
+
+    expect(getEventPaymentReport).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it.each([
     ['the event view', 'confirmed', 'results.backToEvent', Path.admin.viewEvent('event-1')],
     ['the event list from a cancelled trial, which has no view', 'cancelled', 'backToEventsList', Path.admin.events],

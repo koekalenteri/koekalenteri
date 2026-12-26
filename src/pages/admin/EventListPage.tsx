@@ -164,7 +164,8 @@ export default function EventListPage() {
 
   return (
     <FullPageFlex>
-      <Stack direction="row" spacing={{ sm: 2, xs: 0 }}>
+      {/* Rows where the captions do not fit on one; on a phone the buttons share a single row (AutoButton). */}
+      <Stack direction="row" useFlexGap sx={{ columnGap: { sm: 2, xs: 0 }, flexWrap: { sm: 'wrap', xs: 'nowrap' } }}>
         <AutoButton startIcon={<AddCircleOutline />} onClick={createAction} text={t('createEvent')} />
         <AutoButton startIcon={<EditOutlined />} disabled={!selectedEventID} onClick={editAction} text={t('edit')} />
         <AutoButton

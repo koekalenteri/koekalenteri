@@ -10,7 +10,7 @@ covers:
   - src/lambda/lib/paymentReport.ts
   - src/lambda/GetPaymentReportFunction/**
   - src/lambda/GetEventPaymentReportFunction/**
-sourceHash: a21830
+sourceHash: 7155fe
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -90,7 +90,8 @@ people's names in it, so keep it as you keep the club's other bookkeeping record
 A trial's payments and refunds can also be seen in a report of their own, though they are spread over
 several months. Open the trial and press **{t:paymentReport.title}** in the *{t:eventManagement.actions}*
 section of the *{t:eventManagement.tabs.management}* panel, or select the trial in the event list and
-press **{t:paymentReport.title}** above the list. A cancelled trial's report opens from the list. On a
+press **{t:paymentReport.title}** above the list. A cancelled trial's report opens from the list. After
+the trial's day, a cancelled trial is in the list only when **{t:showFinishedEvents}** is on. On a
 phone this button is not above the list. Everyone with a role in the club that organizes the trial now
 sees the report.
 
