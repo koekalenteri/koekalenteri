@@ -12,7 +12,9 @@ import type {
   TeamCompetition,
 } from '../../types'
 import { vi } from 'vitest'
+import { eventWithParticipantsInvited } from '../../__mockData__/events'
 import { jsonRegistrationsToEventWithParticipantsInvited } from '../../__mockData__/registrations'
+import { copyDogEvent } from '../../lib/event'
 import { getChanges } from '../../lib/utils'
 import { legacyDayValue } from '../../test-utils/finnishDays'
 import koemuotoNOWT from '../lib/KLIntegraatio-fixtures/koemuoto-NOWT.json'
@@ -1792,6 +1794,23 @@ describe('putEventLambda', () => {
       })
     )
     expect(res.statusCode).toEqual(200)
+  })
+
+  it("gives a copied NOME-B SM the period of its own entry, not its source's (KOE-1780)", async () => {
+    const copy = copyDogEvent({
+      ...eventWithParticipantsInvited,
+      eventType: 'NOME-B SM',
+      organizer: mockEvent.organizer,
+      qualificationStartDate: '2024-02-02',
+    })
+    signIn(mockSecretary)
+    findQualificationStartDateMock.mockResolvedValueOnce('2025-02-02')
+
+    const res = await putEventLambda(constructAPIGwEvent(copy))
+
+    expect(res.statusCode).toEqual(200)
+    expect(findQualificationStartDateMock).toHaveBeenCalledWith('NOME-B SM', copy.entryEndDate)
+    expect(saveEventMock).toHaveBeenCalledWith(expect.objectContaining({ qualificationStartDate: '2025-02-02' }))
   })
 
   it('should set qualificationStartDate for existing NOME-B SM', async () => {

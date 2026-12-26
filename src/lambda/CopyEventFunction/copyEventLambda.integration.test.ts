@@ -136,4 +136,25 @@ describe('a copy of an event with its registrations, against DynamoDB-local', ()
       registrations.read<JsonRegistration>({ eventId: copy.id, id: 'reserve-1' }, true)
     ).resolves.toMatchObject({ openPayments: [transactionId], paidAmount: 1000, paymentStatus: 'SUCCESS' })
   })
+
+  it('gives a copied NOME-B SM the ranking period of its own entry', async () => {
+    const source = storedEvent({
+      classes: [],
+      entryEndDate: '2031-06-01',
+      eventType: 'NOME-B SM',
+      qualificationStartDate: '2030-06-02',
+      startDate: '2031-06-14',
+    })
+    await events.write(source)
+    mockAuthorizeWithMemberOf.mockResolvedValue({ memberOf: [source.organizer.id], user: storedUser() })
+
+    const answer = await copyEventLambda(constructAPIGwEvent({ id: source.id, startDate: '2032-06-12' }))
+
+    // Stored as such: the secretary's list reads it before the draft is saved for the first time.
+    const { id }: JsonDogEvent = JSON.parse(answer.body)
+    await expect(events.read<JsonDogEvent>({ id }, true)).resolves.toMatchObject({
+      entryEndDate: '2032-05-30',
+      qualificationStartDate: '2031-06-02',
+    })
+  })
 })

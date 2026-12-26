@@ -14,6 +14,7 @@ const mockSaveEvent = vi.fn(async (event: { id?: string; organizer?: { id?: stri
   organizerId: event.organizer?.id ?? '',
   patch: { ...event, eventId: event.id ?? '' },
 }))
+const mockFindQualificationStartDate = vi.fn()
 const mockNanoid = vi.fn()
 const mockWriteRegistrations = vi.fn()
 const mockResponse = vi.fn()
@@ -23,6 +24,7 @@ vi.doMock('../lib/eventAuth', () => ({
   authorizeEvent: mockAuthorizeEvent,
 }))
 vi.doMock('../lib/event', () => ({
+  findQualificationStartDate: mockFindQualificationStartDate,
   getEvent: mockGetEvent,
   saveEvent: mockSaveEvent,
 }))
@@ -762,6 +764,32 @@ describe('copyEventHandler', () => {
       },
     ])
   })
+
+  it.each([
+    { eventType: 'NOME-B SM', stored: expect.objectContaining({ qualificationStartDate: '2025-06-02' }) },
+    { eventType: 'NOME-B', stored: expect.not.objectContaining({ qualificationStartDate: expect.anything() }) },
+  ])(
+    'stores the ranking period of its own entry with a copied $eventType (KOE-1780)',
+    async ({ eventType, stored }) => {
+      setEventBody(event, { id: 'event123', startDate: '2026-06-13' })
+      mockGetEvent.mockResolvedValueOnce({
+        classes: [],
+        endDate: '2025-06-14',
+        entryEndDate: '2025-06-01',
+        eventType,
+        id: 'event123',
+        qualificationStartDate: '2024-06-02',
+        startDate: '2025-06-14',
+      })
+      mockFindQualificationStartDate.mockImplementation(async (_eventType: string, entryEndDate: string) =>
+        entryEndDate === '2026-05-31' ? '2025-06-02' : undefined
+      )
+
+      await copyEventHandler(event)
+
+      expect(mockSaveEvent).toHaveBeenCalledWith(stored)
+    }
+  )
 
   it('returns 500 if getEvent throws', async () => {
     const user = { name: 'Test User' }

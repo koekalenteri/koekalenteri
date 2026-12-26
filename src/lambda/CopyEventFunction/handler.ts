@@ -17,7 +17,7 @@ import {
   rekeyRegistrationDays,
   requestDay,
 } from '../../lib/storedDays'
-import { saveEvent } from '../lib/event'
+import { findQualificationStartDate, saveEvent } from '../lib/event'
 import { authorizeEvent } from '../lib/eventAuth'
 import { removeEventRuntimeState } from '../lib/eventCopy'
 import { parseJSONWithFallback } from '../lib/json'
@@ -83,6 +83,11 @@ const copyEventLambda = lambda('copyEvent', async (event) => {
   if (item.placesPerDay) item.placesPerDay = shiftPlacesPerDay(item.placesPerDay, days)
   // The days a team competition counts move with their days (KOE-1726).
   if (item.teamCompetition) item.teamCompetition = shiftTeamDays(item.teamCompetition, days)
+  // The entries come along, and their eligibility and priority are read by the period before the first
+  // save of the event would work it out.
+  if (item.eventType === 'NOME-B SM') {
+    item.qualificationStartDate = await findQualificationStartDate(item.eventType, item.entryEndDate)
+  }
 
   await publishEventChange(await saveEvent(item))
 

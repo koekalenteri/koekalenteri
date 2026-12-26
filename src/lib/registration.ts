@@ -175,23 +175,31 @@ export const PUBLIC_REGISTRATION_FIELDS = [
 export type PublicRegistrationFieldName = (typeof PUBLIC_REGISTRATION_FIELDS)[number]
 
 /**
+ * The payments and refunds of a registration that are not settled yet: the ids of the open ones, and
+ * the marks of one being created. They name transactions of the registration's own event.
+ */
+const OPEN_TRANSACTION_FIELDS = [
+  'openPayments',
+  'openRefunds',
+  'paymentCreationAt',
+  'paymentCreationStamp',
+  'refundCreationAt',
+  'refundCreationStamp',
+] as const satisfies ReadonlyArray<keyof JsonRegistration>
+
+/**
  * A registration's money and its payments' bookkeeping. Written only by the payment and refund
  * transactions in the lambdas' `transactionRepository` (and the creation mark by
  * `registrationRepository`), never from a registration form: a secretary's save keeps what is
  * stored, and the admin client leaves these out of the operations it sends (KOE-1531).
  */
 export const REGISTRATION_MONEY_FIELDS = [
-  'openPayments',
-  'openRefunds',
+  ...OPEN_TRANSACTION_FIELDS,
   'paidAmount',
   'paidAt',
-  'paymentCreationAt',
-  'paymentCreationStamp',
   'paymentStatus',
   'refundAmount',
   'refundAt',
-  'refundCreationAt',
-  'refundCreationStamp',
   'refundHandlingCost',
   'refundStatus',
 ] as const satisfies ReadonlyArray<keyof JsonRegistration>
@@ -211,6 +219,15 @@ const withoutFields = <F extends string, T extends Partial<Record<F, unknown>>>(
 export const withoutRegistrationMoney = <T extends Partial<Record<RegistrationMoneyField, unknown>>>(
   registration: T
 ): T => withoutFields(registration, REGISTRATION_MONEY_FIELDS)
+
+/**
+ * A copy of the registration without its open payments and refunds (`OPEN_TRANSACTION_FIELDS`), for an
+ * entry copied into another event: the transactions stay with the source. The ids are read from a
+ * DynamoDB set as a list, and a list stored in its place would refuse the copy's own payments (KOE-1780).
+ */
+export const withoutOpenTransactions = <T extends Partial<Record<(typeof OPEN_TRANSACTION_FIELDS)[number], unknown>>>(
+  registration: T
+): T => withoutFields(registration, OPEN_TRANSACTION_FIELDS)
 
 /**
  * What a participant's cancellation, confirmation and reading of an invitation write. The rest of the
@@ -895,6 +912,7 @@ type InvitationState = Pick<
  * entry itself says.
  */
 const SOURCE_EVENT_FIELDS = [
+  ...OPEN_TRANSACTION_FIELDS,
   'confirmed',
   'emailDeliveryStatus',
   'eventResult',
@@ -904,12 +922,6 @@ const SOURCE_EVENT_FIELDS = [
   'kcResult',
   'lastEmail',
   'messagesSent',
-  'openPayments',
-  'openRefunds',
-  'paymentCreationAt',
-  'paymentCreationStamp',
-  'refundCreationAt',
-  'refundCreationStamp',
   'reserveNotified',
   'startGroup',
 ] as const satisfies ReadonlyArray<keyof JsonRegistration>

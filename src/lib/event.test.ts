@@ -72,7 +72,6 @@ import {
   hasRetrieveTypeChoice,
   hasSharedReserveList,
   haveInvitationsLapsed,
-  INVITATION_ATTACHMENT_FIELDS,
   isClassShapeChange,
   isDetaultEntryEndDate,
   isDetaultEntryStartDate,
@@ -119,7 +118,6 @@ import {
   startNumbersSlotKey,
   storedDayKey,
   storedMonthKey,
-  stripInvitationAttachments,
   stripKennelliittoLink,
   uniqueClasses,
   withoutTeamQuestion,
@@ -1392,6 +1390,10 @@ describe('lib/event', () => {
       })
       expect(copy.copiedFrom).toBeUndefined()
     })
+    it('should not carry the ranking period of a NOME-B SM (KOE-1780)', () => {
+      const source = { ...eventWithParticipantsInvited, qualificationStartDate: '2025-08-19' as const }
+      expect(copyNow(source).qualificationStartDate).toBeUndefined()
+    })
     it('should not carry the states of the classes (KOE-1780)', () => {
       const copy = copyNow(eventWithALOClassInvited)
       expect(copy.classes.map((c) => c.state)).toEqual([undefined, undefined])
@@ -1995,26 +1997,6 @@ describe('stripKennelliittoLink (KOE-1534)', () => {
     const event: { kcId?: number; name: string } = { name: 'Koe' }
 
     expect(stripKennelliittoLink(event)).toEqual({ name: 'Koe' })
-  })
-})
-
-describe('stripInvitationAttachments (KOE-1564)', () => {
-  it('removes the general and per-class attachments and their history, and nothing else', () => {
-    const event = {
-      invitationAttachment: 'general-key',
-      invitationAttachmentHistory: { 'general-key': { uploadedAt: '2026-06-01T00:00:00.000Z' } },
-      invitationAttachments: { ALO: 'class-key' },
-      name: 'Koe',
-    }
-
-    expect(stripInvitationAttachments(event)).toEqual({ name: 'Koe' })
-    expect(INVITATION_ATTACHMENT_FIELDS.every((field) => !Object.hasOwn(event, field))).toBe(true)
-  })
-
-  it('leaves an event without attachments as it is', () => {
-    const event: { invitationAttachment?: string; name: string } = { name: 'Koe' }
-
-    expect(stripInvitationAttachments(event)).toEqual({ name: 'Koe' })
   })
 })
 

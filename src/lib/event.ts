@@ -1937,6 +1937,7 @@ type CopiedEvent = Pick<
   | 'classes'
   | 'copiedFrom'
   | 'entryOrigEndDate'
+  | 'qualificationStartDate'
   | 'resultsPublished'
   | 'startListPublished'
   | 'startNumbersPublished'
@@ -1966,6 +1967,9 @@ export const resetCopiedEvent = (copy: CopiedEvent): void => {
   // The invitation attachments were written for the source's dates and instructions (KOE-1564).
   stripInvitationAttachments(copy)
   delete copy.entryOrigEndDate
+  // A NOME-B SM's ranking period starts where the previous trial's entry closed: worked out for the copy
+  // from its own entry, and only when absent.
+  delete copy.qualificationStartDate
   // A copy made here is this environment's own event, not a copy from another one (KOE-1639)
   delete copy.copiedFrom
 }
@@ -2016,7 +2020,7 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
 }
 
 /** The invitation attachments of an event: the general one, the per-class ones and every version uploaded. */
-export const INVITATION_ATTACHMENT_FIELDS = [
+const INVITATION_ATTACHMENT_FIELDS = [
   'invitationAttachment',
   'invitationAttachmentHistory',
   'invitationAttachments',
@@ -2027,7 +2031,7 @@ export const INVITATION_ATTACHMENT_FIELDS = [
  * dates and instructions, so a copy in the same environment starts without one (KOE-1564), and
  * replacing an attachment on the copy cannot delete a file the source still serves.
  */
-export const stripInvitationAttachments = <
+const stripInvitationAttachments = <
   T extends { invitationAttachment?: unknown; invitationAttachmentHistory?: unknown; invitationAttachments?: unknown },
 >(
   event: T

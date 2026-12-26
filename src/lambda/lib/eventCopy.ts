@@ -11,6 +11,7 @@ import type {
 import { createHmac, randomBytes } from 'node:crypto'
 import { KENNELLIITTO_LINK_FIELDS, stripKennelliittoLink } from '../../lib/event'
 import { judgesMockTrialIndependently } from '../../lib/judge'
+import { withoutOpenTransactions } from '../../lib/registration'
 import { normalizeEmail, withoutPlusTag } from './email'
 import { removeRegistrationCreationMetadata } from './registration'
 
@@ -256,7 +257,9 @@ const copyEvent = (source: JsonDogEvent, copier: Copier, standIns: StandIns, ori
 }
 
 const copyRegistration = (source: JsonRegistration, copier: Copier, standIns: StandIns, originals: CopyOriginals) => {
-  const registration: JsonRegistration = removeRegistrationCreationMetadata(structuredClone(source))
+  const registration: JsonRegistration = removeRegistrationCreationMetadata(
+    withoutOpenTransactions(structuredClone(source))
+  )
 
   const phone = registrationPhones(standIns)
   registration.owner = copyPerson(registration.owner, standIns, phone, originals)
