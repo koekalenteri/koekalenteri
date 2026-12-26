@@ -21,7 +21,6 @@ import { PRIORITY_INVITED, PRIORITY_MEMBER, PRIORIZED_BREED_CODES } from './prio
 import {
   ADMIN_PROTECTED_REGISTRATION_FIELDS,
   canRefund,
-  clearInvitationState,
   createRegistrationDraft,
   GROUP_KEY_CANCELLED,
   GROUP_KEY_RESERVE,
@@ -77,6 +76,7 @@ import {
   withoutAdminProtectedFields,
   withoutParticipantResponses,
   withoutRegistrationMoney,
+  withoutSourceEventState,
   withRegistrationOverrides,
 } from './registration'
 
@@ -1578,10 +1578,10 @@ describe('lib/registration', () => {
     })
   })
 
-  describe('clearInvitationState (KOE-1564)', () => {
+  describe('withoutSourceEventState (KOE-1564, KOE-1780)', () => {
     const event = { eventType: 'NOU', invitationAttachments: { ALO: 'copy-key' } }
 
-    it('forgets the invitation and its reading, keeps the other messages, and leaves the entry to be invited', () => {
+    it('forgets every message and answer, and leaves the entry to be invited', () => {
       const registration: InvitationAttachmentRegistration = {
         class: 'ALO',
         eventType: 'NOU',
@@ -1591,23 +1591,25 @@ describe('lib/registration', () => {
         messagesSent: { invitation: true, picked: true },
       }
 
-      expect(clearInvitationState(registration)).toEqual({
-        class: 'ALO',
-        eventType: 'NOU',
-        messagesSent: { picked: true },
-      })
-      expect(getInvitationReadStatus(registration)).toBe('not-sent')
-      expect(shouldSendInvitationToRegistration(event, registration)).toBe(true)
-      expect(getSentInvitationAttachment(event, registration)).toBe('copy-key')
+      const copied = withoutSourceEventState(registration)
+
+      expect(copied).toEqual({ class: 'ALO', eventType: 'NOU' })
+      expect(registration.messagesSent).toEqual({ invitation: true, picked: true })
+      expect(getInvitationReadStatus(copied)).toBe('not-sent')
+      expect(shouldSendInvitationToRegistration(event, copied)).toBe(true)
+      expect(getSentInvitationAttachment(event, copied)).toBe('copy-key')
     })
 
-    it('leaves a registration that was never invited as it is', () => {
-      const registration: InvitationAttachmentRegistration = {
-        class: 'ALO',
-        eventType: 'NOU',
-      }
+    it('forgets the open payments and refunds, and keeps what is paid and refunded', () => {
+      const money = { paidAmount: 40, paymentStatus: 'SUCCESS', refundAmount: 10, refundStatus: 'SUCCESS' }
 
-      expect(clearInvitationState(registration)).toEqual({ class: 'ALO', eventType: 'NOU' })
+      expect(withoutSourceEventState({ ...money, openPayments: ['tx-1'], openRefunds: ['tx-2'] })).toEqual(money)
+    })
+
+    it('leaves an entry nothing has happened to as it is', () => {
+      const registration: InvitationAttachmentRegistration = { class: 'ALO', eventType: 'NOU' }
+
+      expect(withoutSourceEventState(registration)).toEqual(registration)
     })
   })
 

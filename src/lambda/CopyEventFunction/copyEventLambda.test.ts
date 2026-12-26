@@ -128,7 +128,8 @@ describe('copyEventHandler', () => {
     const user = { name: 'Test User' }
     const input = { id: 'event123', startDate: '2025-07-01' }
     const originalEvent = {
-      classes: [{ date: '2025-06-10' }],
+      // What was done to the class at the source is not done in the copy (KOE-1780)
+      classes: [{ date: '2025-06-10', state: 'invited' }],
       // A copy made here is not a copy from another environment (KOE-1639): the expected copy has none
       copiedFrom: { at: '2025-06-01T00:00:00.000Z', by: 'Admin', eventId: 'prod-1', stage: 'prod' },
       createdAt: '2025-06-01T00:00:00.000Z',
@@ -547,7 +548,7 @@ describe('copyEventHandler', () => {
   it("does not carry a registration's invitation to the source into the copy (KOE-1564)", async () => {
     await copyInvitedEvent()
 
-    // Other messages the entry got stay recorded; only the invitation is the copy's to send.
+    // Nor any other message the source sent (KOE-1780).
     expect(mockWriteRegistrations).toHaveBeenCalledWith([
       {
         class: 'ALO',
@@ -555,9 +556,65 @@ describe('copyEventHandler', () => {
         eventId: 'newid123',
         eventType: 'NOU',
         id: 'registration123',
-        messagesSent: { registration: true },
       },
     ])
+  })
+
+  it('leaves what the source sent, was answered and had open behind, and keeps what is paid (KOE-1780)', async () => {
+    const entry = {
+      class: 'ALO',
+      dates: [],
+      id: 'registration123',
+      paidAmount: 40,
+      paidAt: '2025-06-01T00:00:00.000Z',
+      paymentStatus: 'SUCCESS',
+      refundAmount: 10,
+      refundAt: '2025-06-02T00:00:00.000Z',
+      refundStatus: 'SUCCESS',
+      state: 'ready',
+    }
+    setEventBody(event, { id: 'event123', startDate: '2025-07-01' })
+    mockGetEvent.mockResolvedValueOnce({
+      classes: [],
+      endDate: '2025-06-12',
+      id: 'event123',
+      startDate: '2025-06-10',
+      teams: [
+        { primary: true, registrationIds: ['registration123'], runOffWon: true },
+        { name: 'Toinen', registrationIds: [] },
+      ],
+    })
+    mockNanoid.mockReturnValueOnce('newid123')
+    mockReadEventRegistrations.mockResolvedValueOnce([
+      {
+        ...entry,
+        confirmed: true,
+        emailDeliveryStatus: { at: '2025-06-01T00:00:00.000Z', email: 'a@example.com', status: 'bounce' },
+        eventId: 'event123',
+        lastEmail: { context: '', sentAt: '2025-06-01T00:00:00.000Z', template: 'picked' },
+        messagesSent: { picked: true, reserve: true },
+        openPayments: ['tx-1'],
+        openRefunds: ['tx-2'],
+        paymentCreationAt: '2025-06-01T00:00:00.000Z',
+        paymentCreationStamp: 'stamp-1',
+        refundCreationAt: '2025-06-01T00:00:00.000Z',
+        refundCreationStamp: 'stamp-2',
+        reserveNotified: 3,
+      },
+    ])
+
+    await copyEventHandler(event)
+
+    expect(mockWriteRegistrations).toHaveBeenCalledWith([{ ...entry, eventId: 'newid123' }])
+    // The teams keep their dogs, whose entries keep their ids; the run-off was the source's.
+    expect(mockSaveEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teams: [
+          { primary: true, registrationIds: ['registration123'] },
+          { name: 'Toinen', registrationIds: [] },
+        ],
+      })
+    )
   })
 
   it('does not copy registration idempotency credentials, post-processing state or event outcomes', async () => {

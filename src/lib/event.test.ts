@@ -14,7 +14,12 @@ import type { TrialDays } from './event'
 import { TZDate } from '@date-fns/tz'
 import { addDays } from 'date-fns'
 import i18n from 'i18next'
-import { eventWithEntryClosing, eventWithParticipantsInvited, eventWithStaticDates } from '../__mockData__/events'
+import {
+  eventWithALOClassInvited,
+  eventWithEntryClosing,
+  eventWithParticipantsInvited,
+  eventWithStaticDates,
+} from '../__mockData__/events'
 import { finnishDayOf, legacyDayValue, noonOfFinnishDay } from '../test-utils/finnishDays'
 import { freezeClockAt } from '../test-utils/freezeClock'
 import { describeInTimeZone, withTimeZone } from '../test-utils/timeZone'
@@ -1386,6 +1391,10 @@ describe('lib/event', () => {
         copiedFrom: { at: '2026-06-01T00:00:00.000Z', by: 'Admin', eventId: 'prod-1', stage: 'prod' },
       })
       expect(copy.copiedFrom).toBeUndefined()
+    })
+    it('should not carry the states of the classes (KOE-1780)', () => {
+      const copy = copyNow(eventWithALOClassInvited)
+      expect(copy.classes.map((c) => c.state)).toEqual([undefined, undefined])
     })
     it('should update classes', () => {
       const copy = copyNow(eventWithParticipantsInvited)

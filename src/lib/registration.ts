@@ -889,18 +889,40 @@ type InvitationState = Pick<
 >
 
 /**
- * Removes the record of an invitation: that it was sent, which attachment went with it and what the
- * participant read. A registration copied into another event was invited to the source event, whose
- * attachment the copy does not share (KOE-1564); the copy's secretary sends its own invitation. The
- * other messages the registration got stay recorded.
+ * What a registration records of the run of its own event: the messages sent and where they told the
+ * dog it stood, the participant's answers, the dog's placement and result, and the payments and
+ * refunds still open there. The paid and refunded amounts are not among them, nor is anything the
+ * entry itself says.
  */
-export const clearInvitationState = <T extends InvitationState>(registration: T): T => {
-  delete registration.invitationAttachmentRead
-  delete registration.invitationAttachmentSent
-  delete registration.invitationRead
-  delete registration.messagesSent?.invitation
-  return registration
-}
+const SOURCE_EVENT_FIELDS = [
+  'confirmed',
+  'emailDeliveryStatus',
+  'eventResult',
+  'invitationAttachmentRead',
+  'invitationAttachmentSent',
+  'invitationRead',
+  'kcResult',
+  'lastEmail',
+  'messagesSent',
+  'openPayments',
+  'openRefunds',
+  'paymentCreationAt',
+  'paymentCreationStamp',
+  'refundCreationAt',
+  'refundCreationStamp',
+  'reserveNotified',
+  'startGroup',
+] as const satisfies ReadonlyArray<keyof JsonRegistration>
+
+/**
+ * A copy of the registration without what happened to it at its event, for an entry copied into another
+ * event of the same environment (KOE-1564, KOE-1780). Nothing has been sent from the new event, so no
+ * message counts as sent there: a kept one would mark a class picked that nobody has told, or tell a
+ * reserve of a better place than one it never heard of. The secretary sends the new event's messages.
+ */
+export const withoutSourceEventState = <T extends Partial<Record<(typeof SOURCE_EVENT_FIELDS)[number], unknown>>>(
+  registration: T
+): T => withoutFields(registration, SOURCE_EVENT_FIELDS)
 
 export const getInvitationReadStatus = (registration: InvitationState): InvitationReadStatus => {
   if (!registration.messagesSent?.invitation && !registration.invitationAttachmentSent) {

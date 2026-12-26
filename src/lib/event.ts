@@ -1931,6 +1931,45 @@ export const placesFollowingDays = (
   return followed
 }
 
+/** What `resetCopiedEvent` writes and removes of an event, stored or parsed alike. */
+type CopiedEvent = Pick<
+  JsonDogEvent,
+  | 'classes'
+  | 'copiedFrom'
+  | 'entryOrigEndDate'
+  | 'resultsPublished'
+  | 'startListPublished'
+  | 'startNumbersPublished'
+  | 'state'
+> &
+  Parameters<typeof stripKennelliittoLink>[0] &
+  Parameters<typeof stripInvitationAttachments>[0]
+
+/**
+ * Makes a copied event a draft that nothing has been done to yet. Both copies within an environment,
+ * the plain one and the one with its registrations, start from this, so neither carries a state the
+ * other clears (KOE-1780).
+ */
+export const resetCopiedEvent = (copy: CopiedEvent): void => {
+  copy.state = 'draft'
+  // A class still picked or invited would mail the dogs lifted from the reserve list of the copy.
+  for (const eventClass of copy.classes) delete eventClass.state
+  // Publish decisions belong to the source event's runs, not the copy, and for numbers and results
+  // an inherited flag would skip the whole decision, since absent means published for a start list
+  // that predates the flag and a copied `resultsPublished` would advertise results that do not exist.
+  copy.startListPublished = false
+  copy.startNumbersPublished = false
+  delete copy.resultsPublished
+  // The link to a Kennelliitto trial belongs to the event it was made for (KOE-1534): a second event
+  // with the same GUID would send its results to the original's trial.
+  stripKennelliittoLink(copy)
+  // The invitation attachments were written for the source's dates and instructions (KOE-1564).
+  stripInvitationAttachments(copy)
+  delete copy.entryOrigEndDate
+  // A copy made here is this environment's own event, not a copy from another one (KOE-1639)
+  delete copy.copiedFrom
+}
+
 export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
   const copy = structuredClone(event)
   const origStartDay = event.startDate
@@ -1942,7 +1981,7 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
 
   copy.id = ''
   copy.name = `Kopio - ${copy.name ?? ''}`
-  copy.state = 'draft'
+  resetCopiedEvent(copy)
   copy.entries = copy.members = 0
 
   copy.classes.forEach((c) => {
@@ -1950,7 +1989,6 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
     if (c.date) {
       c.date = moved(c.date)
     }
-    delete c.state
   })
 
   copy.dates?.forEach((d) => {
@@ -1971,18 +2009,6 @@ export const copyDogEvent = (event: DogEvent, now = new Date()): DogEvent => {
   copy.entryStartDate = newDates.entryStartDate
   copy.entryEndDate = newDates.entryEndDate
   copy.season = getEventSeason(newDates.startDate)
-  // Publish decisions belong to the source event's runs, not the copy — and for numbers and results
-  // an inherited flag would skip the whole decision, since absent means published for a start list
-  // that predates the flag and a copied `resultsPublished` would advertise results that do not exist.
-  copy.startListPublished = false
-  copy.startNumbersPublished = false
-  delete copy.resultsPublished
-
-  stripKennelliittoLink(copy)
-  stripInvitationAttachments(copy)
-  delete copy.entryOrigEndDate
-  // A copy made here is this environment's own event, not a copy from another one (KOE-1639)
-  delete copy.copiedFrom
   // The copy starts without entries, so the source's teams would name dogs it does not hold (KOE-1714).
   delete copy.teams
 
