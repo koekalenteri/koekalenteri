@@ -189,6 +189,7 @@ export const readSettlementReport = (
   const rows = report.map((row) => readRow(row, own, settlementId))
   const obstacles = new Set(rows.flatMap((row) => row.obstacles))
   if (hasRepeated(rows)) obstacles.add('repeated')
+  if (!rows.length) obstacles.add('empty')
 
   const ownRows = ownRowsOf(rows)
   return {

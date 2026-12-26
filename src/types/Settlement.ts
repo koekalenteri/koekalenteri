@@ -64,6 +64,7 @@ export type UnknownTransactions = SettlementSum
  * - `amount`: a row without an amount that can be read
  * - `commission`: a Shop-in-Shop commission, which we never ask for
  * - `difference`: an amount that differs from our own
+ * - `empty`: no rows at all, though Paytrail has paid the settlement
  * - `fee`: a payment without a fee (a free one has 0), or a fee that is there but cannot be read
  * - `otherSettlement`: a payment or refund of ours that was in another settlement first
  * - `refundItems`: a row that lists refunds, which may be rows of their own as well
@@ -71,7 +72,15 @@ export type UnknownTransactions = SettlementSum
  * - `unclearKind`: a row that may be either a payment or a refund, and is none of ours
  */
 export type DepositObstacle =
-  'amount' | 'commission' | 'difference' | 'fee' | 'otherSettlement' | 'refundItems' | 'repeated' | 'unclearKind'
+  | 'amount'
+  | 'commission'
+  | 'difference'
+  | 'empty'
+  | 'fee'
+  | 'otherSettlement'
+  | 'refundItems'
+  | 'repeated'
+  | 'unclearKind'
 
 /** Which settlement a payment or refund was in: the key of its row, which has the numbers. */
 export type TransactionSettlement = Pick<JsonSettlementRecord, 'organizerId' | 'settlementId'>

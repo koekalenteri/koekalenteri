@@ -258,13 +258,13 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
     })
   })
 
-  it('receives a settlement without payments', async () => {
+  it('receives a report without rows, and tells that the deposit cannot be computed from it', async () => {
     await expect(post('[]')).resolves.toMatchObject({ statusCode: 200 })
 
     expect(mockReadTransactions).toHaveBeenCalledWith([])
     expect(settlements.get('club-1/678')).toEqual({
       ...settlement,
-      depositObstacles: [],
+      depositObstacles: ['empty'],
       receivedAt: '2026-12-26T10:00:00.000Z',
       transactions: [],
       unknownTransactions: { amount: 0, count: 0, fee: 0 },

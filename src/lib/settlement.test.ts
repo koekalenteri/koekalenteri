@@ -102,9 +102,9 @@ describe('settlement (KOE-1527)', () => {
       })
     })
 
-    it('reads a report without rows', () => {
+    it('tells the deposit cannot be computed of a report without rows', () => {
       expect(readReport([], [])).toEqual({
-        depositObstacles: [],
+        depositObstacles: ['empty'],
         settled: [],
         transactions: [],
         unknown: nothingUnknown,
@@ -344,14 +344,14 @@ describe('settlement (KOE-1527)', () => {
     it('has the unlisted and the unknown transactions and their fees in the deposit, and not in the payments', () => {
       const totals = settlementTotals(
         content({
-          unknown: { amount: -1000, count: 1, fee: 0.4 },
+          unknown: { amount: -1000, count: 1, fee: 35 },
           unlisted: { amount: 3000, count: 2, fee: 100.4 },
         })
       )
 
       expect(totals).toEqual({
-        deposit: 4856,
-        fees: 144,
+        deposit: 4821,
+        fees: 179,
         payments: { amount: 7000, count: 2 },
         refunds: { amount: 4000, count: 1 },
       })
@@ -361,9 +361,9 @@ describe('settlement (KOE-1527)', () => {
       expect(settlementTotals(content({ rows: [{ ...reportRow('refund', -4000), fee: 35 }] })).deposit).toBe(-4035)
     })
 
-    it('is all zeros for a report without rows', () => {
-      expect(settlementTotals(content({ rows: [] }))).toEqual({
-        deposit: 0,
+    it('has no deposit for a report without rows, rather than one of zero', () => {
+      expect(settlementTotals(content({ depositObstacles: ['empty'], rows: [] }))).toEqual({
+        deposit: undefined,
         fees: 0,
         payments: { amount: 0, count: 0 },
         refunds: { amount: 0, count: 0 },
@@ -389,6 +389,7 @@ describe('settlement (KOE-1527)', () => {
       'amount',
       'commission',
       'difference',
+      'empty',
       'fee',
       'otherSettlement',
       'refundItems',
