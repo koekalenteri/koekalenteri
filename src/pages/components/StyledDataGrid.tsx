@@ -1,27 +1,42 @@
 import type { Theme } from '@mui/material'
 import type { DataGridProps } from '@mui/x-data-grid'
 import { styled } from '@mui/material'
-import { DataGrid } from '@mui/x-data-grid'
+import { DataGrid, useGridApiRef } from '@mui/x-data-grid'
 import { useState } from 'react'
 import { recentUpdateFlash } from '../../assets/highlight'
 import { RECENTLY_UPDATED_ROW_CLASS_NAME } from '../state/recentUpdates'
 
-const DataGridWithDefaults = (props: DataGridProps) => {
+/** The free version of the DataGrid throws on a page of more rows (KOE-1787) */
+const MAX_PAGE_SIZE = 100
+
+/** The page size is worked out here from these two, so a page cannot take them over. */
+type StyledDataGridProps = Omit<DataGridProps, 'apiRef' | 'onResize'>
+
+const DataGridWithDefaults = ({ autoPageSize, ...props }: StyledDataGridProps) => {
+  const apiRef = useGridApiRef()
   const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState(autoPageSize ? 0 : MAX_PAGE_SIZE)
   // Since x-data-grid v8 the toolbar slot is only rendered when showToolbar is set, so a grid that
   // gives one gets it shown; without this the search, the column selector and the page's own filters
   // are silently dropped.
   const showToolbar = Boolean(props.slots?.toolbar)
 
-  if (props.autoPageSize) {
-    return <DataGrid initialState={{ density: 'compact' }} disableColumnMenu showToolbar={showToolbar} {...props} />
+  // The grid's own autoPageSize fills the window without minding its row limit, so a window tall
+  // enough crashed the page. The same fit is made here, up to the limit.
+  const fitPageToHeight = () => {
+    if (!apiRef.current) return
+    const { rowHeight, viewportInnerSize } = apiRef.current.getRootDimensions()
+    const rowsThatFit = Math.floor(viewportInnerSize.height / rowHeight)
+    setPageSize(Math.min(Math.max(rowsThatFit, 1), MAX_PAGE_SIZE))
   }
 
   return (
     <DataGrid
-      paginationModel={{ page, pageSize: 100 }}
+      apiRef={apiRef}
+      paginationModel={{ page, pageSize }}
       onPaginationModelChange={(model) => setPage(model.page)}
-      pageSizeOptions={[100]}
+      onResize={autoPageSize ? fitPageToHeight : undefined}
+      pageSizeOptions={[pageSize]}
       initialState={{ density: 'compact' }}
       disableColumnMenu
       showToolbar={showToolbar}
