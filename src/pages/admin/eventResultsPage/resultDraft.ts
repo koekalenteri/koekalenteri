@@ -100,12 +100,14 @@ export const shownDraft = (
 ): ResultDraft => {
   const { edit: saved } = rebaseResultEdit(draft, current, reading)
   const { elimination, retirement, ...rest } = draft.edit
-  const outcome = outcomeOf(scoresAtPosts(reading.eventType) ? saved : { elimination, retirement })
+  // An address of its own only in a round scored at posts; in the others it is a part of the whole result.
+  const byPosts = scoresAtPosts(reading.eventType)
+  const outcome = outcomeOf(byPosts ? saved : { elimination, retirement })
   return {
     edit: withCertificate({ ...rest, ...outcome }, saved.certificate),
     version: {
       ...draft.version,
-      ...(!outcomeDiffers(outcome, current)
+      ...(byPosts && !outcomeDiffers(outcome, current)
         ? { elimination: current?.elimination, retirement: current?.retirement }
         : {}),
       ...(saved.certificate === certificateOf(current) ? { cert: current?.cert, resCert: current?.resCert } : {}),

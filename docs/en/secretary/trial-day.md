@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: 8c3b99
+sourceHash: a03058
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -260,7 +260,7 @@ leave the page without saving, the page asks first: **{t:unsavedChanges.stay}** 
 **{t:unsavedChanges.leave}** discards the changes. Closing or reloading the tab gets the browser's own
 warning.
 
-Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, your save changes only what you changed. A certificate someone else records stays and shows on the row at once, unless you have changed it yourself. In a NOWT trial the same goes for an interruption, and the scores someone else saved stay under their name, but show only after your save. In the other formats the result, the judge and the interruption are one whole: if you have changed any of them, the row shows what you have. If the same exercise, interruption, certificate or such a whole you changed has meanwhile been recorded differently elsewhere, the save stops at
+Saves by another secretary reach the page by themselves. If you are editing a dog's row while someone saves results for the same dog, your save changes only what you changed. A certificate someone else records stays and shows on the row at once, unless you have changed it yourself. In a NOWT trial the same goes for an interruption, and the scores someone else saved stay under their name, but show only after your save. In the other formats the result, the judge and the interruption are one whole. While the row has unsaved changes, even to the certificate alone, they show as you have them until you save. If the same exercise, interruption, certificate or such a whole you changed has meanwhile been recorded differently elsewhere, the save stops at
 the dialog **{t:results.conflictTitle}**, which shows both versions and asks which one stands;
 **{t:results.conflictResolve}** saves the choices. The dialog says who saved the result last, and shows
 each version's result and points and the exercises whose score, reason for a zero or judge differs. It also
