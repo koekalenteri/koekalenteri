@@ -16,4 +16,10 @@ export const getPaymentReport = vi.fn<typeof payment.getPaymentReport>(async (or
   rows: [],
 }))
 
+export const getSettlementReport = vi.fn<typeof payment.getSettlementReport>()
+
+export const getSettlements = vi.fn<typeof payment.getSettlements>(async () => [])
+
+export const requestSettlementReport = vi.fn<typeof payment.requestSettlementReport>()
+
 export const verifyPayment = vi.fn<typeof payment.verifyPayment>()

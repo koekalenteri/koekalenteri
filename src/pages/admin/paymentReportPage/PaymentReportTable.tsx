@@ -1,4 +1,4 @@
-import type { PaymentReportRow } from '@/types'
+import type { SettlementReportRow } from '@/types'
 import Paper from '@mui/material/Paper'
 import Table from '@mui/material/Table'
 import TableBody from '@mui/material/TableBody'
@@ -14,16 +14,19 @@ import { paymentReportRowTexts } from '@/lib/paymentReport'
 import { languageAtom } from '../../state'
 
 interface Props {
-  readonly rows: readonly PaymentReportRow[]
+  /** A settlement's rows, or a month's or an event's, which have nothing from Paytrail in them. */
+  readonly rows: readonly SettlementReportRow[]
+  /** Shows Paytrail's fee, which only a settlement's rows have. */
+  readonly withFees?: boolean
 }
 
-const formatCents = (cents: number | undefined) =>
-  cents === undefined ? undefined : formatMoneyWithoutCurrency(cents / 100)
+const formatCents = (cents: number | null | undefined) =>
+  typeof cents === 'number' ? formatMoneyWithoutCurrency(cents / 100) : undefined
 
 const NO_WRAP = { whiteSpace: 'nowrap' } as const
 
 /** The report's payments and refunds. The transactions' ids, too long to read here, are in the spreadsheet. */
-export default function PaymentReportTable({ rows }: Props) {
+export default function PaymentReportTable({ rows, withFees }: Props) {
   const { t } = useTranslation()
   const language = useAtomValue(languageAtom)
   const title = t('paymentReport.title')
@@ -44,6 +47,7 @@ export default function PaymentReportTable({ rows }: Props) {
             <TableCell>{t('paymentReport.columns.settledAt')}</TableCell>
             <TableCell>{t('paymentReport.columns.kind')}</TableCell>
             <TableCell align="right">{t('paymentReport.columns.amount')}</TableCell>
+            {withFees && <TableCell align="right">{t('paymentReport.columns.fee')}</TableCell>}
             <TableCell align="right">{t('paymentReport.columns.handlingCost')}</TableCell>
             <TableCell>{t('paymentReport.columns.bankReference')}</TableCell>
           </TableRow>
@@ -75,7 +79,19 @@ export default function PaymentReportTable({ rows }: Props) {
                 <TableCell>{t(`paymentReport.kind.${kind}`)}</TableCell>
                 <TableCell align="right" sx={NO_WRAP}>
                   {formatCents(row.amount)}
+                  {row.reportedAmount !== undefined && (
+                    <Typography sx={{ color: 'text.secondary', display: 'block' }} variant="caption">
+                      {t('paymentReport.settlement.reportedAmount', {
+                        amount: formatCents(row.reportedAmount) ?? t('paymentReport.settlement.unreadableAmount'),
+                      })}
+                    </Typography>
+                  )}
                 </TableCell>
+                {withFees && (
+                  <TableCell align="right" sx={NO_WRAP}>
+                    {formatCents(row.fee)}
+                  </TableCell>
+                )}
                 <TableCell align="right" sx={NO_WRAP}>
                   {formatCents(row.handlingCost)}
                 </TableCell>

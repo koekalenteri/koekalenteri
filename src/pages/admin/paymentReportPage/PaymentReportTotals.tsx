@@ -1,11 +1,7 @@
 import type { PaymentReportRow } from '@/types'
-import Table from '@mui/material/Table'
-import TableBody from '@mui/material/TableBody'
-import TableCell from '@mui/material/TableCell'
-import TableRow from '@mui/material/TableRow'
 import { useTranslation } from 'react-i18next'
-import { formatMoney } from '@/lib/money'
 import { paymentReportTotals } from '@/lib/paymentReport'
+import TotalsTable from './TotalsTable'
 
 interface Props {
   readonly rows: readonly PaymentReportRow[]
@@ -24,18 +20,5 @@ export default function PaymentReportTotals({ rows, title }: Props) {
     { cents: handlingCost, name: t('paymentReport.totals.handlingCost') },
   ]
 
-  return (
-    <Table aria-label={title} size="small" sx={{ alignSelf: 'flex-start', width: 'auto' }}>
-      <TableBody>
-        {lines.map(({ bold, cents, count, name }) => (
-          <TableRow key={name} sx={bold ? { '& .MuiTableCell-root': { fontWeight: 'bold' } } : undefined}>
-            <TableCell component="th" scope="row">
-              {count === undefined ? name : `${name} (${count})`}
-            </TableCell>
-            <TableCell align="right">{formatMoney(cents / 100)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
+  return <TotalsTable lines={lines} title={title} />
 }

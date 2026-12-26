@@ -898,6 +898,7 @@
       "eventDate": "Tapahtuman päivä",
       "eventName": "Tapahtuma",
       "eventType": "Tyyppi",
+      "fee": "Paytrailin kulu (€)",
       "handler": "Ohjaaja",
       "handlingCost": "Pidätetty käsittelykulu (€)",
       "kind": "Laji",
@@ -906,6 +907,7 @@
       "paymentTransactionId": "Alkuperäisen maksun tunnus",
       "provider": "Maksutapa",
       "reference": "Koekalenterin viite",
+      "reportedAmount": "Summa Paytrailin mukaan (€)",
       "settledAt": "Maksun tai palautuksen aika",
       "transactionId": "Paytrailin tapahtumatunnus"
     },
@@ -945,6 +947,69 @@
       "recorded": "Ilmoittautumiselle kirjoitettu maksaja"
     },
     "registrationMissing": "Ilmoittautumista ei löydy",
+    "scope": {
+      "month": "Kuukausi",
+      "settlement": "Tilitys",
+      "title": "Raportin rajaus"
+    },
+    "settlement": {
+      "choice": "Tilitys",
+      "choose": "Valitse yhdistys.",
+      "empty": "Paytrailissa ei ole vielä tilityksiä tälle yhdistykselle.",
+      "failed": {
+        "list": "Tilitysten haku epäonnistui.",
+        "noAccount": "Yhdistyksellä ei ole Koekalenterissa voimassa olevaa Paytrail-tiliä, joten sen tilityksiä ei voi hakea. Kuukauden raportin voi avata silti.",
+        "report": "Tilityksen raportin haku epäonnistui.",
+        "tooMany": "Paytrailiin on lähetetty liian monta pyyntöä. Yritä hetken kuluttua uudelleen.",
+        "tooManyMinutes_one": "Paytrailiin on lähetetty liian monta pyyntöä. Yritä uudelleen {{count}} minuutin kuluttua.",
+        "tooManyMinutes_other": "Paytrailiin on lähetetty liian monta pyyntöä. Yritä uudelleen {{count}} minuutin kuluttua.",
+        "tooManySeconds_one": "Paytrailiin on lähetetty liian monta pyyntöä. Yritä uudelleen {{count}} sekunnin kuluttua.",
+        "tooManySeconds_other": "Paytrailiin on lähetetty liian monta pyyntöä. Yritä uudelleen {{count}} sekunnin kuluttua."
+      },
+      "fetch": "Hae raportti",
+      "fetchAgain": "Hae uudelleen",
+      "fetchedAt": "Raportti haettu Paytrailista {{time}}.",
+      "lookAgain": "Katso uudelleen",
+      "name": "Maksettu {{date}}",
+      "nameUnpaid": "Luotu {{date}}, maksupäivä ei tiedossa",
+      "nameWithReference": "{{name}}, viite {{reference}}",
+      "noDeposit": "Ei voi laskea",
+      "noRows": "Tilityksessä ei ole maksuja eikä palautuksia, jotka voisi näyttää luettelossa.",
+      "notes": {
+        "compare": "Vertaa laskettua tilitystä Paytrailin omaan tilitysraporttiin. Paytrailin kuukausimaksu ja palautuksia varten Paytrailiin siirretyt rahat eivät ole siinä mukana.",
+        "rounding": "Paytrailin kuluissa on sentin osia. Ne on pyöristetty rivillä erikseen ja summassa vasta lopuksi, joten rivien kulut yhteensä voivat poiketa summasta hieman.",
+        "unknown_one": "Tilityksessä on {{count}} tapahtuma, jota ei ole Koekalenterissa, esimerkiksi Paytrailin kauppiaspaneelissa tehty palautus. Se ei ole luettelossa. Sen summa on omalla rivillään ja kulu mukana Paytrailin kuluissa.",
+        "unknown_other": "Tilityksessä on {{count}} tapahtumaa, joita ei ole Koekalenterissa, esimerkiksi Paytrailin kauppiaspaneelissa tehtyjä palautuksia. Ne eivät ole luettelossa. Niiden summa on omalla rivillään ja kulut mukana Paytrailin kuluissa.",
+        "unlisted_one": "Tilityksessä on {{count}} Koekalenterin maksu tai palautus, jota ei voi näyttää luettelossa, koska sen tiedot ovat Koekalenterissa puutteelliset. Sen summa on omalla rivillään ja kulu mukana Paytrailin kuluissa.",
+        "unlisted_other": "Tilityksessä on {{count}} Koekalenterin maksua tai palautusta, joita ei voi näyttää luettelossa, koska niiden tiedot ovat Koekalenterissa puutteelliset. Niiden summa on omalla rivillään ja kulut mukana Paytrailin kuluissa."
+      },
+      "notFetched": "Tämän tilityksen raporttia ei ole vielä haettu Paytrailista.",
+      "notReceived": "Raporttia ei tullut Paytrailista. Voit hakea sen uudelleen.",
+      "notReceivedAgain": "Uutta raporttia ei tullut Paytrailista. Tällä sivulla on aiemmin haettu raportti.",
+      "notYet": "Raportti ei ole vielä tullut Paytrailista. Voit katsoa hetken kuluttua uudelleen.",
+      "obstacles": {
+        "amount": "Raportissa on maksu tai palautus, jonka summaa ei voinut lukea. Se on mukana lukumäärässä, mutta ei summissa.",
+        "commission": "Raportissa on välityspalkkio, jota Koekalenteri ei osaa ottaa huomioon.",
+        "difference": "Jonkin maksun tai palautuksen summa on Paytrailissa eri kuin Koekalenterissa. Jos se on luettelossa, rivillä näkyvät molemmat summat. Yllä olevissa summissa on Paytrailin summa.",
+        "fee": "Raportista puuttuu jonkin tapahtuman Paytrail-kulu, tai kulua ei voinut lukea.",
+        "otherSettlement": "Raportissa on maksu tai palautus, joka on ollut jo toisessa tilityksessä.",
+        "refundItems": "Raportissa on maksu, jonka tiedoissa on myös palautuksia. Samat palautukset voivat olla raportissa omina riveinään, joten ne voisivat tulla laskuun kahdesti.",
+        "repeated": "Sama maksu tai palautus on raportissa monta kertaa.",
+        "title": "Laskettua tilitystä ei voi laskea. Tarkista tilityksen summa Paytrailin omasta tilitysraportista.",
+        "unclearKind": "Raportissa on tapahtuma, josta ei selviä, onko se maksu vai palautus. Se on mukana lukumäärässä, mutta ei summissa."
+      },
+      "reportedAmount": "Paytrail: {{amount}}",
+      "totals": {
+        "deposit": "Laskettu tilitys",
+        "fees": "Paytrailin kulut",
+        "title": "Tilityksen summat",
+        "unknown": "Tapahtumat, joita ei ole Koekalenterissa",
+        "unlisted": "Koekalenterin tapahtumat, jotka eivät ole luettelossa"
+      },
+      "unreadableAmount": "summaa ei voi lukea",
+      "waiting": "Odotetaan raporttia Paytrailista. Sivu näyttää sen, kun se tulee.",
+      "waitingAgain": "Odotetaan uutta raporttia Paytrailista. Aiempi raportti näkyy, kunnes uusi tulee."
+    },
     "title": "Maksuraportti",
     "totals": {
       "handlingCost": "Pidätetyt käsittelykulut",

@@ -6,11 +6,13 @@ import type {
   JsonAuditRecord,
   JsonConfirmedEvent,
   JsonDog,
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
   JsonRegistration,
   JsonUser,
   Organizer,
 } from '../../src/types'
-import { randomInt } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { DYNAMODB_ENDPOINT, LOCAL_ACCESS_KEY } from '../env.mjs'
@@ -34,6 +36,7 @@ export const TABLES = {
   eventType: 'event-type-table',
   organizer: 'organizer-table',
   registration: 'event-registration-table',
+  transaction: 'transaction-table',
   user: 'user-table',
   userLink: 'user-link-table',
 } as const
@@ -126,6 +129,25 @@ export const seedStaffUser = async (overrides: Partial<JsonUser> = {}): Promise<
   }
   await putItem(TABLES.user, user)
   return user
+}
+
+/** A payment or a refund of an entry whose money has moved, as the callbacks leave it. */
+export const seedTransaction = async <T extends JsonPaymentTransaction | JsonRefundTransaction>(
+  registration: Pick<JsonRegistration, 'eventId' | 'id'>,
+  transaction: Omit<T, 'createdAt' | 'reference' | 'stamp' | 'status' | 'statusAt' | 'transactionId'>
+) => {
+  const now = new Date().toISOString()
+  const transactionId = randomUUID()
+  await putItem(TABLES.transaction, {
+    ...transaction,
+    createdAt: now,
+    reference: `${registration.eventId}:${registration.id}`,
+    stamp: randomUUID(),
+    status: 'ok',
+    statusAt: now,
+    transactionId,
+  })
+  return transactionId
 }
 
 /** Maps a Cognito subject to a user, as the first login would. */

@@ -10,18 +10,25 @@ covers:
   - src/lambda/lib/paymentReport.ts
   - src/lambda/GetPaymentReportFunction/**
   - src/lambda/GetEventPaymentReportFunction/**
+  - src/lib/settlement.ts
+  - src/lambda/lib/settlement.ts
+  - src/lambda/GetSettlementsFunction/**
+  - src/lambda/GetSettlementReportFunction/**
+  - src/lambda/RequestSettlementReportFunction/**
 ---
 
 Maksuraportti kokoaa yhdistyksen kokeiden maksut ja palautukset kuukaudelta. Sen avulla koesihteeri
 tai rahastonhoitaja voi verrata Koekalenterin tietoja Paytrailin kuukausiraporttiin ja tehdä
-kirjanpidon tositteet. Yhden kokeen maksuista ja palautuksista saa
-oman raporttinsa, josta kerrotaan sivun lopussa.
+kirjanpidon tositteet. Saman raportin saa myös yhdestä Paytrailin tilityksestä, jolloin sitä voi verrata
+tiliotteeseen, ja yhdestä kokeesta. Niistä kerrotaan sivun lopussa.
 
 ## Raportin avaaminen
 
 Raportti on ylläpidon valikossa kohdassa **{t:paymentReport.title}**, ja sen näkevät kaikki, joilla on
 rooli yhdistyksessä. Jos yhdistyksiä on useita, valitse yhdistys kohdasta *{t:organization}*; ainoa
-yhdistys on valittu valmiiksi. *{t:paymentReport.month}* on aluksi edellinen kuukausi. Myös kuluvan
+yhdistys on valittu valmiiksi. Yhdistyksen yläpuolelta valitaan, onko raportti kuukaudelta
+(**{t:paymentReport.scope.month}**) vai yhdestä tilityksestä (**{t:paymentReport.scope.settlement}**).
+Aluksi valittuna on kuukausi, ja *{t:paymentReport.month}* on edellinen kuukausi. Myös kuluvan
 kuukauden voi valita, mutta sen raportti täydentyy vielä. Tulevaa kuukautta ei voi valita.
 
 !shot[PaymentReportPage/payment-report] Yhdistyksen maksuraportti kuukaudelta
@@ -84,6 +91,60 @@ Tiedostossa on lisäksi tunnukset, joita sivun taulukossa ei ole:
 *{t:paymentReport.columns.transactionId}*, palautuksilla
 *{t:paymentReport.columns.paymentTransactionId}* sekä *{t:paymentReport.columns.reference}*. Tiedostossa
 on ihmisten nimiä, joten säilytä sitä kuten muutakin yhdistyksen kirjanpitoaineistoa.
+
+## Yhden tilityksen raportti
+
+Tilitys on summa, jonka Paytrail on maksanut yhdistyksen tilille yhdellä kertaa. Tilityksen raportti
+kertoo, mistä maksuista ja palautuksista summa koostuu ja paljonko Paytrail on vähentänyt siitä kuluja.
+
+Valitse **{t:paymentReport.scope.settlement}**. Koekalenteri hakee Paytrailista luettelon yhdistyksen
+tilityksistä, ja *{t:paymentReport.settlement.choice}*-kentässä on valmiina uusin. Tilityksen tuntee
+maksupäivästä ja viitteestä. Paytrail ei anna viitettä kaikille tilityksille, ja silloin näkyy vain päivä.
+
+Paina **{t:paymentReport.settlement.fetch}**. Paytrail lähettää raportin hetken kuluttua, ja sivu näyttää
+sen, kun se tulee. Jos raportti ei tule minuutissa, sivu kertoo siitä, ja
+**{t:paymentReport.settlement.lookAgain}** katsoo, onko se jo tullut. Haettu raportti jää Koekalenteriin,
+eikä sitä tarvitse hakea seuraavalla kerralla. **{t:paymentReport.settlement.fetchAgain}** pyytää
+Paytrailista uuden raportin. Aiempi raportti näkyy, kunnes uusi tulee, ja jos uusi ei tule, aiempi jää.
+
+Taulukon yläpuolella ovat tilityksen summat:
+
+| Rivi | Mitä se kertoo |
+| --- | --- |
+| *{t:paymentReport.totals.payments}* | luettelossa olevien maksujen määrä ja summa |
+| *{t:paymentReport.totals.refunds}* | luettelossa olevien palautusten määrä ja summa, miinusmerkkisenä |
+| *{t:paymentReport.settlement.totals.unlisted}* | Koekalenterin maksut ja palautukset, joiden tiedot ovat puutteelliset, esimerkiksi koska koetta ei enää ole |
+| *{t:paymentReport.settlement.totals.unknown}* | Paytrailin tapahtumat, joita Koekalenteri ei tunne, esimerkiksi kauppiaspaneelissa tehdyt palautukset |
+| *{t:paymentReport.settlement.totals.fees}* | kaikkien tilityksen tapahtumien kulut, miinusmerkkisenä |
+| *{t:paymentReport.settlement.totals.deposit}* | edellä olevat rivit yhteensä |
+
+Kahta keskimmäistä riviä ei näy, jos sellaisia tapahtumia ei ole.
+
+**Vertaa laskettua tilitystä Paytrailin omaan tilitysraporttiin.** Paytrailin kuukausimaksu ja rahat,
+jotka yhdistys on siirtänyt Paytrailiin palautuksia varten, eivät ole Koekalenterin saamissa tiedoissa.
+Siksi tiliotteen summa voi poiketa lasketusta, vaikka kaikki rivit olisivat oikein.
+
+Joskus rivillä *{t:paymentReport.settlement.totals.deposit}* lukee
+*{t:paymentReport.settlement.noDeposit}*. Silloin raportissa on jotain, minkä takia summa voisi olla väärä,
+ja sivu kertoo syyt. Katso tilityksen summa siinä tapauksessa Paytrailin tilitysraportista.
+
+Taulukko on sama kuin kuukauden raportissa, mutta siinä on lisäksi sarake
+*{t:paymentReport.columns.fee}*. Kulu on tyhjä, jos Paytrail ei ole ilmoittanut sitä.
+
+- Jos Paytrailin summa on eri kuin Koekalenterin, rivillä näkyvät molemmat. Tilityksen summissa on silloin
+  Paytrailin summa.
+- Paytrailin kuluissa voi olla sentin osia. Rivillä kulu on pyöristetty senttiin, mutta summa pyöristetään
+  vasta lopuksi. Siksi rivien kulut yhteensä voivat poiketa summasta hieman.
+- Maksu tai palautus on sen yhdistyksen tilityksessä, jolle raha on maksettu, vaikka kokeen järjestäjä
+  olisi sen jälkeen vaihdettu.
+
+**{t:paymentReport.download}** lataa samat rivit Excel-tiedostona, ja rivien alla ovat tilityksen summat ja
+huomautukset. Sarakkeessa *{t:paymentReport.columns.reportedAmount}* on jokaisen rivin summa Paytrailin
+mukaan ja sarakkeessa *{t:paymentReport.columns.fee}* pyöristämätön kulu.
+
+Jos Paytrailiin on lähetetty liian monta pyyntöä, sivu kertoo, milloin voit yrittää uudelleen. Jos
+yhdistyksellä ei ole Koekalenterissa Paytrail-tiliä, tilityksiä ei voi hakea, mutta kuukauden raportti
+toimii.
 
 ## Yhden kokeen raportti
 

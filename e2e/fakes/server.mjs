@@ -8,6 +8,9 @@
  *   /paytrail  the Checkout API, plus /paytrail/bank: a payment page with Pay and Cancel buttons
  *              that signs the return like Paytrail, calls the API's callback and redirects back
  *   /_sent     the SES messages so far, for the tests; DELETE empties it
+ *   /_settlements/<merchant>
+ *              a test PUTs the settlements Paytrail has paid to its own club, each with the `rows` of
+ *              its report. Paytrail lists them, and posts a report, signed, when asked for it
  */
 import { createHmac, randomUUID } from 'node:crypto'
 import http from 'node:http'
@@ -15,6 +18,8 @@ import { FAKES_PORT, FAKES_URL, PAYTRAIL_MERCHANT_ID, PAYTRAIL_SECRET, STACK_NAM
 
 const sent = []
 const payments = new Map()
+/** The settlements of each merchant, as its test gave them. */
+const settlements = new Map()
 
 const SSM_PARAMETERS = {
   [`${STACK_NAME}-PAYTRAIL_MERCHANT_ID`]: PAYTRAIL_MERCHANT_ID,
@@ -70,14 +75,14 @@ const ssm = async (req, res) => {
   })
 }
 
-const sign = (secret, params) =>
+const sign = (secret, params, body = '') =>
   createHmac('sha256', secret)
     .update(
       Object.keys(params)
         .filter((key) => key.startsWith('checkout-'))
         .sort((a, b) => a.localeCompare(b))
         .map((key) => `${key}:${params[key]}`)
-        .concat('')
+        .concat(body)
         .join('\n')
     )
     .digest('hex')
@@ -163,7 +168,46 @@ const completePayment = async (payment, outcome, res) => {
   res.end()
 }
 
+/** Posts the report's rows to the address the request gave, signed as Paytrail signs a body. */
+const postReport = async ({ callbackUrl }, rows) => {
+  const body = JSON.stringify(rows)
+  const params = {
+    'checkout-account': PAYTRAIL_MERCHANT_ID,
+    'checkout-algorithm': 'sha256',
+    'checkout-method': 'POST',
+    'checkout-nonce': randomUUID(),
+    'checkout-timestamp': new Date().toISOString(),
+  }
+  const answer = await fetch(localUrl(callbackUrl), {
+    body,
+    headers: { 'Content-Type': 'application/json', ...params, signature: sign(PAYTRAIL_SECRET, params, body) },
+    method: 'POST',
+  })
+  if (!answer.ok) console.error(`the settlement report was answered ${answer.status}`)
+}
+
+/** The list of a merchant's settlements, and the request for a report, which is posted after the answer. */
+const paytrailSettlements = async (req, res, path) => {
+  if (req.method === 'GET') {
+    const merchant = new URL(req.url, FAKES_URL).searchParams.get('submerchant')
+    const list = settlements.get(merchant)
+    if (!list) return json(res, 404, { message: 'No submerchant found', status: 'error' })
+    return json(
+      res,
+      200,
+      list.map(({ rows: _rows, ...settlement }) => settlement)
+    )
+  }
+  const request = JSON.parse(await readBody(req))
+  const id = /^\/settlements\/([^/]+)\/payments\/report$/.exec(path)?.[1]
+  const settlement = settlements.get(String(request.submerchant))?.find((candidate) => String(candidate.id) === id)
+  if (!settlement) return json(res, 404, { message: 'Settlement not found', status: 'error' })
+  json(res, 200, { requestReference: randomUUID() })
+  await postReport(request, settlement.rows)
+}
+
 const paytrail = async (req, res, path) => {
+  if (path.startsWith('/settlements')) return paytrailSettlements(req, res, path)
   if (req.method === 'POST' && path === '/payments') {
     return json(res, 201, createPayment(JSON.parse(await readBody(req))))
   }
@@ -210,6 +254,10 @@ const handle = async (req, res) => {
   if (pathname === '/_sent') {
     if (req.method === 'DELETE') sent.length = 0
     return json(res, 200, sent)
+  }
+  if (pathname.startsWith('/_settlements/') && req.method === 'PUT') {
+    settlements.set(pathname.slice('/_settlements/'.length), JSON.parse(await readBody(req)))
+    return json(res, 200, { ok: true })
   }
   if (pathname.startsWith('/ses')) return ses(req, res)
   if (pathname.startsWith('/ssm')) return ssm(req, res)

@@ -3,6 +3,7 @@ import {
   eventPaymentReportFileName,
   invitationAttachmentFileName,
   paymentReportFileName,
+  settlementReportFileName,
   startListFileName,
 } from './fileName'
 
@@ -43,5 +44,15 @@ describe('fileName', () => {
     ['Ha\u0308meen Noutajat', 'maksut-Hämeen-Noutajat-2026-11.xlsx'],
   ])('names the payment report after the club "%s" and the month (KOE-1527)', (organizerName, expected) => {
     expect(paymentReportFileName(organizerName, '2026-11')).toBe(expected)
+  })
+
+  it.each([
+    ['the day it was paid', '2026-12-02', '2026-12-02'],
+    ['the Finnish day of a moment', '2026-12-01T22:30:00.000Z', '2026-12-02'],
+    ['the day it was made when it is not paid', null, '2026-12-01'],
+  ])("names a settlement's report after %s (KOE-1527)", (_name, settledAt, day) => {
+    expect(settlementReportFileName('Hämeen Noutajat ry', { createdAt: '2026-12-01', settledAt })).toBe(
+      `tilitys-Hämeen-Noutajat-ry-${day}.xlsx`
+    )
   })
 })
