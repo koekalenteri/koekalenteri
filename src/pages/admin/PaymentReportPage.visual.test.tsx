@@ -247,10 +247,10 @@ it("says why a settlement cannot be computed, and shows Paytrail's amount beside
   const screen = await renderSettlement(
     [receivedSettlement],
     settlementReport({
-      depositObstacles: ['difference', 'amount', 'refundItems'],
+      depositObstacles: ['difference', 'amount', 'fee', 'refundItems'],
       rows: [
         { ...paid, fee: 14.4, reportedAmount: 4500 },
-        { ...twice, fee: 14.4, reportedAmount: null },
+        { ...twice, reportedAmount: null },
         { ...refunded, fee: 14.4 },
       ],
     })

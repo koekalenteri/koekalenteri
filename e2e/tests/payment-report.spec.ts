@@ -69,7 +69,9 @@ test('a club opens its newest settlement, fetches its report from Paytrail and s
   await page.getByRole('button', { name: 'Hae raportti' }).click()
 
   const totals = page.getByRole('table', { name: 'Tilityksen summat' })
-  await expect(totals.getByRole('row', { name: /^Maksut \(1\) 45,00/ })).toBeVisible()
+  // Paytrail posts the report after its answer to the request, so the page's first look may come too early. It
+  // looks again only every 5 s, which is also how long an assertion waits unless told otherwise.
+  await expect(totals.getByRole('row', { name: /^Maksut \(1\) 45,00/ })).toBeVisible({ timeout: 15_000 })
   await expect(totals.getByRole('row', { name: /^Palautukset \(1\) .40,00/ })).toBeVisible()
   await expect(
     totals.getByRole('row', { name: /^Tapahtumat, joita ei ole Koekalenterissa \(1\) .10,00/ })

@@ -39,7 +39,7 @@ export default function PaymentReportPage() {
   const organizer = organizers.length === 1 ? organizers[0] : organizers.find(({ id }) => id === organizerId)
   const month = reportMonth(day)
   const isByMonth = scope === 'month'
-  const settlements = useSettlements(isByMonth ? undefined : organizer?.id)
+  const settlements = useSettlements(organizer?.id, !isByMonth)
 
   return (
     <Stack spacing={2} sx={{ p: 1, width: '100%' }}>
@@ -88,7 +88,7 @@ export default function PaymentReportPage() {
             isOptionEqualToValue={(option, value) => option.settlementId === value.settlementId}
             label={t('paymentReport.settlement.choice')}
             onChange={({ settlementId }) => settlements.choose(settlementId)}
-            options={settlements.settlements ?? []}
+            options={settlements.settlements}
             size="small"
             sx={{ maxWidth: 400 }}
             value={settlements.chosen}

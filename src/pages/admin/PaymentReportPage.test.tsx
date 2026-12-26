@@ -2,10 +2,10 @@ import type { PaymentReport, PaymentReportRow, Settlement, SettlementReport } fr
 import { ThemeProvider } from '@mui/material'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import { createStore, Provider } from 'jotai'
 import { Suspense } from 'react'
 import { MemoryRouter } from 'react-router'
-import { TestProvider as Provider } from 'test-utils/AtomProvider'
 import { APIError } from '../../api/http'
 import { getAdminOrganizers } from '../../api/organizer'
 import { getPaymentReport, getSettlementReport, getSettlements, requestSettlementReport } from '../../api/payment'
@@ -81,10 +81,12 @@ const secretaryOf = (...organizerIds: string[]) =>
   })
 
 const renderPage = async () => {
+  const store = createStore()
+  store.set(idTokenAtom, TEST_ID_TOKEN)
   const result = await renderSuspendedWithUserEvents(
     <ThemeProvider theme={theme}>
       <LocalizationProvider adapterLocale={locales.fi} dateAdapter={AdapterDateFns}>
-        <Provider initializeState={({ set }) => set(idTokenAtom, TEST_ID_TOKEN)}>
+        <Provider store={store}>
           <MemoryRouter>
             <AppSnackbarProvider>
               <Suspense fallback={<div>loading...</div>}>
@@ -99,7 +101,7 @@ const renderPage = async () => {
     { advanceTimers: vi.advanceTimersByTime }
   )
   await flushPromises()
-  return result
+  return { ...result, store }
 }
 
 // The minus sign and the space before the euro sign are the Finnish format's own.
@@ -461,7 +463,17 @@ const renderSettlements = async () => {
     await result.user.click(screen.getByRole('button', { name: `paymentReport.settlement.${key}` }))
     await flushPromises()
   }
-  return { ...result, press }
+  /** By its place in the list, the newest first. */
+  const choose = async (index: number) => {
+    await result.user.click(screen.getByRole('combobox', { name: 'paymentReport.settlement.choice' }))
+    await result.user.click(screen.getAllByRole('option')[index])
+    await flushPromises()
+  }
+  const show = async (scope: 'month' | 'settlement') => {
+    await result.user.click(screen.getByRole('button', { name: `paymentReport.scope.${scope}` }))
+    await flushPromises()
+  }
+  return { ...result, choose, press, show }
 }
 
 describe("PaymentReportPage's settlements (KOE-1527)", () => {
@@ -570,6 +582,118 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     expect(getSettlementReport).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['answers', () => Promise.resolve(standing(requested))],
+    ['fails', () => Promise.reject(new Error('aborted'))],
+  ])('does not look again when the page is left before a look %s', async (_name, settle) => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    vi.mocked(getSettlementReport).mockImplementation(() => promise.then(settle))
+    const { press, unmount } = await renderSettlements()
+    await press('fetch')
+
+    unmount()
+    resolve()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+    expect(getSettlementReport).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not look for a settlement any more when another is chosen before the answer', async () => {
+    const { promise, resolve } = Promise.withResolvers<SettlementReport>()
+    vi.mocked(getSettlementReport).mockReturnValue(promise)
+    const { choose, press } = await renderSettlements()
+    await press('fetch')
+
+    await choose(1)
+    resolve(standing(requested))
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+    expect(getSettlementReport).toHaveBeenCalledTimes(1)
+    expect(said('notFetched')).toBeInTheDocument()
+  })
+
+  it('waits for a report whose request was answered after another settlement was looked at', async () => {
+    const { promise, resolve } = Promise.withResolvers<Settlement>()
+    vi.mocked(requestSettlementReport).mockReturnValue(promise)
+    vi.mocked(getSettlementReport).mockResolvedValue(standing(requested))
+    const { choose, press } = await renderSettlements()
+    await press('fetch')
+    await choose(1)
+    await choose(0)
+    expect(getSettlementReport).not.toHaveBeenCalled()
+
+    await act(async () => resolve(requested))
+    await flushPromises()
+    expect(getSettlementReport).toHaveBeenCalledTimes(1)
+    expect(said('waiting')).toBeInTheDocument()
+
+    vi.mocked(getSettlementReport).mockResolvedValue(received())
+    await nextLook()
+    expect(getSettlementReport).toHaveBeenCalledTimes(2)
+    expect(downloadButton()).toBeInTheDocument()
+  })
+
+  it('keeps the list and the choice when the month is looked at in between', async () => {
+    const { choose, press, show } = await renderSettlements()
+    await choose(1)
+
+    await show('month')
+    expect(screen.queryByRole('combobox', { name: 'paymentReport.settlement.choice' })).not.toBeInTheDocument()
+    await show('settlement')
+
+    expect(getSettlements).toHaveBeenCalledTimes(1)
+    await press('fetch')
+    expect(requestSettlementReport).toHaveBeenCalledWith('1', '10', false, TEST_ID_TOKEN)
+  })
+
+  it("asks for another club's settlements only when they are shown", async () => {
+    secretaryOf('1', '2')
+    const { show, user } = await renderSettlements()
+    const chooseClub = async (index: number) => {
+      await user.click(screen.getByRole('combobox', { name: 'organization' }))
+      await user.click(screen.getAllByRole('option')[index])
+      await flushPromises()
+    }
+    await chooseClub(0)
+    await show('month')
+    await chooseClub(1)
+    expect(getSettlements).toHaveBeenCalledTimes(1)
+
+    await show('settlement')
+    expect(getSettlements).toHaveBeenCalledTimes(2)
+    expect(getSettlements).toHaveBeenLastCalledWith('2', TEST_ID_TOKEN, expect.any(AbortSignal))
+  })
+
+  it("keeps the list's paid date when our own answer does not know it", async () => {
+    vi.mocked(getSettlementReport).mockResolvedValue({ ...received(), settledAt: null })
+    const { press } = await renderSettlements()
+    await press('fetch')
+
+    expect(downloadButton()).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'paymentReport.settlement.choice' })).toHaveValue(
+      'paymentReport.settlement.name date'
+    )
+  })
+
+  it('sends nothing when the button is pressed just as the sign-in runs out', async () => {
+    const { store } = await renderSettlements()
+    act(() => store.set(idTokenAtom, undefined))
+    fireEvent.click(screen.getByRole('button', { name: 'paymentReport.settlement.fetch' }))
+    await flushPromises()
+
+    expect(requestSettlementReport).not.toHaveBeenCalled()
+  })
+
+  it('stops looking when the sign-in runs out', async () => {
+    vi.mocked(getSettlementReport).mockResolvedValue(standing(requested))
+    const { press, store } = await renderSettlements()
+    await press('fetch')
+    act(() => store.set(idTokenAtom, undefined))
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+    expect(getSettlementReport).toHaveBeenCalledTimes(1)
+  })
+
   it('goes on waiting for one asked for earlier, and offers to fetch it when the ask runs out', async () => {
     vi.mocked(getSettlements).mockResolvedValue([requested])
     vi.mocked(getSettlementReport).mockResolvedValue(standing(requested))
@@ -584,11 +708,14 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
   })
 
   it('shows one received before at once, and when it was fetched', async () => {
-    vi.mocked(getSettlements).mockResolvedValue([{ ...settlement, receivedAt: 'x', status: 'received' }])
+    const { receivedAt } = received()
+    vi.mocked(getSettlements).mockResolvedValue([{ ...settlement, receivedAt, status: 'received' }])
     await renderSettlements()
 
     expect(getSettlementReport).toHaveBeenCalledWith('1', '20', TEST_ID_TOKEN, expect.any(AbortSignal))
     expect(screen.getByText('paymentReport.settlement.fetchedAt time')).toBeInTheDocument()
+    expect(said('notReceivedAgain')).not.toBeInTheDocument()
+    expect(said('notes.compare')).toBeInTheDocument()
     expect(requestSettlementReport).not.toHaveBeenCalled()
   })
 
@@ -616,6 +743,18 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
       expect(settlementTotals()).toContain('paymentReport.settlement.totals.deposit4,45 €')
     })
 
+    it('says after a minute that the new one has not come yet and the earlier is shown', async () => {
+      const { press } = await renderSettlements()
+      vi.mocked(getSettlementReport).mockResolvedValue(receivedAndAsked)
+      await press('fetchAgain')
+      for (let look = 0; look < 12; look += 1) await nextLook()
+
+      expect(said('notYetAgain')).toBeInTheDocument()
+      expect(said('notYet')).not.toBeInTheDocument()
+      expect(button('lookAgain')).toBeInTheDocument()
+      expect(downloadButton()).toBeInTheDocument()
+    })
+
     it('says that the new one did not come and the earlier is shown', async () => {
       const { press } = await renderSettlements()
       vi.mocked(getSettlementReport).mockResolvedValue(receivedAndAsked)
@@ -634,11 +773,16 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
       vi.mocked(requestSettlementReport).mockRejectedValueOnce(refusal(500))
       await press('fetchAgain')
       expect(screen.getByRole('alert')).toHaveTextContent('paymentReport.settlement.failed.report')
+      expect(screen.queryByRole('button', { name: 'error.tryAgain' })).not.toBeInTheDocument()
       expect(downloadButton()).toBeInTheDocument()
 
-      vi.mocked(getSettlementReport).mockRejectedValueOnce(refusal(500)).mockResolvedValue(received('later'))
+      vi.mocked(getSettlementReport)
+        .mockRejectedValueOnce(refusal(500))
+        .mockResolvedValue(received('2026-12-03T09:00:00.000Z'))
       await press('fetchAgain')
       expect(screen.getByRole('alert')).toHaveTextContent('paymentReport.settlement.failed.report')
+      expect(button('fetchAgain')).not.toBeInTheDocument()
+      expect(button('fetch')).not.toBeInTheDocument()
       expect(downloadButton()).toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'error.tryAgain' }))
@@ -649,16 +793,20 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     })
   })
 
+  it('asks for a new report when one that has just come is fetched again', async () => {
+    const { press } = await renderSettlements()
+    await press('fetch')
+    await press('fetchAgain')
+
+    expect(requestSettlementReport).toHaveBeenNthCalledWith(1, '1', '20', false, TEST_ID_TOKEN)
+    expect(requestSettlementReport).toHaveBeenNthCalledWith(2, '1', '20', true, TEST_ID_TOKEN)
+  })
+
   it('shows another settlement when chosen, and the first as the page last knew it', async () => {
-    const { press, user } = await renderSettlements()
+    const { choose, press } = await renderSettlements()
     await press('fetch')
     expect(downloadButton()).toBeInTheDocument()
 
-    const choose = async (index: number) => {
-      await user.click(screen.getByRole('combobox', { name: 'paymentReport.settlement.choice' }))
-      await user.click(screen.getAllByRole('option')[index])
-      await flushPromises()
-    }
     await choose(1)
     expect(said('notFetched')).toBeInTheDocument()
     expect(downloadButton()).not.toBeInTheDocument()
@@ -698,7 +846,7 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
       'paymentReport.settlement.totals.unlisted (2)30,00 €',
       'paymentReport.settlement.totals.unknown (1)-10,00 €',
       'paymentReport.settlement.totals.fees-0,35 €',
-      'paymentReport.settlement.totals.depositpaymentReport.settlement.noDeposit',
+      'paymentReport.settlement.totals.depositpaymentReport.settlement.noSum',
     ])
     const why = within(screen.getByRole('alert'))
     expect(why.getByText('paymentReport.settlement.obstacles.title')).toBeInTheDocument()
@@ -722,7 +870,7 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     await press('fetch')
 
     expect(screen.getByText('Testikoira')).toBeInTheDocument()
-    expect(settlementTotals()).toContain('paymentReport.settlement.totals.fees0,00 €')
+    expect(settlementTotals()).toContain('paymentReport.settlement.totals.feespaymentReport.settlement.noSum')
   })
 
   it('says that nothing can be listed when all are unknown, and offers the file of the sums', async () => {
@@ -751,7 +899,7 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     const { press } = await renderSettlements()
     await press('fetch')
 
-    expect(settlementTotals()).toContain('paymentReport.settlement.totals.depositpaymentReport.settlement.noDeposit')
+    expect(settlementTotals()).toContain('paymentReport.settlement.totals.depositpaymentReport.settlement.noSum')
     expect(within(screen.getByRole('alert')).getAllByRole('listitem').map(plainText)).toEqual([
       'paymentReport.settlement.obstacles.empty',
     ])
@@ -759,16 +907,19 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     expect(said('noRows')).toBeInTheDocument()
   })
 
-  it('downloads the rows, the sums and the notes', async () => {
+  it('downloads the rows, which settlement it is, the sums and the notes', async () => {
+    vi.mocked(getSettlements).mockResolvedValue([{ ...settlement, settlementReference: 'RF12' }])
     const { press, user } = await renderSettlements()
     await press('fetch')
     await user.click(screen.getByRole('button', { name: 'paymentReport.download' }))
     await flushPromises()
 
     expect(downloadXlsx).toHaveBeenLastCalledWith({
-      fileName: 'tilitys-Järjestäjä-1-2026-12-02.xlsx',
+      fileName: 'tilitys-Järjestäjä-1-2026-12-02-RF12.xlsx',
       rows: expect.arrayContaining([
         expect.arrayContaining(['Maija Maksaja', 50, 0.35]),
+        ['paymentReport.settlement.nameWithReference name, reference'],
+        ['paymentReport.settlement.fetchedAt time'],
         ['paymentReport.settlement.totals.deposit', undefined, 4.65],
         ['paymentReport.settlement.notes.compare'],
       ]),

@@ -51,8 +51,14 @@ describe('fileName', () => {
     ['the Finnish day of a moment', '2026-12-01T22:30:00.000Z', '2026-12-02'],
     ['the day it was made when it is not paid', null, '2026-12-01'],
   ])("names a settlement's report after %s (KOE-1527)", (_name, settledAt, day) => {
-    expect(settlementReportFileName('Hämeen Noutajat ry', { createdAt: '2026-12-01', settledAt })).toBe(
-      `tilitys-Hämeen-Noutajat-ry-${day}.xlsx`
-    )
+    const settlement = { createdAt: '2026-12-01', settledAt, settlementReference: null }
+
+    expect(settlementReportFileName('Hämeen Noutajat ry', settlement)).toBe(`tilitys-Hämeen-Noutajat-ry-${day}.xlsx`)
+  })
+
+  it('tells settlements of the same day apart by the reference (KOE-1527)', () => {
+    const settlement = { createdAt: '2026-12-01', settledAt: '2026-12-02', settlementReference: 'RF12 / 0215' }
+
+    expect(settlementReportFileName('Noutajat', settlement)).toBe('tilitys-Noutajat-2026-12-02-RF12-0215.xlsx')
   })
 })

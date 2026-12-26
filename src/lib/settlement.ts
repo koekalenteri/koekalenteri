@@ -267,10 +267,14 @@ export const settlementName = (
     : name
 }
 
+/** When the report on the page and in the spreadsheet came from Paytrail. */
+export const settlementFetchedText = (receivedAt: string, t: TFunction<'translation'>): string =>
+  t('paymentReport.settlement.fetchedAt', { time: formatDate(receivedAt, 'dd.MM.yyyy HH:mm') })
+
 interface SettlementTotalLine {
   name: string
   count?: number
-  /** Signed so that the lines add up to the last one. Undefined when that one cannot be worked out. */
+  /** Signed so that the lines add up to the last one. Undefined when the sum cannot be worked out. */
   cents: number | undefined
 }
 
@@ -287,12 +291,14 @@ export const settlementTotalLines = (
     { ...report.unlisted, name: t('paymentReport.settlement.totals.unlisted') },
     { ...report.unknown, name: t('paymentReport.settlement.totals.unknown') },
   ]
+  // With no fee read at all, a zero would tell that there are none.
+  const isWithoutFees = fees === 0 && report.depositObstacles.includes('fee')
   return [
     { cents: payments.amount, count: payments.count, name: t('paymentReport.totals.payments') },
     // Taken from zero, so that none does not read -0,00 €.
     { cents: 0 - refunds.amount, count: refunds.count, name: t('paymentReport.totals.refunds') },
     ...notListed.filter(({ count }) => count > 0).map(({ amount, count, name }) => ({ cents: amount, count, name })),
-    { cents: 0 - fees, name: t('paymentReport.settlement.totals.fees') },
+    { cents: isWithoutFees ? undefined : 0 - fees, name: t('paymentReport.settlement.totals.fees') },
     { cents: deposit, name: t('paymentReport.settlement.totals.deposit') },
   ]
 }
@@ -303,16 +309,29 @@ export const depositObstacleTexts = (
   t: TFunction<'translation'>
 ): string[] => depositObstacles.map((obstacle) => t(`paymentReport.settlement.obstacles.${obstacle}`))
 
-/** How to read the sums: what a deposit that was worked out is compared with, and what is not in the listed rows. */
+/** The reasons for which a transaction's amount or fee may be missing from the sums. */
+const PARTIAL_SUMS: DepositObstacle[] = ['amount', 'fee', 'unclearKind']
+
+/**
+ * How to read the sums: what a deposit that was worked out is compared with, what is not in the listed rows,
+ * and why the fees of the rows may not add up to their sum: `rounding` where they are shown in whole cents,
+ * `exactFees` where they are not.
+ */
 export const settlementNotes = (
   { depositObstacles, rows, unknown, unlisted }: SettlementReportContent,
+  fees: 'exactFees' | 'rounding',
   t: TFunction<'translation'>
 ): string[] => {
+  const isInSums = !depositObstacles.some((obstacle) => PARTIAL_SUMS.includes(obstacle))
+  const notListed = (kind: 'unknown' | 'unlisted', count: number) => {
+    const note = t(`paymentReport.settlement.notes.${kind}`, { count })
+    return isInSums ? `${note} ${t('paymentReport.settlement.notes.inSums', { count })}` : note
+  }
   const notes: string[] = []
   if (!depositObstacles.length) notes.push(t('paymentReport.settlement.notes.compare'))
-  if (unlisted.count) notes.push(t('paymentReport.settlement.notes.unlisted', { count: unlisted.count }))
-  if (unknown.count) notes.push(t('paymentReport.settlement.notes.unknown', { count: unknown.count }))
-  if (rows.some(({ fee = 0 }) => !Number.isInteger(fee))) notes.push(t('paymentReport.settlement.notes.rounding'))
+  if (unlisted.count) notes.push(notListed('unlisted', unlisted.count))
+  if (unknown.count) notes.push(notListed('unknown', unknown.count))
+  if (rows.some(({ fee = 0 }) => !Number.isInteger(fee))) notes.push(t(`paymentReport.settlement.notes.${fees}`))
   return notes
 }
 
@@ -324,8 +343,12 @@ const reportedEuros = ({ amount, reportedAmount }: SettlementReportRow, t: TFunc
 const feeEuros = ({ fee }: SettlementReportRow): number | undefined =>
   fee === undefined ? undefined : Math.round(fee * PARTS_OF_CENT) / (100 * PARTS_OF_CENT)
 
-/** A settlement's sheet: the rows, and below them, apart from the data, the sums and what the page says of them. */
+/**
+ * A settlement's sheet: the rows, and below them, apart from the data, which settlement it is, the sums and
+ * what the page says of them.
+ */
 export const settlementSpreadsheetRows = (
+  settlement: Settlement,
   report: SettlementReportContent,
   t: TFunction<'translation'>,
   language: Language
@@ -337,13 +360,15 @@ export const settlementSpreadsheetRows = (
       { header: t('paymentReport.columns.fee'), value: feeEuros },
     ]),
     [],
+    [settlementName(settlement, t)],
+    ...(settlement.receivedAt ? [[settlementFetchedText(settlement.receivedAt, t)]] : []),
     ...settlementTotalLines(report, t).map(({ cents, count, name }) => [
       name,
       count,
-      euros(cents) ?? t('paymentReport.settlement.noDeposit'),
+      euros(cents) ?? t('paymentReport.settlement.noSum'),
     ]),
     [],
     ...(obstacles.length ? [t('paymentReport.settlement.obstacles.title'), ...obstacles] : []).map((text) => [text]),
-    ...settlementNotes(report, t).map((text) => [text]),
+    ...settlementNotes(report, 'exactFees', t).map((text) => [text]),
   ]
 }

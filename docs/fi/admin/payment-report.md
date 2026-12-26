@@ -115,7 +115,7 @@ Taulukon yläpuolella ovat tilityksen summat:
 | *{t:paymentReport.totals.refunds}* | luettelossa olevien palautusten määrä ja summa, miinusmerkkisenä |
 | *{t:paymentReport.settlement.totals.unlisted}* | Koekalenterin maksut ja palautukset, joiden tiedot ovat puutteelliset, esimerkiksi koska koetta ei enää ole |
 | *{t:paymentReport.settlement.totals.unknown}* | Paytrailin tapahtumat, joita Koekalenteri ei tunne, esimerkiksi kauppiaspaneelissa tehdyt palautukset |
-| *{t:paymentReport.settlement.totals.fees}* | kaikkien tilityksen tapahtumien kulut, miinusmerkkisenä |
+| *{t:paymentReport.settlement.totals.fees}* | tilityksen tapahtumien kulut yhteensä, miinusmerkkisenä. Jos sivu kertoo, että jonkin tapahtuman kulu puuttuu tai sitä ei voinut lukea, se ei ole mukana |
 | *{t:paymentReport.settlement.totals.deposit}* | edellä olevat rivit yhteensä |
 
 Kahta keskimmäistä riviä ei näy, jos sellaisia tapahtumia ei ole.
@@ -125,8 +125,9 @@ jotka yhdistys on siirtänyt Paytrailiin palautuksia varten, eivät ole Koekalen
 Siksi tiliotteen summa voi poiketa lasketusta, vaikka kaikki rivit olisivat oikein.
 
 Joskus rivillä *{t:paymentReport.settlement.totals.deposit}* lukee
-*{t:paymentReport.settlement.noDeposit}*. Silloin raportissa on jotain, minkä takia summa voisi olla väärä,
-ja sivu kertoo syyt. Katso tilityksen summa siinä tapauksessa Paytrailin tilitysraportista.
+*{t:paymentReport.settlement.noSum}*. Silloin raportissa on jotain, minkä takia summa voisi olla väärä,
+ja sivu kertoo syyt. Katso tilityksen summa siinä tapauksessa Paytrailin tilitysraportista. Rivillä
+*{t:paymentReport.settlement.totals.fees}* lukee samoin, jos raportista ei saanut yhtään kulua.
 
 Taulukko on sama kuin kuukauden raportissa, mutta siinä on lisäksi sarake
 *{t:paymentReport.columns.fee}*. Kulu on tyhjä, jos Paytrail ei ole ilmoittanut sitä.
@@ -138,9 +139,10 @@ Taulukko on sama kuin kuukauden raportissa, mutta siinä on lisäksi sarake
 - Maksu tai palautus on sen yhdistyksen tilityksessä, jolle raha on maksettu, vaikka kokeen järjestäjä
   olisi sen jälkeen vaihdettu.
 
-**{t:paymentReport.download}** lataa samat rivit Excel-tiedostona, ja rivien alla ovat tilityksen summat ja
-huomautukset. Sarakkeessa *{t:paymentReport.columns.reportedAmount}* on jokaisen rivin summa Paytrailin
-mukaan ja sarakkeessa *{t:paymentReport.columns.fee}* pyöristämätön kulu.
+**{t:paymentReport.download}** lataa samat rivit Excel-tiedostona. Rivien alla kerrotaan, mikä tilitys on kyseessä
+ja milloin sen raportti on haettu, ja niiden jälkeen tulevat tilityksen summat ja huomautukset. Maksupäivä
+ja viite ovat myös tiedoston nimessä. Sarakkeessa *{t:paymentReport.columns.reportedAmount}* on jokaisen
+rivin summa Paytrailin mukaan ja sarakkeessa *{t:paymentReport.columns.fee}* pyöristämätön kulu.
 
 Jos Paytrailiin on lähetetty liian monta pyyntöä, sivu kertoo, milloin voit yrittää uudelleen. Jos
 yhdistyksellä ei ole Koekalenterissa Paytrail-tiliä, tilityksiä ei voi hakea, mutta kuukauden raportti

@@ -463,14 +463,52 @@ describe('settlement (KOE-1527)', () => {
       ])
     })
 
+    it('settlementTotalLines keep the line of transactions whose amounts make zero', () => {
+      const lines = settlementTotalLines(report({ unlisted: { amount: 0, count: 2, fee: 0 } }), fi)
+
+      expect(lines).toContainEqual({
+        cents: 0,
+        count: 2,
+        name: 'Koekalenterin tapahtumat, jotka eivät ole luettelossa',
+      })
+    })
+
+    it('settlementTotalLines give no sum of the fees when none could be read, instead of zero', () => {
+      const feesOf = (overrides: Partial<SettlementReportContent>) =>
+        settlementTotalLines(report(overrides), fi).find(({ name }) => name === 'Paytrailin kulut')?.cents
+
+      expect(feesOf({ depositObstacles: ['fee'], rows: [reportRow('payment', 4500)] })).toBeUndefined()
+      expect(feesOf({ depositObstacles: ['fee'] })).toBe(-29)
+      expect(feesOf({ depositObstacles: ['amount'], rows: [{ ...reportRow('payment', 4500), fee: 0 }] })).toBe(0)
+    })
+
     it('settlementNotes explain only the differences there are', () => {
-      expect(settlementNotes(report({ rows: [{ ...reportRow('payment', 4500), fee: 35 }] }), fi)).toEqual([
-        expect.stringContaining('Vertaa laskettua tilitystä'),
-      ])
-      expect(settlementNotes(report({ ...notListed, depositObstacles: ['fee'] }), fi)).toEqual([
-        expect.stringContaining('2 Koekalenterin maksua tai palautusta'),
-        expect.stringContaining('1 tapahtuma, jota ei ole Koekalenterissa'),
+      const paid = report({ rows: [{ ...reportRow('payment', 4500), fee: 35 }] })
+
+      expect(settlementNotes(paid, 'rounding', fi)).toEqual([expect.stringContaining('Vertaa laskettua tilitystä')])
+      expect(settlementNotes(report({ ...notListed, depositObstacles: ['repeated'] }), 'rounding', fi)).toEqual([
+        expect.stringMatching(/^Tilityksessä on 2 Koekalenterin maksua.* Niiden summa on omalla rivillään ja kulut/),
+        expect.stringMatching(/^Tilityksessä on 1 tapahtuma, jota ei.* Sen summa on omalla rivillään ja kulu mukana/),
         expect.stringContaining('sentin osia'),
+      ])
+    })
+
+    it.each<DepositObstacle>(['amount', 'fee', 'unclearKind'])(
+      'settlementNotes do not say that all is in the sums when they lack something (%s)',
+      (obstacle) => {
+        const notes = settlementNotes(report({ ...notListed, depositObstacles: [obstacle] }), 'rounding', fi)
+
+        expect(notes).toEqual([
+          expect.stringMatching(/^Tilityksessä on 2 Koekalenterin maksua .* puutteelliset\.$/),
+          expect.stringMatching(/^Tilityksessä on 1 tapahtuma, jota ei .* Se ei ole luettelossa\.$/),
+          expect.stringContaining('sentin osia'),
+        ])
+      }
+    )
+
+    it('depositObstacleTexts say that a missing fee is not in the sum of the fees', () => {
+      expect(depositObstacleTexts({ depositObstacles: ['fee'] }, fi)).toEqual([
+        expect.stringMatching(/ Se ei ole mukana Paytrailin kuluissa\.$/),
       ])
     })
 
@@ -496,24 +534,35 @@ describe('settlement (KOE-1527)', () => {
       }
     )
 
+    const paid: Settlement = {
+      createdAt: '2026-12-01',
+      receivedAt: '2026-12-03T08:15:00.000Z',
+      settledAt: '2026-12-02',
+      settlementId: '1',
+      settlementReference: 'RF123',
+      status: 'received',
+    }
+
     it("settlementSpreadsheetRows give Paytrail's amount and exact fee on every row, and the sums below the data", () => {
-      const [header, paid, refunded, blank, ...rest] = settlementSpreadsheetRows(report(), fi, 'fi')
+      const [header, payment, refunded, blank, ...rest] = settlementSpreadsheetRows(paid, report(), fi, 'fi')
       const valuesOf = (row: SpreadsheetValue[]) =>
         ['Summa (€)', 'Summa Paytrailin mukaan (€)', 'Paytrailin kulu (€)', 'Koekalenterin viite'].map(
           (name) => row[header.indexOf(name)]
         )
 
-      expect(valuesOf(paid)).toEqual([45, 45, 0.144, 'event-1:reg-1'])
+      expect(valuesOf(payment)).toEqual([45, 45, 0.144, 'event-1:reg-1'])
       expect(valuesOf(refunded)).toEqual([-40, -40, 0.144, 'event-1:reg-1'])
       expect(blank).toEqual([])
       expect(rest).toEqual([
+        ['Maksettu 2.12.2026, viite RF123'],
+        ['Raportti haettu Paytrailista 03.12.2026 10:15.'],
         ['Maksut', 1, 45],
         ['Palautukset', 1, -40],
         ['Paytrailin kulut', undefined, -0.29],
         ['Laskettu tilitys', undefined, 4.71],
         [],
         [expect.stringContaining('Vertaa laskettua tilitystä')],
-        [expect.stringContaining('sentin osia')],
+        ['Rivien kulut ovat tarkkoja, ja summa on pyöristetty senttiin.'],
       ])
     })
 
@@ -522,12 +571,18 @@ describe('settlement (KOE-1527)', () => {
         { ...reportRow('payment', 4500), reportedAmount: 4400 },
         { ...reportRow('payment', 2500), reportedAmount: null },
       ]
-      const sheet = settlementSpreadsheetRows(report({ depositObstacles: ['amount', 'difference'], rows }), fi, 'fi')
+      const sheet = settlementSpreadsheetRows(
+        { ...paid, receivedAt: undefined },
+        report({ depositObstacles: ['amount', 'difference'], rows }),
+        fi,
+        'fi'
+      )
 
       expect(sheet[1]).toEqual(expect.arrayContaining([45, 44]))
       expect(sheet[2]).toEqual(expect.arrayContaining([25, 'summaa ei voi lukea']))
       expect(sheet.slice(3)).toEqual([
         [],
+        ['Maksettu 2.12.2026, viite RF123'],
         ['Maksut', 2, 44],
         ['Palautukset', 0, 0],
         ['Paytrailin kulut', undefined, 0],

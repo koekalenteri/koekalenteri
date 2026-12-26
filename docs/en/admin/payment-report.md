@@ -15,7 +15,7 @@ covers:
   - src/lambda/GetSettlementsFunction/**
   - src/lambda/GetSettlementReportFunction/**
   - src/lambda/RequestSettlementReportFunction/**
-sourceHash: a4e536
+sourceHash: 864ed6
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -116,7 +116,7 @@ The settlement's totals are above the table:
 | *{t:paymentReport.totals.refunds}* | the number and the sum of the refunds listed, with a minus sign |
 | *{t:paymentReport.settlement.totals.unlisted}* | Koekalenteri's payments and refunds whose details are incomplete, for example because the trial is gone |
 | *{t:paymentReport.settlement.totals.unknown}* | Paytrail's transactions that Koekalenteri does not know, such as refunds made in the merchant panel |
-| *{t:paymentReport.settlement.totals.fees}* | the fees of all the settlement's transactions, with a minus sign |
+| *{t:paymentReport.settlement.totals.fees}* | the fees of the settlement's transactions together, with a minus sign. If the page says that a transaction's fee is missing or could not be read, it is not included |
 | *{t:paymentReport.settlement.totals.deposit}* | the lines above added up |
 
 The two lines in the middle are left out when there are no such transactions.
@@ -126,8 +126,9 @@ money the club has transferred to Paytrail for refunds are not in what Koekalent
 bank statement may therefore differ from the computed one even when every row is right.
 
 Sometimes the line *{t:paymentReport.settlement.totals.deposit}* says
-*{t:paymentReport.settlement.noDeposit}*. The report then has something that could make the sum wrong, and the
-page tells the reasons. See the settlement's sum in Paytrail's settlement report in that case.
+*{t:paymentReport.settlement.noSum}*. The report then has something that could make the sum wrong, and the
+page tells the reasons. See the settlement's sum in Paytrail's settlement report in that case. The line
+*{t:paymentReport.settlement.totals.fees}* says the same if no fee could be read from the report.
 
 The table is the same as in the month's report, with the column *{t:paymentReport.columns.fee}* added. The
 fee is empty if Paytrail has not reported it.
@@ -139,9 +140,11 @@ fee is empty if Paytrail has not reported it.
 - A payment or a refund is in the settlement of the club the money was paid to, even if the trial's organizer
   has been changed since.
 
-**{t:paymentReport.download}** downloads the same rows as an Excel file, with the settlement's totals and the
-notes below them. The column *{t:paymentReport.columns.reportedAmount}* has every row's amount by Paytrail,
-and the column *{t:paymentReport.columns.fee}* the fee before rounding.
+**{t:paymentReport.download}** downloads the same rows as an Excel file. Below the rows it says which settlement
+this is and when its report was fetched, and then come the settlement's totals and the notes. The day of
+payment and the reference are in the file's name too. The column
+*{t:paymentReport.columns.reportedAmount}* has every row's amount by Paytrail, and the column
+*{t:paymentReport.columns.fee}* the fee before rounding.
 
 If too many requests have been sent to Paytrail, the page says when you can try again. If the club has no
 Paytrail account in Koekalenteri, its settlements cannot be fetched, but the month's report works.

@@ -9,7 +9,7 @@ const LOOK_INTERVAL_MS = 5_000
 const LOOK_FOR_MS = 60_000
 
 /** `paused`: the report has not come in the time the page waits for it, and may still come. */
-type Progress = 'idle' | 'loading' | 'paused' | 'requesting' | 'waiting'
+type Progress = 'idle' | 'loading' | 'paused' | 'waiting'
 
 interface State {
   /** Why the last call failed, and which one it was. */
@@ -92,10 +92,18 @@ export const useSettlementReport = (
     setRound((count) => count + 1)
   }, [])
 
+  // Asked for by an earlier visit, whose answer came only after this one had begun.
+  useEffect(() => {
+    if (!settlement.requestedAt || settlement.requestedAt === known.current.requestedAt) return
+
+    known.current = settlement
+    look()
+  }, [look, settlement])
+
   const request = async () => {
     if (!token) return
 
-    setState((earlier) => ({ ...earlier, failure: undefined, notReceived: false, progress: 'requesting' }))
+    setState((earlier) => ({ ...earlier, failure: undefined, notReceived: false, progress: 'waiting' }))
     try {
       learn(await requestSettlementReport(organizerId, settlementId, known.current.receivedAt !== undefined, token))
       look()

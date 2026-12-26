@@ -33,7 +33,7 @@ export default function SettlementReportView({ organizerName, report, settlement
     <>
       <TotalsTable
         lines={lines.map((line, index) => ({ ...line, bold: index === lines.length - 1 }))}
-        noSumText={t('paymentReport.settlement.noDeposit')}
+        noSumText={t('paymentReport.settlement.noSum')}
         title={t('paymentReport.settlement.totals.title')}
       />
       {obstacles.length > 0 && (
@@ -46,12 +46,12 @@ export default function SettlementReportView({ organizerName, report, settlement
           </ul>
         </Alert>
       )}
-      {settlementNotes(report, t).map((note) => (
+      {settlementNotes(report, 'rounding', t).map((note) => (
         <Typography key={note}>{note}</Typography>
       ))}
       <PaymentReportDownload
         fileName={settlementReportFileName(organizerName, settlement)}
-        getRows={() => settlementSpreadsheetRows(report, t, language)}
+        getRows={() => settlementSpreadsheetRows(settlement, report, t, language)}
       />
       {report.rows.length ? (
         <PaymentReportTable rows={report.rows} withFees />

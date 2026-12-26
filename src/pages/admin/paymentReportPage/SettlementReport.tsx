@@ -4,7 +4,7 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { useTranslation } from 'react-i18next'
-import { formatDate } from '@/i18n/dates'
+import { settlementFetchedText } from '@/lib/settlement'
 import PaymentReportStatus from './PaymentReportStatus'
 import SettlementReportView from './SettlementReportView'
 import { settlementFailureText } from './settlementFailure'
@@ -25,11 +25,11 @@ export default function SettlementReport({ onChange, organizer, settlement }: Pr
     onChange
   )
   const { receivedAt } = settlement
-  const isBusy = progress === 'requesting' || progress === 'waiting'
+  const isWaiting = progress === 'waiting'
 
   const standingText = () => {
-    if (isBusy) return t(`paymentReport.settlement.${receivedAt ? 'waitingAgain' : 'waiting'}`)
-    if (progress === 'paused') return t('paymentReport.settlement.notYet')
+    if (isWaiting) return t(`paymentReport.settlement.${receivedAt ? 'waitingAgain' : 'waiting'}`)
+    if (progress === 'paused') return t(`paymentReport.settlement.${receivedAt ? 'notYetAgain' : 'notYet'}`)
     if (notReceived) return t(`paymentReport.settlement.${receivedAt ? 'notReceivedAgain' : 'notReceived'}`)
     return settlement.status === 'new' ? t('paymentReport.settlement.notFetched') : undefined
   }
@@ -49,15 +49,11 @@ export default function SettlementReport({ onChange, organizer, settlement }: Pr
       <Stack role="status" spacing={1}>
         {standing && (
           <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-            {isBusy && <CircularProgress aria-hidden size={20} />}
+            {isWaiting && <CircularProgress aria-hidden size={20} />}
             <Typography>{standing}</Typography>
           </Stack>
         )}
-        {receivedAt && (
-          <Typography>
-            {t('paymentReport.settlement.fetchedAt', { time: formatDate(receivedAt, 'dd.MM.yyyy HH:mm') })}
-          </Typography>
-        )}
+        {receivedAt && <Typography>{settlementFetchedText(receivedAt, t)}</Typography>}
       </Stack>
       {progress === 'paused' && (
         <Button onClick={look} size="small" sx={{ alignSelf: 'flex-start' }} variant="outlined">
