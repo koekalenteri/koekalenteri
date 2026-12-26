@@ -106,6 +106,16 @@
           LoggingLevel: INFO
           ThrottlingRateLimit: 50
           ThrottlingBurstLimit: 200
+        # The report of a settlement, posted by Paytrail once for each a club asks for: about one per
+        # club and month. A refused one has to be asked for again, so the bucket is well above that
+        # (estimate). At INFO the execution log would have the path, and in it the single-use id
+        # that lets a report in.
+        - ResourcePath: '/payment/settlement/{organizerId}/{settlementId}/{requestId}'
+          HttpMethod: 'POST'
+          DataTraceEnabled: false
+          LoggingLevel: ERROR
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 20
         # An event's attachment (the invitation) and the public statistics are opened now and then,
         # from the event page or a mail (estimate).
         - ResourcePath: '/file/{key}/{name}'

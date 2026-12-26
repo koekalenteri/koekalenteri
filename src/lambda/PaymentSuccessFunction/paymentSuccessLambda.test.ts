@@ -862,6 +862,7 @@ describe('paymentSuccessLambda', () => {
       payerName: 'Maija Maksaja',
       reference: 'event123:reg456',
       reportedPayerName: 'MAKSAJA MATTI',
+      settlement: { organizerId: 'club-1', settlementId: '678' },
       status: 'pending',
       transactionId: 'tx123',
       type: 'payment',
@@ -878,14 +879,16 @@ describe('paymentSuccessLambda', () => {
       expect.not.objectContaining({ payerName: expect.anything() }),
       expect.any(Array)
     )
-    expect(mockSendTemplatedMail).not.toHaveBeenCalledWith(
-      'receipt',
-      'fi',
-      expect.any(String),
-      ['test@example.com'],
-      expect.objectContaining({ reportedPayerName: expect.anything() }),
-      expect.anything()
-    )
+    for (const field of ['reportedPayerName', 'settlement']) {
+      expect(mockSendTemplatedMail).not.toHaveBeenCalledWith(
+        'receipt',
+        'fi',
+        expect.any(String),
+        ['test@example.com'],
+        expect.objectContaining({ [field]: expect.anything() }),
+        expect.anything()
+      )
+    }
   })
 
   // The counts go out again with the strict publication in the last phase; the early push must not

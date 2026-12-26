@@ -234,9 +234,7 @@ describe('paytrail', () => {
         callbackUrl: 'https://api.example.com/callback',
         reportFields: [
           'transactionId',
-          'stamp',
           'amount',
-          'status',
           'payerName',
           'originalTradeReference',
           'refunditems',

@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { parse } from 'yaml'
 import { sesTemplateName } from '../lib/emailTemplate'
 import { CONFIG } from './config'
+import { createSettlementCallbackUrl } from './lib/paytrail'
 import { buildTemplate } from './test-utils/builtTemplate'
 import { isGranted, unusedGrants } from './test-utils/dynamoActions'
 import { analyzeLambdaUse } from './test-utils/lambdaUse'
@@ -250,6 +251,25 @@ describe('template', () => {
     ).toEqual([])
   })
 
+  // Paytrail posts the report to the address the request gave it, so the two have to be one (KOE-1527).
+  it('has a route at the address a settlement report is posted to', () => {
+    const url = createSettlementCallbackUrl('api.example.com/dev', '{organizerId}', '{settlementId}', '{requestId}')
+    const path = decodeURIComponent(new URL(url).pathname).replace('/dev', '')
+
+    expect(apiEvents).toContainEqual({ route: `POST ${path}`, signedIn: false })
+  })
+
+  // A data trace logs the bodies, and a settlement report has the payers' names. At INFO the execution
+  // log has the path, and with it the single-use id that lets a settlement report in (KOE-1527).
+  it('logs no request bodies, and no path of a settlement report', () => {
+    expect(methodSettings.filter(({ settings }) => !/^ {10}DataTraceEnabled: false$/m.test(settings))).toEqual([])
+
+    const route = 'POST /payment/settlement/{organizerId}/{settlementId}/{requestId}'
+    expect(methodSettings.filter(({ method }) => method === route)).toEqual([
+      { method: route, settings: expect.stringMatching(/^ {10}LoggingLevel: ERROR$/m) },
+    ])
+  })
+
   it('has no usage plan or API key', () => {
     expect(template).not.toMatch(/usageplan|api-?key/i)
   })
@@ -403,6 +423,15 @@ describe('table policies', () => {
       }
     }
     expect(excess).toEqual([])
+  })
+
+  // Anyone can call this route, so its policy is written action by action: the check above would let a
+  // policy template through, with its Scan, PutItem and DeleteItem (KOE-1527).
+  it('grants the receiver of a settlement report exactly the actions it sends', () => {
+    expect(Object.fromEntries(tables.functions.get('ReceiveSettlementReportFunction')?.grants ?? [])).toEqual({
+      SettlementTable: new Set(['GetItem', 'UpdateItem']),
+      TransactionTable: new Set(['BatchGetItem', 'UpdateItem']),
+    })
   })
 })
 

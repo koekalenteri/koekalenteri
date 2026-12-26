@@ -466,13 +466,14 @@ export const paymentPayerName = ({
 /**
  * A transaction as email template data. The mail goes to the entry's current payer, so the names the
  * transaction has, the recorded one and the one Paytrail reported, stay out of what a template can
- * print: either may be another person's.
+ * print: either may be another person's. So does the club's settlement, which is not the payer's business.
  */
 export const transactionTemplateData = <T extends JsonTransaction>({
   payerName: _payerName,
   reportedPayerName: _reportedPayerName,
+  settlement: _settlement,
   ...data
-}: T): Omit<T, 'payerName' | 'reportedPayerName'> => data
+}: T): Omit<T, 'payerName' | 'reportedPayerName' | 'settlement'> => data
 
 /**
  * Whether the transaction's money has moved: an `ok` with its `statusAt`, the time it settled. An email

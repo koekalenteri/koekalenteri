@@ -19,9 +19,8 @@ vi.doMock('../../utils/CustomDynamoClient', () => ({
   },
 }))
 
-const { claimSettlementRequest, readSettlement, readSettlements, releaseSettlementRequest } = await import(
-  './settlementRepository'
-)
+const { claimSettlementRequest, readSettlement, readSettlements, receiveSettlement, releaseSettlementRequest } =
+  await import('./settlementRepository')
 
 const request = {
   createdAt: '2026-12-01T03:00:00.000Z',
@@ -33,6 +32,13 @@ const request = {
   settlementId: '678',
   settlementReference: null,
 } satisfies JsonSettlementRecord
+
+const report = {
+  depositObstacles: [],
+  receivedAt: '2026-12-26T10:01:00.000Z',
+  transactions: [{ amount: 4500, fee: 55, transactionId: 'payment-1' }],
+  unknownTransactions: { amount: 0, count: 0, fee: 0 },
+} satisfies Partial<JsonSettlementRecord>
 
 const key = { organizerId: 'club-1', settlementId: '678' }
 const conditionFailure = Object.assign(new Error('refused'), {
@@ -94,6 +100,23 @@ describe('settlementRepository', () => {
 
     mockUpdate.mockRejectedValueOnce(new Error('write failed'))
     await expect(claimSettlementRequest(request, '')).rejects.toThrow('write failed')
+  })
+
+  it('receiveSettlement stores the report and removes its request, on condition that it is still the same', async () => {
+    await expect(receiveSettlement('club-1', '678', 'request-1', report)).resolves.toBe(true)
+
+    expect(mockUpdate).toHaveBeenCalledWith(key, { remove: ['requestId', 'requestedAt'], set: report }, undefined, {
+      expression: 'requestId = :requestId',
+      values: { ':requestId': 'request-1' },
+    })
+  })
+
+  it('receiveSettlement answers false when the condition fails, and passes another failure on', async () => {
+    mockUpdate.mockRejectedValueOnce(conditionFailure)
+    await expect(receiveSettlement('club-1', '678', 'request-1', report)).resolves.toBe(false)
+
+    mockUpdate.mockRejectedValueOnce(new Error('write failed'))
+    await expect(receiveSettlement('club-1', '678', 'request-1', report)).rejects.toThrow('write failed')
   })
 
   it('releaseSettlementRequest removes the request on condition that it is still the same', async () => {

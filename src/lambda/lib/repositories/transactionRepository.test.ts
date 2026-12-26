@@ -41,7 +41,9 @@ const {
   readSettledTransactions,
   readTransaction,
   readTransactionsByReference,
+  readTransactions,
   recordDuplicatePayment,
+  recordTransactionSettlement,
   updateUnresolvedTransaction,
 } = await import('./transactionRepository')
 
@@ -147,6 +149,39 @@ describe('transactionRepository', () => {
         { transactionId: 'transaction-1' },
         { transactionId: 'transaction-2' },
       ])
+    })
+  })
+
+  it('readTransactions reads payments and refunds by their ids in one batch', async () => {
+    mockBatchGet.mockResolvedValueOnce([payment, refund])
+
+    await expect(readTransactions(['transaction-1', 'refund-1'])).resolves.toEqual([payment, refund])
+    expect(mockBatchGet).toHaveBeenCalledWith([{ transactionId: 'transaction-1' }, { transactionId: 'refund-1' }])
+  })
+
+  describe('recordTransactionSettlement (KOE-1527)', () => {
+    const settlement = { organizerId: 'club-1', settlementId: '678' }
+
+    it.each([
+      ['with the name Paytrail reported', 'MAKSAJA MATTI', { reportedPayerName: 'MAKSAJA MATTI', settlement }],
+      ['without a name, leaving a stored one as it is', undefined, { settlement }],
+    ])('writes the settlement on an existing row that is in no other, %s', async (_name, reportedPayerName, set) => {
+      await recordTransactionSettlement('transaction-1', settlement, reportedPayerName)
+
+      expect(mockUpdate).toHaveBeenCalledExactlyOnceWith({ transactionId: 'transaction-1' }, { set }, undefined, {
+        expression:
+          'attribute_exists(transactionId) AND (attribute_not_exists(#settlement) OR #settlement.settlementId = :settlementId)',
+        names: { '#settlement': 'settlement' },
+        values: { ':settlementId': '678' },
+      })
+    })
+
+    it('rejects when the condition fails', async () => {
+      mockUpdate.mockRejectedValueOnce(namedError('ConditionalCheckFailedException'))
+
+      await expect(recordTransactionSettlement('transaction-1', settlement, undefined)).rejects.toThrow(
+        'ConditionalCheckFailedException'
+      )
     })
   })
 

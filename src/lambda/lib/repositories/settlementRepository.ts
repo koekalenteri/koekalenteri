@@ -17,8 +17,13 @@ export const readSettlements = async (organizerId: string): Promise<JsonSettleme
 export const readSettlement = async (organizerId: string, settlementId: string) =>
   dynamoDB.read<JsonSettlementRecord>({ organizerId, settlementId }, true)
 
+/** What a received report leaves on its settlement. */
+type ReceivedReport = Required<
+  Pick<JsonSettlementRecord, 'depositObstacles' | 'receivedAt' | 'transactions' | 'unknownTransactions'>
+>
+
 /** A settlement with a request of its report in it. */
-type SettlementRequest = Omit<JsonSettlementRecord, 'receivedAt' | 'requestedAt' | 'requestId'> &
+type SettlementRequest = Omit<JsonSettlementRecord, keyof ReceivedReport | 'requestedAt' | 'requestId'> &
   Required<Pick<JsonSettlementRecord, 'requestedAt' | 'requestId'>>
 
 /**
@@ -55,5 +60,29 @@ export const releaseSettlementRequest = async (organizerId: string, settlementId
   } catch (error) {
     if (isConditionalCheckFailure(error)) return
     logger.error('failed to release settlement request', { error, organizerId, settlementId })
+  }
+}
+
+/**
+ * Stores the received report and takes its request with it, if it is still the one stored: false when it
+ * is not. So a report is received once, and one whose request a newer one has replaced not at all.
+ */
+export const receiveSettlement = async (
+  organizerId: string,
+  settlementId: string,
+  requestId: string,
+  report: ReceivedReport
+): Promise<boolean> => {
+  try {
+    await dynamoDB.update(
+      { organizerId, settlementId },
+      { remove: ['requestId', 'requestedAt'], set: report },
+      undefined,
+      { expression: 'requestId = :requestId', values: { ':requestId': requestId } }
+    )
+    return true
+  } catch (error) {
+    if (isConditionalCheckFailure(error)) return false
+    throw error
   }
 }

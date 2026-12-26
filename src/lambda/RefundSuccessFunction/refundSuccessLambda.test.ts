@@ -407,6 +407,7 @@ describe('refundSuccessLambda', () => {
       ...mockTransaction,
       payerName: 'Maija Maksaja',
       reportedPayerName: 'MAKSAJA MATTI',
+      settlement: { organizerId: 'club-1', settlementId: '678' },
     })
 
     await refundSuccessLambda(event)
@@ -425,14 +426,16 @@ describe('refundSuccessLambda', () => {
       expect.not.objectContaining({ payerName: expect.anything() }),
       expect.anything()
     )
-    expect(mockSendTemplatedMail).not.toHaveBeenCalledWith(
-      'refund',
-      'fi',
-      expect.any(String),
-      ['payer@example.com'],
-      expect.objectContaining({ reportedPayerName: expect.anything() }),
-      expect.anything()
-    )
+    for (const field of ['reportedPayerName', 'settlement']) {
+      expect(mockSendTemplatedMail).not.toHaveBeenCalledWith(
+        'refund',
+        'fi',
+        expect.any(String),
+        ['payer@example.com'],
+        expect.objectContaining({ [field]: expect.anything() }),
+        expect.anything()
+      )
+    }
   })
 
   // An email refund stored whom Paytrail asked for the account; an edit of the payer since does not move it.

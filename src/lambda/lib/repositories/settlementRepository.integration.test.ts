@@ -4,6 +4,7 @@ import {
   claimSettlementRequest,
   readSettlement,
   readSettlements,
+  receiveSettlement,
   releaseSettlementRequest,
 } from './settlementRepository'
 
@@ -72,6 +73,39 @@ describe('settlement requests against DynamoDB-local (KOE-1527)', () => {
     await releaseSettlementRequest(organizerId, '678', 'request')
 
     await expect(readSettlement(organizerId, '678')).resolves.toBeUndefined()
+  })
+
+  const report = {
+    depositObstacles: [],
+    receivedAt: '2026-12-26T10:01:00.000Z',
+    transactions: [{ amount: 4500, fee: 14.4, transactionId: 'payment-1' }, { transactionId: 'payment-2' }],
+    unknownTransactions: { amount: -1000, count: 1, fee: 14.4 },
+  }
+
+  it('receives a report once, and takes its request with it (KOE-1527)', async () => {
+    const organizerId = uniqueId('club')
+    const request = requestOf(organizerId)
+    await claimSettlementRequest(request, staleBefore)
+
+    const received = await Promise.all(
+      [report, report].map((each) => receiveSettlement(organizerId, '678', request.requestId, each))
+    )
+
+    expect(received.toSorted()).toEqual([false, true])
+    const { requestedAt: _requestedAt, requestId: _requestId, ...settlement } = request
+    await expect(readSettlement(organizerId, '678')).resolves.toEqual({ ...settlement, ...report })
+  })
+
+  it('receives no report for another request, and creates no row for one that is not there', async () => {
+    const organizerId = uniqueId('club')
+    const request = requestOf(organizerId)
+    await claimSettlementRequest(request, staleBefore)
+
+    await expect(receiveSettlement(organizerId, '678', 'another request', report)).resolves.toBe(false)
+    await expect(readSettlement(organizerId, '678')).resolves.toEqual(request)
+
+    await expect(receiveSettlement(organizerId, '679', 'request', report)).resolves.toBe(false)
+    await expect(readSettlement(organizerId, '679')).resolves.toBeUndefined()
   })
 
   it("reads the club's settlements only", async () => {

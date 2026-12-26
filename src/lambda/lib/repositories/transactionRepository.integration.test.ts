@@ -8,8 +8,10 @@ import {
   createSettledRefundTransaction,
   readSettledTransactions,
   readTransaction,
+  readTransactions,
   readTransactionsByReference,
   recordDuplicatePayment,
+  recordTransactionSettlement,
 } from './transactionRepository'
 
 describe('readTransactionsByReference against DynamoDB-local', () => {
@@ -295,5 +297,62 @@ describe('the outcome of a payment against DynamoDB-local', () => {
       paymentStatus: 'SUCCESS',
       state: 'ready',
     })
+  })
+})
+
+describe('recordTransactionSettlement against DynamoDB-local (KOE-1527)', () => {
+  const client = new CustomDynamoClient('TransactionTable')
+  const settlement = { organizerId: 'club-1', settlementId: '678' }
+
+  it('adds the settlement and the reported name to the row, and a repeat without a name keeps both', async () => {
+    const payment: JsonPaymentTransaction = {
+      amount: 5000,
+      createdAt: '2026-11-01T10:00:00.000Z',
+      payerName: 'Maija Maksaja',
+      reference: uniqueId('reference'),
+      stamp: uniqueId('stamp'),
+      status: 'ok',
+      transactionId: uniqueId('payment'),
+      type: 'payment',
+    }
+    const { transactionId } = payment
+    await client.write(payment)
+
+    await recordTransactionSettlement(transactionId, settlement, 'MAKSAJA MATTI')
+    await recordTransactionSettlement(transactionId, settlement, undefined)
+
+    await expect(readTransactions([transactionId, uniqueId('payment')])).resolves.toEqual([
+      { ...payment, reportedPayerName: 'MAKSAJA MATTI', settlement },
+    ])
+  })
+
+  it('keeps a transaction in the first settlement, also when two are received at once', async () => {
+    const transactionId = uniqueId('payment')
+    await client.write({ transactionId })
+    const other = { organizerId: 'club-1', settlementId: '679' }
+
+    const outcomes = await Promise.allSettled([
+      recordTransactionSettlement(transactionId, settlement, 'MAKSAJA MATTI'),
+      recordTransactionSettlement(transactionId, other, 'TOINEN'),
+    ])
+
+    expect(outcomes.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected'])
+    const [first, second] = outcomes[0].status === 'fulfilled' ? [settlement, other] : [other, settlement]
+    const stored = await readTransaction(transactionId)
+    expect(stored?.settlement).toEqual(first)
+
+    await expect(recordTransactionSettlement(transactionId, second, 'KOLMAS')).rejects.toMatchObject({
+      name: 'ConditionalCheckFailedException',
+    })
+    await expect(readTransaction(transactionId)).resolves.toEqual(stored)
+  })
+
+  it('creates no row where there is none', async () => {
+    const transactionId = uniqueId('payment')
+
+    await expect(recordTransactionSettlement(transactionId, settlement, 'MAKSAJA MATTI')).rejects.toMatchObject({
+      name: 'ConditionalCheckFailedException',
+    })
+    await expect(readTransaction(transactionId)).resolves.toBeUndefined()
   })
 })

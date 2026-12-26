@@ -5,6 +5,9 @@ export const isConfirmedEvent = (event?: Partial<DogEvent> | null): event is Con
 
 export const isDefined = <T>(value: T | undefined): value is T => value !== undefined
 
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 export const keysOf = <O extends Record<string, unknown>>(o: O) => Object.keys(o) as (keyof O)[]
 
 export const exhaustiveStringTuple =

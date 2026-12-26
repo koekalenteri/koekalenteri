@@ -178,8 +178,8 @@ describe('getRegistrationTransactionsLambda', () => {
     expect(mockResponse).toHaveBeenCalledWith(200, [{ ...transactions[0], status: 'fail' }], event)
   })
 
-  // The name is for the club's payment report only (KOE-1527).
-  it('leaves out the payer name Paytrail reported, and only it', async () => {
+  // They are for the club's payment report only (KOE-1527).
+  it('leaves out the payer name Paytrail reported and the settlement, and only them', async () => {
     const transaction = {
       amount: 5000,
       createdAt: '2025-01-01T00:00:00.000Z',
@@ -190,7 +190,13 @@ describe('getRegistrationTransactionsLambda', () => {
       type: 'payment',
     }
     mockGetParam.mockReturnValueOnce('event123').mockReturnValueOnce('reg456')
-    mockReadTransactionsByReference.mockResolvedValueOnce([{ ...transaction, reportedPayerName: 'MAKSAJA MATTI' }])
+    mockReadTransactionsByReference.mockResolvedValueOnce([
+      {
+        ...transaction,
+        reportedPayerName: 'MAKSAJA MATTI',
+        settlement: { organizerId: 'club-1', settlementId: '678' },
+      },
+    ])
 
     await getRegistrationTransactionsLambda(event)
 
