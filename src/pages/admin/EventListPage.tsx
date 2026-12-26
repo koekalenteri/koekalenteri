@@ -106,12 +106,15 @@ export default function EventListPage() {
    * outside it, is no answer: the draft stays, and so does the secretary (KOE-1786).
    */
   const mayReplaceDraft = useCallback(
-    async (replaceText: string): Promise<boolean> => {
+    async (
+      question: 'eventDraft.description' | 'eventDraft.descriptionCopy',
+      replaceText: string
+    ): Promise<boolean> => {
       if (!newEvent.modifiedAt) return true
       const { reason } = await confirm({
         cancellationText: replaceText,
         confirmationText: t('unsavedChanges.stay'),
-        description: t('eventDraft.description', { ago: formatDistance(newEvent.modifiedAt, i18n.language) }),
+        description: t(question, { ago: formatDistance(newEvent.modifiedAt, i18n.language) }),
         title: t('confirmTitle'),
       })
       if (reason === 'confirm') void navigate(Path.admin.newEvent)
@@ -120,13 +123,13 @@ export default function EventListPage() {
     [confirm, i18n.language, navigate, newEvent.modifiedAt, t]
   )
   const createAction = useCallback(async () => {
-    if (!(await mayReplaceDraft(t('eventDraft.createNew')))) return
+    if (!(await mayReplaceDraft('eventDraft.description', t('eventDraft.createNew')))) return
     if (newEvent.modifiedAt) resetNewEvent()
     void navigate(Path.admin.newEvent)
   }, [mayReplaceDraft, navigate, newEvent.modifiedAt, resetNewEvent, t])
   const editAction = useCallback(() => navigate(Path.admin.editEvent(selectedEventID)), [navigate, selectedEventID])
   const copyAction = useCallback(async () => {
-    if (!(await mayReplaceDraft(t('copy')))) return
+    if (!(await mayReplaceDraft('eventDraft.descriptionCopy', t('copy')))) return
     if (await actions.copyCurrent()) void navigate(Path.admin.newEvent)
   }, [actions, mayReplaceDraft, navigate, t])
   const viewAction = useCallback(() => navigate(Path.admin.viewEvent(selectedEventID)), [navigate, selectedEventID])

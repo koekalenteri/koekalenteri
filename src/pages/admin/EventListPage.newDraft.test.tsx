@@ -120,7 +120,9 @@ describe('a new event over an unfinished draft (KOE-1782)', () => {
       await leaveScratchDraft(5)
       await pressCreate()
 
-      expect(screen.getByRole('dialog')).toHaveTextContent('edited 5 minutes ago')
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        '(edited 5 minutes ago). Do you want to continue editing or create an entirely new event?'
+      )
     })
 
     it('opens the draft when the secretary continues it', async () => {
@@ -181,7 +183,9 @@ describe('a new event over an unfinished draft (KOE-1782)', () => {
     it('asks before a copy replaces the draft, and opens the draft when the secretary continues it', async () => {
       await leaveScratchDraft(5)
       await pressCopy()
-      expect(screen.getByRole('dialog')).toHaveTextContent('edited 5 minutes ago')
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        '(edited 5 minutes ago). Do you want to continue editing or copy the selected event over the draft?'
+      )
       await answer('Keep editing')
 
       expect(nameField()).toHaveValue('Talvikoe')
