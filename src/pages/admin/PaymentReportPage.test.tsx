@@ -225,11 +225,25 @@ describe('PaymentReportPage', () => {
         .filter((name) => COLUMNS.includes(name)),
       notes: NOTES.filter((note) => screen.queryByText(note)),
     })
+    /** The header's names, and the texts of each row's cells under them. */
+    const tableTexts = () => {
+      const table = within(screen.getByRole('table', { name: 'paymentReport.title' }))
+      const [, ...rows] = table.getAllByRole('row')
+      return {
+        names: table.getAllByRole('columnheader').map(({ textContent }) => textContent),
+        rows: rows.map((row) => within(row).getAllByRole('cell').map(plainText)),
+      }
+    }
+    const expectCellForEachHeader = () => {
+      const { names, rows } = tableTexts()
+      expect(rows.map((cells) => cells.length)).toEqual([names.length, names.length])
+    }
 
     it('are not there, nor told of, before any row has a value for them', async () => {
       await renderPage()
 
       expect(shown()).toEqual({ columns: [], notes: [] })
+      expectCellForEachHeader()
     })
 
     it.each([
@@ -241,6 +255,7 @@ describe('PaymentReportPage', () => {
       await renderPage()
 
       expect(shown()).toEqual({ columns, notes })
+      expectCellForEachHeader()
       expect(screen.getByText('paymentReport.notes.payer')).toBeInTheDocument()
     })
 
@@ -248,12 +263,9 @@ describe('PaymentReportPage', () => {
       answerWith([payment, { ...refund, fee: 35, reportedPayerName: 'MAKSAJA MATTI', settlement }])
       const { user } = await renderPage()
 
-      const names = screen.getAllByRole('columnheader').map(({ textContent }) => textContent)
-      const [, ...rows] = within(screen.getByRole('table', { name: 'paymentReport.title' })).getAllByRole('row')
-      const valuesOf = (row: HTMLElement) => {
-        const cells = within(row).getAllByRole('cell').map(plainText)
-        return ['paymentReport.columns.payer', ...COLUMNS].map((name) => cells[names.indexOf(name)])
-      }
+      const { names, rows } = tableTexts()
+      const valuesOf = (cells: (string | undefined)[]) =>
+        ['paymentReport.columns.payer', ...COLUMNS].map((name) => cells[names.indexOf(name)])
       expect(rows.map(valuesOf)).toEqual([
         ['Maija Maksaja', '', '', ''],
         [
@@ -280,6 +292,14 @@ describe('PaymentReportPage', () => {
           ]),
         })
       )
+    })
+
+    it('tell a fee of nothing as zero, not as a missing one', async () => {
+      answerWith([{ ...payment, fee: 0, settlement }, refund])
+      await renderPage()
+
+      const { names, rows } = tableTexts()
+      expect(rows.map((cells) => cells[names.indexOf('paymentReport.columns.fee')])).toEqual(['0,00', ''])
     })
 
     it('do not add the fees up', async () => {
@@ -994,6 +1014,7 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     await press('fetch')
 
     expect(screen.getByText('Testikoira')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'paymentReport.columns.fee' })).toBeInTheDocument()
     expect(settlementTotals()).toContain('paymentReport.settlement.totals.feespaymentReport.settlement.noSum')
   })
 

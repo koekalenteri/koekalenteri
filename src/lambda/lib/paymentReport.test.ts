@@ -537,11 +537,13 @@ describe('the settlement and the fee of a row (KOE-1527)', () => {
       storeTransactions(
         payment(settledIn('678')),
         payment({ ...settledIn('678'), statusAt: '2026-05-11T10:00:00.000Z', transactionId: 'payment-2' }),
+        payment({ ...settledIn('678'), statusAt: '2026-05-11T11:00:00.000Z', transactionId: 'payment-3' }),
         refund({ ...settledIn('679'), statusAt: '2026-05-12T10:00:00.000Z' })
       )
       storeSettlements(
         record('678', [
           { amount: 5000, fee: 135, transactionId: 'payment-2' },
+          { amount: 5000, fee: 0, transactionId: 'payment-3' },
           { amount: 5000, fee: 55.5, transactionId: 'payment-1' },
         ]),
         record('679', [{ amount: -4500, transactionId: 'refund-1' }], paidOn(null))
@@ -550,6 +552,7 @@ describe('the settlement and the fee of a row (KOE-1527)', () => {
       await expect(settlementsOf(report)).resolves.toEqual([
         { fee: 55.5, settlement: paidOn('2026-06-02', 'RF123'), transactionId: 'payment-1' },
         { fee: 135, settlement: paidOn('2026-06-02', 'RF123'), transactionId: 'payment-2' },
+        { fee: 0, settlement: paidOn('2026-06-02', 'RF123'), transactionId: 'payment-3' },
         { fee: undefined, settlement: paidOn(null), transactionId: 'refund-1' },
       ])
       expect(mockReadSettlement).toHaveBeenCalledTimes(2)
