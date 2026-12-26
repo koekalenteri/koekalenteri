@@ -256,6 +256,15 @@ describe('useWebSocket', () => {
     }
   }
 
+  /** The connection opens and the server answers that it knows the user. */
+  const openAuthenticated = () => {
+    mockWebSocketInstance.readyState = WebSocket.OPEN
+    act(() => {
+      mockWebSocketInstance.onopen?.()
+      mockWebSocketInstance.onmessage?.({ data: JSON.stringify({ authenticated: true }) })
+    })
+  }
+
   beforeEach(() => {
     vi.useRealTimers()
     consoleDebugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {})
@@ -467,8 +476,8 @@ describe('useWebSocket', () => {
   })
 
   it('should subscribe to event channel when subscribeEvent is called', async () => {
-    mockWebSocketInstance.readyState = WebSocket.OPEN
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken('id-token') })
+    openAuthenticated()
 
     act(() => {
       result.current.subscribeEvent('event-1')
@@ -697,8 +706,8 @@ describe('useWebSocket', () => {
   })
 
   it('should subscribe to admin channel when subscribeAdmin is called', async () => {
-    mockWebSocketInstance.readyState = WebSocket.OPEN
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken('id-token') })
+    openAuthenticated()
 
     act(() => {
       result.current.subscribeAdmin()
@@ -733,8 +742,8 @@ describe('useWebSocket', () => {
   })
 
   it('should send unsubscribe on unsubscribeEvent call', () => {
-    mockWebSocketInstance.readyState = WebSocket.OPEN
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken('id-token') })
+    openAuthenticated()
 
     act(() => {
       result.current.subscribeEvent('event-1')
@@ -750,7 +759,7 @@ describe('useWebSocket', () => {
   it('should not re-send event subscription after unsubscribe and reconnect', () => {
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken('id-token') })
 
-    mockWebSocketInstance.readyState = WebSocket.OPEN
+    openAuthenticated()
     act(() => {
       result.current.subscribeEvent('event-1')
     })
@@ -760,9 +769,7 @@ describe('useWebSocket', () => {
 
     mockWebSocketInstance.send.mockClear()
 
-    act(() => {
-      mockWebSocketInstance.onopen?.()
-    })
+    openAuthenticated()
 
     expect(mockWebSocketInstance.send).not.toHaveBeenCalledWith(
       JSON.stringify({ action: 'subscribe', channel: 'event', eventId: 'event-1' })
@@ -772,15 +779,14 @@ describe('useWebSocket', () => {
   it('should re-send event subscription after reconnect', () => {
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken('id-token') })
 
-    mockWebSocketInstance.readyState = WebSocket.OPEN
+    openAuthenticated()
     act(() => {
       result.current.subscribeEvent('event-1')
     })
+    mockWebSocketInstance.send.mockClear()
 
     // Simulate reconnect: onopen fires again
-    act(() => {
-      mockWebSocketInstance.onopen?.()
-    })
+    openAuthenticated()
 
     expect(mockWebSocketInstance.send).toHaveBeenCalledWith(
       JSON.stringify({ action: 'subscribe', channel: 'event', eventId: 'event-1' })
@@ -790,15 +796,14 @@ describe('useWebSocket', () => {
   it('should re-send admin subscription after reconnect', () => {
     const { result } = renderHook(() => useWebSocket(), { wrapper: wrapperWithToken('id-token') })
 
-    mockWebSocketInstance.readyState = WebSocket.OPEN
+    openAuthenticated()
     act(() => {
       result.current.subscribeAdmin()
     })
+    mockWebSocketInstance.send.mockClear()
 
     // Simulate reconnect: onopen fires again
-    act(() => {
-      mockWebSocketInstance.onopen?.()
-    })
+    openAuthenticated()
 
     expect(mockWebSocketInstance.send).toHaveBeenCalledWith(JSON.stringify({ action: 'subscribe', channel: 'admin' }))
   })

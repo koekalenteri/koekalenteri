@@ -359,6 +359,8 @@ export const useWebSocket = () => {
   const adminUsersRef = useRef<Array<{ id: string; name?: string }>>([])
   const currentUserRef = useRef<{ id: string; name?: string } | undefined>(undefined)
   const authFailedTokenRef = useRef<string | undefined>(undefined)
+  /** The socket the server has said it knows the user of. Another socket, also a new one, is not it. */
+  const authenticatedSocketRef = useRef<WebSocket | undefined>(undefined)
 
   const currentUser = resolvedCurrentUser?.id ? resolvedCurrentUser : undefined
   const idToken = resolvedIdToken
@@ -536,6 +538,19 @@ export const useWebSocket = () => {
     return false
   }, [])
 
+  /**
+   * For the channels that need a role. The server handles the messages of a socket side by side, so
+   * one sent before the authentication is answered is refused with 403 (KOE-1777). Nothing is lost
+   * by not sending it: the answer sends every subscription the page holds by then.
+   */
+  const sendIfAuthenticated = useCallback(
+    (msg: object) => {
+      const socket = authenticatedSocketRef.current
+      return !!socket && socket === wsRef.current && sendIfOpen(msg, socket)
+    },
+    [sendIfOpen]
+  )
+
   const resendActiveSubscriptions = useCallback(
     (socket = wsRef.current) => {
       if (adminSubscribedRef.current) {
@@ -567,8 +582,8 @@ export const useWebSocket = () => {
 
   const subscribeAdmin = useCallback(() => {
     adminSubscribedRef.current = true
-    sendIfOpen({ action: 'subscribe', channel: 'admin' })
-  }, [sendIfOpen])
+    sendIfAuthenticated({ action: 'subscribe', channel: 'admin' })
+  }, [sendIfAuthenticated])
 
   const subscribeEvent = useCallback(
     (eventId: string) => {
@@ -579,22 +594,22 @@ export const useWebSocket = () => {
         setViewers([])
       }
       eventIdRef.current = eventId
-      const sent = sendIfOpen({ action: 'subscribe', channel: 'event', eventId })
+      const sent = sendIfAuthenticated({ action: 'subscribe', channel: 'event', eventId })
       console.debug('ws:event subscribe state updated', { eventId, sent })
     },
-    [sendIfOpen]
+    [sendIfAuthenticated]
   )
 
   const unsubscribeEvent = useCallback(() => {
     const eventId = eventIdRef.current
     console.debug('ws:event unsubscribe requested', { eventId })
     if (!eventId) return
-    const sent = sendIfOpen({ action: 'unsubscribe', channel: 'event' })
+    const sent = sendIfAuthenticated({ action: 'unsubscribe', channel: 'event' })
     eventIdRef.current = undefined
     rawViewersRef.current = []
     setViewers([])
     console.debug('ws:event unsubscribe state cleared', { eventId, sent })
-  }, [sendIfOpen])
+  }, [sendIfAuthenticated])
 
   const subscribePublicStartList = useCallback(
     (eventId: string, listener: PublicStartListListener) => {
@@ -760,7 +775,15 @@ export const useWebSocket = () => {
           token: token ? getIdTokenDiagnostics(token) : undefined,
         })
         authFailedTokenRef.current = undefined
+        authenticatedSocketRef.current = ws
         resendActiveSubscriptions(ws)
+        return
+      }
+
+      // The server knows the user and refuses one channel: another club's event, or a role that is
+      // gone. The connection and its other subscriptions go on.
+      if (data.ok === false && data.status === 403 && authenticatedSocketRef.current === ws) {
+        console.warn('ws: subscription refused', { connectionId })
         return
       }
 
