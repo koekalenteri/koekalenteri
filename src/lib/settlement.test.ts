@@ -563,6 +563,15 @@ describe('settlement (KOE-1527)', () => {
       ])
     })
 
+    it('settlementSpreadsheetRows keep the column of the fee when no row has one', () => {
+      const rows = report().rows.map((row) => ({ ...row, fee: undefined }))
+      const [header, ...data] = settlementSpreadsheetRows(paid, report({ rows }), fi, 'fi')
+      const column = header.indexOf('Paytrailin kulu (€)')
+
+      expect(column).toBeGreaterThan(-1)
+      expect(data.slice(0, rows.length).map((row) => row[column])).toEqual([undefined, undefined])
+    })
+
     it('settlementSpreadsheetRows have the name Paytrail reported only when there is one', () => {
       const [payment, refunded] = report().rows
       const named = report({ rows: [{ ...payment, reportedPayerName: 'MAKSAJA MATTI' }, refunded] })

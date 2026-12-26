@@ -15,7 +15,7 @@ covers:
   - src/lambda/GetSettlementsFunction/**
   - src/lambda/GetSettlementReportFunction/**
   - src/lambda/RequestSettlementReportFunction/**
-sourceHash: 938951
+sourceHash: e4e7c5
 ---
 
 The payment report gathers one month's payments and refunds of the club's trials. With it the trial
@@ -77,10 +77,11 @@ fetched, the month's report tells three things more on the rows of its payments 
   report did not give it. The page rounds the fee to a cent, and the Excel file does not round it.
 - *{t:paymentReport.columns.reportedPayer}* is the payer's name, if Paytrail has given it.
 
-On other rows these are empty, and the columns are shown only if some row has a value for them. The fees are not
-added up, because the sum would lack the fees of the settlements whose report has not been fetched. If the
-trial's organizer has been changed, the new organizer's report does not show the earlier organizer's settlement,
-its fee or the payer's name given in it.
+On other rows these are empty. The exception is a refund whose own settlement report has not been fetched: its
+row may still have the payer's name from the refunded payment's settlement. The columns are shown only if some
+row has a value for them. The fees are not added up, because the sum would lack the fees of the settlements whose
+report has not been fetched. If the trial's organizer has been changed, the new organizer's report does not show
+the earlier organizer's settlement, its fee or the payer's name given in it.
 
 ## Whose name is the payer's
 

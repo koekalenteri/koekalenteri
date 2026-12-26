@@ -476,14 +476,23 @@ describe('settlement (KOE-1527)', () => {
     })
 
     it('keeps the row of an event that has moved to another club', async () => {
-      store(payment({ reference: 'event-moved:reg-1' }))
+      store(
+        payment({
+          reference: 'event-moved:reg-1',
+          reportedPayerName: 'MAKSAJA MATTI',
+          settlement: { organizerId: 'club-1', settlementId: '678' },
+        })
+      )
       mockReadSettlement.mockResolvedValue(
         receivedReport({ transactions: [{ amount: 4500, fee: 14.4, transactionId: 'payment-1' }] })
       )
 
       const { report } = await getSettlementReport('club-1', '678')
 
-      expect(report).toMatchObject({ rows: [{ event: { id: 'event-moved' } }], unlisted: nothing })
+      expect(report).toMatchObject({
+        rows: [{ event: { id: 'event-moved' }, reportedPayerName: 'MAKSAJA MATTI' }],
+        unlisted: nothing,
+      })
     })
 
     it("gives the name the club's own settlement gave, and none that another club's did", async () => {

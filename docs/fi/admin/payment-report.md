@@ -76,10 +76,11 @@ kuukauden raportissa on sen maksujen ja palautusten riveillä kolme tietoa lisä
   ei saatu raportista. Sivulla kulu on pyöristetty senttiin, Excel-tiedostossa sitä ei ole pyöristetty.
 - *{t:paymentReport.columns.reportedPayer}* on maksajan nimi, jos Paytrail on antanut sen.
 
-Muilla riveillä nämä ovat tyhjiä, ja sarakkeet näkyvät vain, jos jollakin rivillä on niihin tieto. Kuluja ei
-lasketa yhteen, koska summasta puuttuisivat niiden tilitysten kulut, joiden raporttia ei ole haettu. Jos kokeen
-järjestäjä on vaihdettu, uuden järjestäjän raportissa ei näy edellisen järjestäjän tilitystä, sen kulua eikä
-siinä annettua maksajan nimeä.
+Muilla riveillä nämä ovat tyhjiä. Poikkeus on palautus, jonka omaa tilitysraporttia ei ole haettu: sen rivillä
+voi silti olla maksajan nimi palautetun maksun tilityksestä. Sarakkeet näkyvät vain, jos jollakin rivillä on
+niihin tieto. Kuluja ei lasketa yhteen, koska summasta puuttuisivat niiden tilitysten kulut, joiden raporttia ei
+ole haettu. Jos kokeen järjestäjä on vaihdettu, uuden järjestäjän raportissa ei näy edellisen järjestäjän
+tilitystä, sen kulua eikä siinä annettua maksajan nimeä.
 
 ## Kenen nimi on maksajana
 
