@@ -90,6 +90,17 @@ const resolveSessionWith = (idToken: string) => {
 
 const storeLanguage = (language: string) => localStorage.setItem(languageStorageKey, JSON.stringify(language))
 
+const storeLanguageInAnotherTab = async (language: string) => {
+  storeLanguage(language)
+  // The setup's localStorage is a plain object, which jsdom refuses as the init's storageArea.
+  const event = new StorageEvent('storage', { key: languageStorageKey })
+  Object.defineProperty(event, 'storageArea', { value: localStorage })
+  act(() => {
+    globalThis.dispatchEvent(event)
+  })
+  await flushPromises()
+}
+
 describe('App', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -154,14 +165,7 @@ describe('App', () => {
     expect(await screen.findByRole('navigation', { name: 'Sivutus navigaatio' })).toBeInTheDocument()
     expect(screen.getByText('maanantaina')).toBeInTheDocument()
 
-    storeLanguage('en')
-    // The setup's localStorage is a plain object, which jsdom refuses as the init's storageArea.
-    const event = new StorageEvent('storage', { key: languageStorageKey })
-    Object.defineProperty(event, 'storageArea', { value: localStorage })
-    act(() => {
-      globalThis.dispatchEvent(event)
-    })
-    await flushPromises()
+    await storeLanguageInAnotherTab('en')
 
     expect(i18n.language).toBe('en')
     expect(document.documentElement.lang).toBe('en')
@@ -170,17 +174,15 @@ describe('App', () => {
     expect(pageMounted).toHaveBeenCalledTimes(1)
   })
 
-  it.each([
-    { cancel: 'Peruuta', language: 'fi' },
-    { cancel: 'Cancel', language: 'en' },
-  ])('cancels a confirmation with "$cancel" in $language when the caller names no text (KOE-1778)', async (row) => {
-    storeLanguage(row.language)
+  it("cancels a confirmation whose caller names no text in the page's language, also after a switch (KOE-1778)", async () => {
     renderApp()
-
     fireEvent.click(await screen.findByRole('button', { name: 'ask' }))
-
     const dialog = await screen.findByRole('dialog', { name: 'Sure?' })
-    expect(within(dialog).getByRole('button', { name: row.cancel })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Peruuta' })).toBeInTheDocument()
+
+    await storeLanguageInAnotherTab('en')
+
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
   })
 
   it('does not refresh the session before it has been initialized', async () => {
