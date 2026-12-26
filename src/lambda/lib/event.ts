@@ -25,7 +25,7 @@ import { getResultsBlocker, isResultsPublishedState } from '../../lib/publishing
 import { GROUP_KEY_CANCELLED, hasPriority, REGISTRATION_WRITE_CONCURRENCY } from '../../lib/registration'
 import { normalizeRegistrationGroups } from '../../lib/registrationGroups'
 import { legacyEventDay } from '../../lib/storedDays'
-import { mapWithConcurrency } from '../../lib/utils'
+import { mapWithConcurrency, patchTo } from '../../lib/utils'
 import { isConditionalCheckFailure } from './api-gw'
 import { audit, registrationAuditKey } from './audit'
 import { RESULTS_WRITE_ATTEMPTS, retryOnConditionFailure } from './conditionalWrite'
@@ -78,6 +78,8 @@ const affectsPublicStartList = (patch: object) => START_LIST_EVENT_FIELDS.some((
 export interface EventChange {
   /** A draft event is the organizer's business alone until it is published. */
   audience: 'admin' | 'public'
+  /** The club the change took the event from (KOE-1784): its secretaries lose it from their lists. */
+  formerOrganizerId?: string
   organizerId: string
   patch: Patch<JsonDogEvent> & { eventId: string }
   /**
@@ -176,14 +178,20 @@ export const patchEvent = async (
     ...(remove ? { remove } : {}),
   })
 
-  const change: EventChange = staysDraft
-    ? { audience: 'admin', organizerId: next.organizer.id, patch: { eventId, ...changes } }
-    : {
-        audience: 'public',
-        organizerId: next.organizer.id,
-        patch: { eventId, ...(becomesPublic ? next : changes) },
-        ...(becomesPublic || affectsPublicStartList(changes) ? { startList: true } : {}),
-      }
+  // A row stored without an organizer is repaired by giving it one: no club loses it.
+  const formerOrganizerId = existing.organizer?.id
+  const changesClub = formerOrganizerId !== next.organizer.id
+  // The whole event for a page that may not hold it yet: a draft that becomes public reaches the calendar
+  // with it, and an event given to another club that club's list. A key the save took away goes as null,
+  // since a page that has the event would keep a key left out.
+  const patch = becomesPublic || changesClub ? patchTo(existing, next) : changes
+  const change: EventChange = {
+    audience: staysDraft ? 'admin' : 'public',
+    organizerId: next.organizer.id,
+    patch: { eventId, ...patch },
+    ...(changesClub && formerOrganizerId ? { formerOrganizerId } : {}),
+    ...(!staysDraft && (becomesPublic || affectsPublicStartList(changes)) ? { startList: true } : {}),
+  }
 
   return { change, event: await getEvent<JsonDogEvent>(eventId) }
 }

@@ -4,7 +4,6 @@ import type {
   AuditRecord,
   DogEvent,
   JsonEventPatch,
-  JsonPublicEventPatch,
   JsonPublicRegistration,
   JsonRegistration,
   Patch,
@@ -230,14 +229,14 @@ interface EventViewer {
 }
 
 /** An event patch as the server sends it: the event's fields on the wire, beside the address. */
-type EventPatchMessage = { scope?: string } & JsonEventPatch & Pick<JsonPublicEventPatch, 'deleted'>
+type EventPatchMessage = { scope?: string } & JsonEventPatch
 
 /**
- * How a patch lands on the public events: a deleted event leaves the list as a reverted draft does,
- * and only a whole event is inserted, so a later patch of a removed one cannot put back a partial row
- * (KOE-1648).
+ * How a patch lands on an event list. `deleted` takes the event off it: a deleted one off the public
+ * events, as a reverted draft goes, and one given to another club off the admin list (KOE-1784). Only a
+ * whole event is inserted, so a later patch of a removed one cannot put back a partial row (KOE-1648).
  */
-interface PublicEventPatchOptions {
+interface EventPatchOptions {
   deleted: boolean
   insert: boolean
 }
@@ -371,7 +370,7 @@ export const useWebSocket = () => {
 
   const setPublicEvents = useAtomCallback(
     useCallback(
-      (get, set, eventId: string, patch: Patch<PublicDogEvent>, { deleted, insert }: PublicEventPatchOptions) => {
+      (get, set, eventId: string, patch: Patch<PublicDogEvent>, { deleted, insert }: EventPatchOptions) => {
         const events = get(eventsAtom)
 
         if (patch.state === 'draft' || deleted) {
@@ -392,7 +391,7 @@ export const useWebSocket = () => {
   )
   const setAdminEvents = useAtomCallback(
     useCallback(
-      async (get, set, eventId: string, patch: Patch<DogEvent>) => {
+      async (get, set, eventId: string, patch: Patch<DogEvent>, { deleted, insert }: EventPatchOptions) => {
         try {
           await get(adminEventsAtom)
         } catch {
@@ -401,7 +400,9 @@ export const useWebSocket = () => {
         let changed = false
         // An update, so the patch lands on the list of the current fetch, even one still pending
         await set(adminEventsAtom, (events) => {
-          const next = patchInDateOrder(events, eventId, patch, true)
+          if (deleted) return events.filter((event) => event.id !== eventId)
+
+          const next = patchInDateOrder(events, eventId, patch, insert)
           changed = next !== events
           return next
         })
@@ -647,7 +648,9 @@ export const useWebSocket = () => {
         // The wire patch carries the event's fields as the server wrote them; the typed boundary
         // (`lib/wire.ts`) makes the named dates Dates, and only those.
         const eventPatch = toDogEvent(patch)
-        void setAdminEvents(eventId, eventPatch)
+        // The club comes with a whole event only. A save that read the event before it was given to
+        // another club still sends its part of it to the former one, whose list no longer holds it.
+        void setAdminEvents(eventId, eventPatch, { deleted: deleted === true, insert: !!patch.organizer?.id })
         const publicPatch = sanitizeDogEvent(eventPatch)
         if (Object.keys(publicPatch).length > 0) {
           setPublicEvents(eventId, publicPatch, {

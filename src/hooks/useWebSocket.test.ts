@@ -1090,6 +1090,26 @@ describe('useWebSocket', () => {
       expect(result.current.events).toEqual(['september', 'next-year'])
     })
 
+    // The event has gone to another club (KOE-1784). It is no deletion: the public calendar keeps it.
+    it('takes an event the secretary has no right to any more off the admin list only', async () => {
+      const { result } = renderLists()
+
+      send({ deleted: true, eventId: 'september', scope: 'admin:event-patch' })
+
+      await waitFor(() => expect(result.current.admin).toEqual(['next-year']))
+      expect(result.current.events).toEqual(['september', 'next-year'])
+    })
+
+    // A save that read the event before it went to another club still sends to the old one.
+    it('leaves an admin patch of an event it does not hold out of the list unless it is whole', async () => {
+      const { result } = renderLists()
+
+      send({ classes: [], entries: 3, eventId: 'moved', scope: 'admin:event-patch' })
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve)))
+
+      expect(result.current.admin).toEqual(['september', 'next-year'])
+    })
+
     it('moves a redated event to its new slot', async () => {
       const { result } = renderLists()
 

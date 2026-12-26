@@ -86,9 +86,11 @@ export const patchMerge = <T extends AnyObject, P extends Patch<T>>(base: T, pat
  * The patch `patchMerge` turns `base` into `next` with (KOE-1745): `next`, with a null for every key `base`
  * holds and `next` lacks, at every depth where both are objects. The merge keeps a key the patch leaves
  * out, so a key taken out of an object would otherwise stay stored. An array or any other value goes as
- * it is, since the merge replaces it whole.
+ * it is, since the merge replaces it whole. With no base the patch is `next` itself.
  */
-export const patchTo = (base: unknown, next: unknown): unknown => {
+export function patchTo<T extends object>(base: T | undefined, next: T): Patch<T>
+export function patchTo(base: unknown, next: unknown): unknown
+export function patchTo(base: unknown, next: unknown): unknown {
   if (!isObject(base) || !isObject(next)) return next
 
   const patch: AnyObject = {}
@@ -113,6 +115,14 @@ export const applyPatch = <T extends { id: string }, P extends Patch<T>>(items: 
   return changed ? next : items
 }
 
+/** A patch as the item it describes: a null says that the key is not there. An array goes as it is. */
+const withoutNulls = (patch: AnyObject): AnyObject =>
+  Object.fromEntries(
+    Object.entries(patch)
+      .filter(([, value]) => value !== null)
+      .map(([key, value]) => [key, isObject(value) ? withoutNulls(value) : value])
+  )
+
 export const applyPatchOrInsert = <T extends { id: string }, P extends Patch<T>>(
   items: T[],
   itemId: string,
@@ -123,7 +133,7 @@ export const applyPatchOrInsert = <T extends { id: string }, P extends Patch<T>>
 
   // By design an insert trusts the patch to carry every required field of T; the type system
   // cannot know that, so the conversion is deliberate.
-  return [...items, { ...patch, id: itemId } as unknown as T]
+  return [...items, { ...withoutNulls(patch), id: itemId } as unknown as T]
 }
 
 export const applyPatchesById = <T extends { id: string }, P extends Patch<T>>(items: T[], patches: P[]): T[] => {

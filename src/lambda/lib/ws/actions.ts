@@ -14,10 +14,11 @@ import { mapWithConcurrency } from '../../../lib/utils'
 import { bumpDataVersion } from '../dataVersions'
 import { logger } from '../log'
 import { broadcast } from './broadcast'
-import { removeConnection } from './connectionRepository'
+import { removeConnection, unsubscribeConnection } from './connectionRepository'
 import {
   adminAudience,
   eventAudience,
+  formerOrganizerAudience,
   organizerAudience,
   publicAudience,
   registrationsAudience,
@@ -213,17 +214,48 @@ export const publishPublicStartList = (eventId: string) =>
 /** The same push for a durable workflow: rejects when a lookup or a read fails. */
 export const publishPublicStartListStrict = (eventId: string) => sendPublicStartList(eventId)
 
+/** How many event subscriptions are ended at once, a stored write each. */
+const UNSUBSCRIBE_CONCURRENCY = 10
+
 /**
- * Sends on what the domain says changed about an event. The domain decides who may see it and
- * whether the published start list moved with it; this only carries it.
+ * Takes an event given to another club off the former club's open pages (KOE-1784). They are told its id
+ * and nothing else. Their subscriptions to it end here, since the audit records go to every subscriber
+ * without a look at the club, and first, so that a message that does not arrive changes nothing of that.
+ * The viewers are sent once after, or the other pages would go on showing the former club's secretary.
  */
-export const publishEventChange = async ({ audience, organizerId, patch, startList }: EventChange) => {
+const publishEventTaken = (eventId: string, formerOrganizerId: string, organizerId: string) =>
+  bestEffort('event taken from a club', async () => {
+    const former = await formerOrganizerAudience(formerOrganizerId, organizerId, eventId)
+    const subscribed = former.filter((connection) => connection.eventId === eventId)
+
+    await mapWithConcurrency(subscribed, UNSUBSCRIBE_CONCURRENCY, ({ connectionId }) =>
+      bestEffort('event unsubscribe', () => unsubscribeConnection(connectionId))
+    )
+    await send({
+      audience: () => Promise.resolve(former),
+      buildPayload: () => ({ deleted: true, eventId, scope: 'admin:event-patch' }),
+    })
+    if (subscribed.length > 0) await publishEventViewers(eventId, organizerId)
+  })
+
+/**
+ * Sends on what the domain says changed about an event. The domain decides who may see it, which club
+ * lost it and whether the published start list moved with it; this only carries it.
+ */
+export const publishEventChange = async ({
+  audience,
+  formerOrganizerId,
+  organizerId,
+  patch,
+  startList,
+}: EventChange) => {
   if (audience === 'admin') {
     await publishAdminEventPatch(patch, organizerId)
   } else {
     await publishEventPatch(patch, organizerId)
   }
 
+  if (formerOrganizerId) await publishEventTaken(patch.eventId, formerOrganizerId, organizerId)
   if (startList) await publishPublicStartList(patch.eventId)
 }
 

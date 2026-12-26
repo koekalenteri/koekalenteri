@@ -1,12 +1,14 @@
+import type { TestStore } from 'test-utils/AtomProvider'
 import { Authenticator } from '@aws-amplify/ui-react'
 import { ThemeProvider } from '@mui/material'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { ConfirmProvider } from 'material-ui-confirm'
 import { Suspense } from 'react'
 import { TestProvider as Provider } from 'test-utils/AtomProvider'
 import { eventWithStaticDates } from './__mockData__/events'
+import { getEventPaymentReport } from './api/payment'
 import { getRegistrations, getStartListPreview } from './api/registration'
 import theme from './assets/Theme'
 import { useEventSubscription } from './hooks/useEventSubscription'
@@ -22,8 +24,10 @@ vi.mock('./api/email')
 vi.mock('./api/event')
 vi.mock('./api/eventType')
 vi.mock('./api/judge')
+vi.mock('./api/location')
 vi.mock('./api/official')
 vi.mock('./api/organizer')
+vi.mock('./api/payment')
 vi.mock('./api/registration')
 vi.mock('./api/user')
 // The real Authenticator.Provider asks Amplify for the session; unconfigured, Amplify warns on every render.
@@ -34,14 +38,15 @@ vi.mock('./hooks/useEventSubscription', () => ({ useEventSubscription: vi.fn(() 
 /** An event of a club the secretary has no role in: the admin list, which holds only their own, lacks it. */
 const OTHER_CLUBS_EVENT = 'another-clubs-event'
 
-const renderPath = async (path: string) => {
+const renderPath = async (path: string, onStore?: (store: TestStore) => void) => {
   await renderSuspended(
     <ThemeProvider theme={theme}>
       <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
         <Provider
-          initializeState={({ set }) => {
-            set(idTokenAtom, TEST_ID_TOKEN)
-            set(adminEventsAtom, [eventWithStaticDates])
+          initializeState={(store) => {
+            store.set(idTokenAtom, TEST_ID_TOKEN)
+            store.set(adminEventsAtom, [eventWithStaticDates])
+            onStore?.(store)
           }}
         >
           <AppSnackbarProvider>
@@ -72,6 +77,7 @@ describe('the admin pages of one event', () => {
       import('./pages/admin/EventViewPage'),
       import('./pages/admin/EventStationsPage'),
       import('./pages/admin/EventTeamsPage'),
+      import('./pages/admin/EventPaymentReportPage'),
       import('./pages/admin/EventStartNumbersPage'),
       import('./pages/admin/EventResultsPage'),
       import('./pages/admin/StationResultsPage'),
@@ -83,6 +89,7 @@ describe('the admin pages of one event', () => {
   beforeEach(() => {
     vi.mocked(getRegistrations).mockReset()
     vi.mocked(getStartListPreview).mockReset()
+    vi.mocked(getEventPaymentReport).mockClear()
     vi.mocked(useEventSubscription).mockClear()
   })
 
@@ -94,6 +101,7 @@ describe('the admin pages of one event', () => {
     ['view', Path.admin.viewEvent(OTHER_CLUBS_EVENT)],
     ['stations', Path.admin.stations(OTHER_CLUBS_EVENT)],
     ['teams', Path.admin.teams(OTHER_CLUBS_EVENT)],
+    ['payment report', Path.admin.eventPaymentReport(OTHER_CLUBS_EVENT)],
     ['start numbers', Path.admin.startNumbers(OTHER_CLUBS_EVENT)],
     ['results', Path.admin.results(OTHER_CLUBS_EVENT)],
     ['station results', Path.admin.stationResults(OTHER_CLUBS_EVENT, 'post-1')],
@@ -109,7 +117,37 @@ describe('the admin pages of one event', () => {
     expect(screen.getByRole('link', { name: 'backToEventsList' })).toHaveAttribute('href', Path.admin.events)
     expect(getRegistrations).not.toHaveBeenCalled()
     expect(getStartListPreview).not.toHaveBeenCalled()
+    expect(getEventPaymentReport).not.toHaveBeenCalled()
     expect(useEventSubscription).not.toHaveBeenCalled()
+  })
+
+  // KOE-1784: the push that the event was given to another club takes it off the list under the page.
+  it.each([
+    ['edit', Path.admin.editEvent(eventWithStaticDates.id)],
+    ['view', Path.admin.viewEvent(eventWithStaticDates.id)],
+    ['stations', Path.admin.stations(eventWithStaticDates.id)],
+    ['teams', Path.admin.teams(eventWithStaticDates.id)],
+    ['payment report', Path.admin.eventPaymentReport(eventWithStaticDates.id)],
+    ['start numbers', Path.admin.startNumbers(eventWithStaticDates.id)],
+    ['results', Path.admin.results(eventWithStaticDates.id)],
+    ['station results', Path.admin.stationResults(eventWithStaticDates.id, 'post-1')],
+    ['start list', Path.admin.startList(eventWithStaticDates.id)],
+    ['start list preview', Path.admin.startListPreview(eventWithStaticDates.id)],
+  ])('an open %s page says the event is not found once it leaves the list', async (_page, path) => {
+    vi.mocked(getStartListPreview).mockResolvedValue([])
+    let store: TestStore | undefined
+    await renderPath(path, (created) => {
+      store = created
+      const stations = [{ date: eventWithStaticDates.startDate, id: 'post-1', number: 1 }]
+      created.set(adminEventsAtom, [{ ...eventWithStaticDates, stations }])
+    })
+    expect(screen.queryByText('error.eventNotFound')).not.toBeInTheDocument()
+
+    await act(async () => store?.set(adminEventsAtom, []))
+    await flushPromises()
+
+    expect(screen.getByText('error.eventMayHaveBeenDeleted')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'backToEventsList' })).toHaveAttribute('href', Path.admin.events)
   })
 
   it("an event on the secretary's list opens its page", async () => {

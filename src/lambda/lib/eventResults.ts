@@ -62,7 +62,7 @@ import {
 } from '../../lib/resultTasks'
 import { rotationDogOf, roundInputsOf } from '../../lib/rotation'
 import { isRecord } from '../../lib/typeGuards'
-import { isObject, mapWithConcurrency, patchTo } from '../../lib/utils'
+import { mapWithConcurrency, patchTo } from '../../lib/utils'
 import { isConditionalCheckFailure } from './api-gw'
 import { audit, registrationAuditKey } from './audit'
 import { RESULTS_WRITE_ATTEMPTS, retryOnConditionFailure } from './conditionalWrite'
@@ -1103,14 +1103,8 @@ const droppedTasksBody = (plan: readonly RecomputedResult[]): ResultTasksDropped
  * recompute left out goes as `null`, inside the outcome too, or the pages would go on showing it and send
  * it back with their next edit (`patchTo`). A dog with nothing stored gets the whole result.
  */
-const eventResultPatch = (
-  stored: JsonEventResult | undefined,
-  eventResult: JsonEventResult
-): Patch<JsonEventResult> => {
-  const patch = patchTo(stored, eventResult)
-  // Always an object, as the result is; `patchTo` takes any value and so answers an unknown.
-  return isObject(patch) ? patch : eventResult
-}
+const eventResultPatch = (stored: JsonEventResult | undefined, eventResult: JsonEventResult): Patch<JsonEventResult> =>
+  patchTo(stored, eventResult)
 
 /**
  * Writes one dog's recomputed result over the result it was recomputed from. A dog a post saved in the

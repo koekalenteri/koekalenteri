@@ -1,3 +1,4 @@
+import type { TestStore } from 'test-utils/AtomProvider'
 import type { User } from '@/types'
 import { ThemeProvider } from '@mui/material'
 import { act, screen } from '@testing-library/react'
@@ -15,13 +16,14 @@ import { AdminEventGate } from './AdminEventGate'
 vi.mock('@/api/event')
 vi.mock('@/api/user')
 
-const renderGate = (eventId: string, seedList: boolean) =>
+const renderGate = (eventId: string, seedList: boolean, onStore?: (store: TestStore) => void) =>
   renderSuspended(
     <ThemeProvider theme={theme}>
       <Provider
-        initializeState={({ set }) => {
-          set(idTokenAtom, TEST_ID_TOKEN)
-          if (seedList) set(adminEventsAtom, [eventWithStaticDates])
+        initializeState={(store) => {
+          store.set(idTokenAtom, TEST_ID_TOKEN)
+          if (seedList) store.set(adminEventsAtom, [eventWithStaticDates])
+          onStore?.(store)
         }}
       >
         <Suspense fallback={<div>loading...</div>}>
@@ -58,6 +60,22 @@ describe('AdminEventGate', () => {
 
     expect(screen.getByText('the event page')).toBeInTheDocument()
     expect(screen.queryByText('error.eventNotFound')).not.toBeInTheDocument()
+  })
+
+  // KOE-1784: the event was given to another club while its page was open.
+  it('shows that the event is not found when it leaves the list under an open page', async () => {
+    let store: TestStore | undefined
+    await renderGate(eventWithStaticDates.id, true, (created) => {
+      store = created
+    })
+    expect(screen.getByText('the event page')).toBeInTheDocument()
+
+    await act(async () => store?.set(adminEventsAtom, []))
+
+    expect(screen.getByText('error.eventNotFound')).toBeInTheDocument()
+    expect(screen.getByText('error.eventMayHaveBeenDeleted')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'backToEventsList' })).toBeInTheDocument()
+    expect(screen.queryByText('the event page')).not.toBeInTheDocument()
   })
 
   // The real event must never flash "not found" while the list is still on its way.
