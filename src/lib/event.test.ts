@@ -1294,6 +1294,8 @@ describe('lib/event', () => {
     it('should remove id', () => expect(copyNow(eventWithParticipantsInvited).id).toEqual(''))
     it('should add "Kopio - " to name', () =>
       expect(copyNow(eventWithParticipantsInvited).name.startsWith('Kopio -')).toBeTruthy())
+    it('should carry the time it was made, not that of the source (KOE-1782)', () =>
+      expect(copyNow(eventWithParticipantsInvited).modifiedAt).toEqual(now))
     it('should set state to draft', () => expect(copyNow(eventWithParticipantsInvited).state).toEqual('draft'))
     it('should reset start list publishing', () =>
       expect(copyNow({ ...eventWithParticipantsInvited, startListPublished: true }).startListPublished).toBe(false))

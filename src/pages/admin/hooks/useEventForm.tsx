@@ -143,6 +143,17 @@ export default function useEventForm(options: EventFormOptions = {}) {
     void navigate(onDoneRedirect)
   }, [navigate, onDoneRedirect])
 
+  // Set once a new event's form is done and on its way to the redirect. The form goes blank before it is
+  // left, and what its sections then correct by themselves would be stored as another draft (KOE-1782).
+  const newEventDone = useRef(false)
+
+  /** Drops the draft and goes on to the redirect, for a form that has been saved or cancelled. */
+  const finish = useCallback(() => {
+    newEventDone.current = !eventId
+    resetEvent()
+    leave()
+  }, [eventId, leave, resetEvent])
+
   /**
    * Despite the `Patch` type, this replaces the stored event outright — a caller handing it a real
    * patch wipes every field the patch does not mention, the id included, and the form then reports the
@@ -150,14 +161,17 @@ export default function useEventForm(options: EventFormOptions = {}) {
    */
   const handleChange = useCallback(
     (newState: Patch<DogEvent>) => {
+      if (newEventDone.current) return
       const newChanges = getChanges(storedEvent ?? initialEvent.current, newState as DogEvent)
       setChanges(newChanges)
       setCanSave(!storedEvent || !isEmptyObject(newChanges))
 
-      // Update state
-      setEvent(newState as DogEvent)
+      // Update state. A new event has no save behind it, so its draft's time is the time of its last change:
+      // the event list asks about the draft by it (KOE-1782). PutEvent stamps the created event itself.
+      const newEvent = newState as DogEvent
+      setEvent(eventId ? newEvent : { ...newEvent, modifiedAt: new Date() })
     },
-    [setEvent, storedEvent]
+    [eventId, setEvent, storedEvent]
   )
 
   const save = useCallback(
@@ -177,8 +191,7 @@ export default function useEventForm(options: EventFormOptions = {}) {
           setChanges({})
           setCanSave(false)
         }
-        resetEvent()
-        leave()
+        finish()
         enqueueSnackbar(savedMessage ?? getEventSavedMessage(saved?.state, t), { variant: 'info' })
         onSaved?.()
       } catch (error) {
@@ -198,7 +211,7 @@ export default function useEventForm(options: EventFormOptions = {}) {
         enqueueSnackbar(t(refusalNotice(error)), errorSnackbarOptions)
       }
     },
-    [changes, enqueueSnackbar, event, leave, onSaved, resetEvent, saveEvent, savedMessage, storedEvent, t]
+    [changes, enqueueSnackbar, event, finish, onSaved, saveEvent, savedMessage, storedEvent, t]
   )
 
   const handleSave = useCallback(() => save(), [save])
@@ -216,11 +229,6 @@ export default function useEventForm(options: EventFormOptions = {}) {
     open: droppedTasks !== undefined,
   }
 
-  const handleCancel = useCallback(() => {
-    resetEvent()
-    leave()
-  }, [leave, resetEvent])
-
   return {
     canSave,
     changes,
@@ -228,7 +236,7 @@ export default function useEventForm(options: EventFormOptions = {}) {
     discardChanges: resetEvent,
     dropsDialogProps,
     event,
-    handleCancel,
+    handleCancel: finish,
     handleChange,
     handleSave,
   }
