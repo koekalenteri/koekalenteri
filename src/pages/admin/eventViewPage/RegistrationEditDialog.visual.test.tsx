@@ -166,5 +166,8 @@ it('asks for a payment request after a save that raised the price (KOE-1493)', a
   await screen.getByRole('button', { name: 'Tallenna muutokset' }).click()
   const prompt = screen.getByRole('dialog', { name: 'Ilmoittautumisen hintaa on muokattu' })
   await expect.element(prompt.getByText(/Maksamatta on 23/)).toBeVisible()
+  // The edit dialog fades out behind the prompt. While it does, Chromium may smooth the prompt's text in
+  // grey instead of colour, which is enough to fail the comparison.
+  await expect.element(screen.getByText('Tallenna muutokset')).not.toBeInTheDocument()
   await expect(prompt).toMatchScreenshot('registration-edit-dialog-payment-request')
 })
