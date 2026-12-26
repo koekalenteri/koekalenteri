@@ -1,7 +1,7 @@
 import type { EventResult } from '@/types'
 import type { ResultEdit } from '../../components/stationScoring/types'
 import { sameResultEdit, seededResultEdit } from '../../components/stationScoring/types'
-import { heldDraft, rebaseResultEdit, saveCollides } from './resultDraft'
+import { heldDraft, rebaseResultEdit, saveCollides, shownDraft } from './resultDraft'
 
 const atStart = new Date('2026-09-12T10:00:00.000Z')
 const nowt = { eventType: 'NOWT' }
@@ -37,6 +37,57 @@ describe('rebaseResultEdit of a NOME-A stop (KOE-1692)', () => {
     const stop = { cause: 'judgeStopped' as const }
     const reordered = stopped('-', { ...stop, assessmentWithheld: true })
     expect(sameResultEdit(edit, seededResultEdit(reordered, 'NOME-A'))).toBe(true)
+  })
+})
+
+describe('shownDraft (KOE-1775)', () => {
+  const retirement = { cause: 'injury' as const, exercise: 2 }
+  const version = storedResult([task(1, 15)])
+  const edit: ResultEdit = { tasks: [task(1, 17)] }
+  const later = new Date('2026-09-12T10:05:00.000Z')
+  const ended = storedResult([task(1, 15)], { retirement, updatedAt: later })
+
+  it('keeps an outcome the secretary changed and changed back', () => {
+    expect(shownDraft({ edit, outcomeTouched: true, version }, ended, nowt)).toEqual({ edit, version })
+  })
+
+  it("asks still about another writer's score of a dog that had none, once the row has taken the outcome", () => {
+    const draft = shownDraft({ edit }, ended, nowt)
+
+    expect(draft.edit).toEqual({ ...edit, retirement })
+    expect(draft.version?.updatedAt).toBeUndefined()
+    expect(rebaseResultEdit(draft, ended, nowt)).toMatchObject({ collidedExercises: [1], outcomeCollided: false })
+  })
+
+  it('leaves a result that is whole as it is, also where the secretary changed only the certificate', () => {
+    const start = storedResult([], { result: 'NOME-A1' })
+    const whole: ResultEdit = { certificate: 'cert', resultCode: '1', tasks: [] }
+    const stopped = storedResult([], { result: 'NOME-A0', retirement: { cause: 'judgeStopped' } })
+
+    expect(shownDraft({ edit: whole, version: start }, stopped, { eventType: 'NOME-A' })).toEqual({
+      edit: whole,
+      version: start,
+    })
+  })
+
+  it("still asks about another writer's stop when the secretary takes back the same one from a whole result", () => {
+    const nomeA = { eventType: 'NOME-A' }
+    const start = storedResult([], { result: 'NOME-A0' })
+    const retirement = { cause: 'judgeStopped' as const }
+    const current = storedResult([], { result: 'NOME-A0', retirement })
+
+    const { version } = shownDraft({ edit: { resultCode: '0', retirement, tasks: [] }, version: start }, current, nomeA)
+
+    const takenBack: ResultEdit = { resultCode: '1', tasks: [] }
+    expect(rebaseResultEdit({ edit: takenBack, version }, current, nomeA).outcomeCollided).toBe(true)
+  })
+
+  it("measures the secretary's own certificate from the stored one once it is stored, so it can be cleared", () => {
+    const awarded = storedResult([task(1, 15)], { cert: true, updatedAt: later })
+    const draft = shownDraft({ edit: { ...edit, certificate: 'cert' }, version }, awarded, nowt)
+
+    expect(draft.edit.certificate).toBe('cert')
+    expect(rebaseResultEdit({ ...draft, edit }, awarded, nowt).edit.certificate).toBeUndefined()
   })
 })
 

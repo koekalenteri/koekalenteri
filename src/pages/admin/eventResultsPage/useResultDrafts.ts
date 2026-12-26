@@ -8,7 +8,7 @@ import { formatTypeOf } from '@/lib/event'
 import { getRegistrationClass } from '@/lib/registration'
 import { heldTasks, outcomeDiffers } from '@/lib/resultTasks'
 import { seededResultEdit } from '../../components/stationScoring/types'
-import { heldDraft, rebaseResultEdit } from './resultDraft'
+import { heldDraft, rebaseResultEdit, shownDraft } from './resultDraft'
 
 /** One dog's draft as it would be saved, the version it started from and whether its outcome was touched. */
 type RebasedDraft = RebasedEdit & Pick<TouchedDraft, 'outcomeTouched' | 'version'>
@@ -31,8 +31,6 @@ export const useResultDrafts = (
   // after a lost answer the row may only look so, and the dog's next draft has to know.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
 
-  const edits = useMemo(() => Object.fromEntries(Object.entries(drafts).map(([id, { edit }]) => [id, edit])), [drafts])
-
   const registrationOf = useCallback((id: string) => registrations.find((reg) => reg.id === id), [registrations])
 
   const readingOf = useCallback(
@@ -52,20 +50,34 @@ export const useResultDrafts = (
     [byTouch, readingOf]
   )
 
+  const shown = useCallback(
+    (id: string, draft: ResultDraft): ResultDraft =>
+      shownDraft(
+        { ...draft, outcomeTouched: byTouch && touched.has(id) },
+        registrationOf(id)?.eventResult,
+        readingOf(id)
+      ),
+    [byTouch, readingOf, registrationOf, touched]
+  )
+  const edits = useMemo(
+    () => Object.fromEntries(Object.entries(drafts).map(([id, draft]) => [id, shown(id, draft).edit])),
+    [drafts, shown]
+  )
+
   /** An edit that has become what is stored, on saving it as it stands, is no edit and goes. */
   const changeEdit = useCallback(
     (id: string, edit: ResultEdit, isClean: (saved: ResultEdit) => boolean) => {
       const stored = registrationOf(id)?.eventResult
-      const outcomeTouched = touched.has(id) || outcomeDiffers(edit, drafts[id]?.edit ?? stored)
+      const outcomeTouched = touched.has(id) || outcomeDiffers(edit, edits[id] ?? stored)
       if (outcomeTouched) setTouched((prev) => new Set(prev).add(id))
       setDrafts((prev) => {
-        const draft: ResultDraft = { edit, version: id in prev ? prev[id].version : stored }
+        const draft: ResultDraft = { edit, version: id in prev ? shown(id, prev[id]).version : stored }
         if (!isClean(rebase({ ...draft, outcomeTouched }, id, stored).edit)) return { ...prev, [id]: draft }
         const { [id]: _clean, ...rest } = prev
         return rest
       })
     },
-    [drafts, rebase, registrationOf, touched]
+    [edits, rebase, registrationOf, shown, touched]
   )
 
   /**

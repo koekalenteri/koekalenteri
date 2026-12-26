@@ -1129,6 +1129,162 @@ describe('EventResultsPage', () => {
       expect(lastSubmission()?.basedOn).toEqual(later)
     })
 
+    describe('the outcome the row shows (KOE-1775)', () => {
+      const retirement = { cause: 'injury' as const, exercise: 2 }
+      const outcome = () => within(rowFor('Ensimmainen')).getByRole('combobox', { name: /^results\.outcome\b/ })
+
+      it.each([
+        ['the whole round', 'results.scopeAll'],
+        ["a post's own view", 'event.station 1'],
+      ])('is the one a post recorded during the edit, in %s', async (_name, scope) => {
+        const user = await render()
+
+        await pickScope(user, scope)
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+        expect(inputsOfDog()[0]).toHaveValue('19')
+      })
+
+      it.each([
+        ['the whole round', 'results.scopeAll'],
+        ["a post's own view", 'event.station 1'],
+      ])('is the one of the version let stand, with nothing from the socket, in %s', async (_name, scope) => {
+        const user = await render()
+        const beat = { ...stored, retirement, updatedAt: later }
+        vi.mocked(putEventResults).mockRejectedValueOnce(
+          new APIError(new Response(null, { status: 409, statusText: 'Conflict' }), {
+            conflicts: [{ id: 'run-1', stored: beat, submitted: stored }],
+            error: 'resultConflict',
+            saved: [],
+            unchanged: [],
+          })
+        )
+
+        await pickScope(user, scope)
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.retirement.illness' }))
+        await flushPromises()
+        await save(user)
+        await user.click(await screen.findByRole('radio', { name: /results\.conflictStored/ }))
+        await user.click(screen.getByRole('button', { name: 'results.conflictResolve' }))
+        await flushPromises()
+
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+        expect(saveButton()).toBeDisabled()
+      })
+
+      // A post's save states a touched outcome; the whole round is saved by its version, so one changed back is no change.
+      it.each([
+        ['the stored one in the whole round', 'results.scopeAll', retirement],
+        ["the secretary's own in a post's own view", 'event.station 1', undefined],
+      ])('once changed and changed back is %s, and is saved so', async (_name, scope, expected) => {
+        const user = await render()
+
+        await pickScope(user, scope)
+        await retype(user, inputsOfDog()[0], '19')
+        for (const name of ['results.retirement.illness', 'results.outcomeNone']) {
+          await user.click(outcome())
+          await user.click(screen.getByRole('option', { name }))
+          await flushPromises()
+        }
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+        expect(outcome().textContent?.includes('results.retirement.injury')).toBe(expected !== undefined)
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toEqual(expected)
+      })
+
+      it('stays the stored one as the secretary types on, and is saved so', async () => {
+        const user = await render()
+
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+        await score(user, inputsOfDog()[1], '8')
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+
+        // Taken back by the other writer, it goes from the row too: typing on did not make it the secretary's.
+        await savedElsewhere({ ...stored, updatedAt: later })
+        expect(outcome()).not.toHaveTextContent('results.retirement.injury')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toBeUndefined()
+        expect(lastPoints(2)).toBe(8)
+      })
+
+      it.each([
+        ['the whole round', 'results.scopeAll'],
+        ["a post's own view", 'event.station 1'],
+      ])('can be cleared once it has come from another writer, in %s', async (_name, scope) => {
+        const user = await render()
+
+        await pickScope(user, scope)
+        await retype(user, inputsOfDog()[0], '19')
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.outcomeNone' }))
+        await flushPromises()
+        expect(outcome()).not.toHaveTextContent('results.retirement.injury')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toBeUndefined()
+        expect(lastSubmission()?.basedOn).toEqual(scope === 'results.scopeAll' ? later : atStart)
+        expect(lastSubmission()?.outcomeBasedOn).toEqual(scope === 'results.scopeAll' ? undefined : { retirement })
+      })
+
+      it('is the first result of a dog that had none, and asks nothing of its own', async () => {
+        const { i18n } = useTranslation()
+        vi.mocked(putEventResults).mockClear()
+        const { user } = await renderScoringPage(i18n.language as Language)
+        await flushPromises()
+
+        await score(user, inputsOfDog()[1], '8')
+        await savedElsewhere({ retirement, updatedAt: later, updatedBy: 'Suorituspaikka 1' })
+        expect(outcome()).toHaveTextContent('results.retirement.injury')
+        await score(user, inputsOfDog()[2], '7')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toEqual(retirement)
+        expect(lastSubmission()?.basedOn).toEqual(later)
+      })
+
+      it("can be cleared once the secretary's own save, whose answer was lost, has reached the page", async () => {
+        expectConsoleOutput(/reportError .*connection lost/)
+        const user = await render()
+        vi.mocked(putEventResults).mockRejectedValueOnce(new Error('connection lost'))
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.retirement.injury' }))
+        await flushPromises()
+        await save(user)
+        const own = vi.mocked(putEventResults).mock.lastCall?.[1][0].eventResult.retirement
+        await savedElsewhere({ ...stored, retirement: own, updatedAt: later })
+
+        await score(user, inputsOfDog()[1], '8')
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.outcomeNone' }))
+        await flushPromises()
+        expect(outcome()).not.toHaveTextContent('results.retirement.injury')
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toBeUndefined()
+        expect(lastSubmission()?.basedOn).toEqual(later)
+      })
+
+      it("is the secretary's own where the secretary changed it", async () => {
+        const user = await render()
+
+        await user.click(outcome())
+        await user.click(screen.getByRole('option', { name: 'results.retirement.illness' }))
+        await flushPromises()
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+
+        expect(outcome()).toHaveTextContent('results.retirement.illness')
+        await save(user)
+        expect(lastSubmission()?.basedOn).toEqual(atStart)
+      })
+    })
+
     it('sends the version the edit started from when the secretary and a post changed the same score, so the server asks', async () => {
       const user = await render()
 
@@ -3844,6 +4000,87 @@ describe('the certificates (KOE-1704)', () => {
     expect(lastSubmission()?.eventResult).not.toHaveProperty('cert')
   })
 
+  describe('on a row with an unsaved edit (KOE-1775)', () => {
+    const editResult = async (stored: Partial<EventResult> = {}) => {
+      const user = await renderNomeA({ 'run-1': decided({ result: 'NOME-A2', ...stored }) })
+      await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+      await user.click(screen.getByRole('option', { name: 'A1' }))
+      await flushPromises()
+      return user
+    }
+
+    it('is the one another writer awarded, and goes with it when taken back', async () => {
+      const user = await editResult()
+
+      await decidedElsewhere(decided({ cert: true, result: 'NOME-A2' }, later))
+      expect(field()).toHaveTextContent('results.certificates.cert')
+      expect(within(rowFor('Ensimmainen')).getByLabelText('results.column.result')).toHaveTextContent('A1')
+
+      // A further change of the secretary's does not make the certificate the secretary's own.
+      await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+      await user.click(screen.getByRole('option', { name: 'A3' }))
+      await flushPromises()
+      await decidedElsewhere(decided({ result: 'NOME-A2' }, new Date('2021-02-10T10:10:00Z')))
+      expect(field()).not.toHaveTextContent('results.certificates.cert')
+      await save(user)
+
+      expect(lastSubmission()?.eventResult).toMatchObject({ resultCode: '3' })
+      expect(lastSubmission()?.eventResult).not.toHaveProperty('cert')
+    })
+
+    it('is none once another writer has taken away the one the row started with', async () => {
+      const user = await editResult({ cert: true })
+
+      await decidedElsewhere(decided({ result: 'NOME-A2' }, later))
+      expect(field()).not.toHaveTextContent('results.certificates.cert')
+      expect(field()).not.toHaveAccessibleDescription()
+      await save(user)
+
+      expect(lastSubmission()?.eventResult).not.toHaveProperty('cert')
+    })
+
+    it('can be cleared once it has come from another writer', async () => {
+      const user = await editResult()
+
+      await decidedElsewhere(decided({ cert: true, result: 'NOME-A2' }, later))
+      await pick(user, 'results.certificateNone')
+      expect(field()).not.toHaveTextContent('results.certificates.cert')
+      await save(user)
+
+      expect(lastSubmission()).toMatchObject({ basedOn: later, eventResult: { cert: false, resCert: false } })
+    })
+
+    it("is the secretary's own where the secretary changed it", async () => {
+      const user = await renderNomeA({ 'run-1': decided() })
+
+      await pick(user, 'results.certificates.cert')
+      await decidedElsewhere(decided({ resCert: true }, later))
+      expect(field()).toHaveTextContent('results.certificates.cert')
+
+      // A further change keeps the start of the certificate, so the server still asks about it.
+      await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+      await user.click(screen.getByRole('option', { name: 'A3' }))
+      await flushPromises()
+      await save(user)
+
+      expect(lastSubmission()).toMatchObject({ basedOn: atStart, eventResult: { cert: true, resCert: false } })
+    })
+
+    it('comes beside unsaved scores in NOWT', async () => {
+      const { user } = await renderScoringPage('fi', voiDogs(), voiEvent)
+      await flushPromises()
+      const firstScore = () => within(rowFor('Ensimmainen')).getAllByRole('textbox')[0]
+      await score(user, firstScore(), '17')
+
+      const awarded: EventResult = { resCert: true, updatedAt: later, updatedBy: 'Toinen' }
+      await act(() => scoringStore?.set(adminEventRegistrationsAtom(voiEvent.id), voiDogs(awarded)))
+      await flushPromises()
+
+      expect(field()).toHaveTextContent('results.certificates.resCert')
+      expect(firstScore()).toHaveValue('17')
+    })
+  })
+
   describe('awarded otherwise by another writer during the edit', () => {
     const disputed = async () => {
       const user = await renderNomeA({ 'run-1': decided() })
@@ -3961,11 +4198,13 @@ describe('the certificates (KOE-1704)', () => {
     await decidedElsewhere(decided({ cert: true, result: 'NOME-A2' }, later), { 'run-2': second })
 
     expect(field('Toinen')).toHaveAccessibleDescription(/sameCertificate/)
-    // The edited row shows what the secretary has until it is saved, and says nothing of a certificate it does not show.
-    expect(field()).not.toHaveAccessibleDescription()
+    // The edited row shows it too (KOE-1775), so it says the same there, of the result the secretary picked.
+    expect(field()).toHaveAccessibleDescription(
+      'results.certificateWarning.tooFewDogs results.certificateWarning.sameCertificate'
+    )
   })
 
-  it('says nothing under a field that shows another certificate than the one stored since', async () => {
+  it('checks the certificate stored since in place of the one the edited row started with', async () => {
     const user = await renderNomeA({
       'run-1': decided({ cert: true, result: 'NOME-A2' }),
       'run-2': decided({ resCert: true }),
@@ -3979,8 +4218,8 @@ describe('the certificates (KOE-1704)', () => {
       'run-2': decided({ resCert: true }),
     })
 
-    expect(field()).toHaveTextContent('results.certificates.cert')
-    expect(field()).not.toHaveAccessibleDescription()
+    expect(field()).toHaveTextContent('results.certificates.resCert')
+    expect(field()).toHaveAccessibleDescription(/sameCertificate/)
     expect(field('Toinen')).toHaveAccessibleDescription(/sameCertificate/)
   })
 
