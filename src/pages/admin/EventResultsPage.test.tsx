@@ -1175,6 +1175,27 @@ describe('EventResultsPage', () => {
         expect(saveButton()).toBeDisabled()
       })
 
+      // A post's save states a touched outcome; the whole round is saved by its version, so one changed back is no change.
+      it.each([
+        ['the stored one in the whole round', 'results.scopeAll', retirement],
+        ["the secretary's own in a post's own view", 'event.station 1', undefined],
+      ])('once changed and changed back is %s, and is saved so', async (_name, scope, expected) => {
+        const user = await render()
+
+        await pickScope(user, scope)
+        await retype(user, inputsOfDog()[0], '19')
+        for (const name of ['results.retirement.illness', 'results.outcomeNone']) {
+          await user.click(outcome())
+          await user.click(screen.getByRole('option', { name }))
+          await flushPromises()
+        }
+        await savedElsewhere({ ...stored, retirement, updatedAt: later })
+        expect(outcome().textContent?.includes('results.retirement.injury')).toBe(expected !== undefined)
+        await save(user)
+
+        expect(lastSubmission()?.eventResult.retirement).toEqual(expected)
+      })
+
       it('stays the stored one as the secretary types on, and is saved so', async () => {
         const user = await render()
 
@@ -4035,6 +4056,11 @@ describe('the certificates (KOE-1704)', () => {
       await pick(user, 'results.certificates.cert')
       await decidedElsewhere(decided({ resCert: true }, later))
       expect(field()).toHaveTextContent('results.certificates.cert')
+
+      // A further change keeps the start of the certificate, so the server still asks about it.
+      await user.click(within(rowFor('Ensimmainen')).getByLabelText('results.column.result'))
+      await user.click(screen.getByRole('option', { name: 'A3' }))
+      await flushPromises()
       await save(user)
 
       expect(lastSubmission()).toMatchObject({ basedOn: atStart, eventResult: { cert: true, resCert: false } })

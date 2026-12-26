@@ -6,17 +6,18 @@ import { outcomeDiffers, rebaseTasks } from '@/lib/resultTasks'
 import { outcomeOf, sameResultEdit, seededResultEdit, withCertificate } from '../../components/stationScoring/types'
 
 /**
- * A dog's unsaved edit on the results page and what it started from: the row as stored at the first change.
+ * A dog's unsaved edit on the results page and what it started from: the row as stored at the first change, but
+ * for the outcome and the certificate, which start from the ones the row has since taken (`shownDraft`).
  * Held together, so an edit cannot outlive or lose the point its changes are measured from (KOE-1701).
- * `version` is undefined for a dog with no stored result, which is a version like any other: a save on it is
- * asked about as soon as anything is stored.
+ * A dog with no stored result has a version with no `updatedAt`, or none, which is a version like any other: a
+ * save on it is asked about as soon as anything is stored.
  */
 export interface ResultDraft {
   edit: ResultEdit
   version?: DraftVersion
 }
 
-/** A stored result an edit started from. One with no `updatedAt` stands for a dog that had none (`heldDraft`). */
+/** A stored result an edit started from. One with no `updatedAt` stands for a dog that had none. */
 type DraftVersion = Omit<EventResult, 'updatedAt' | 'updatedBy'> & Partial<Pick<EventResult, 'updatedAt' | 'updatedBy'>>
 
 /** A draft to rebase, with what is known of its outcome beside it. */
@@ -87,31 +88,27 @@ export const rebaseResultEdit = (
 }
 
 /**
- * A draft as its row shows it (KOE-1775). How the round ended and the certificate follow what is stored for as long
- * as the secretary has not changed them, as a save takes them (`rebaseResultEdit`), and are then measured from that:
- * clearing one that came from another writer is the secretary's own change. The scores, and a qualitative type's
- * whole result, stay as the edit has them until it is saved.
+ * A draft as its row shows it (KOE-1775). How the round ended and the certificate are what a save would leave
+ * (`rebaseResultEdit`): the stored ones for as long as the secretary has not changed them. They are then measured
+ * from what is stored, so clearing one that came from another writer is the secretary's own change. The scores, and
+ * a qualitative type's whole result, stay as the edit has them until it is saved.
  */
 export const shownDraft = (
-  { edit, outcomeTouched, version }: TouchedDraft,
+  draft: TouchedDraft,
   current: EventResult | undefined,
-  { eventType }: ResultReading
+  reading: ResultReading
 ): ResultDraft => {
-  const start = certificateOf(version)
-  const now = certificateOf(current)
-  const takesCertificate = start !== now && (edit.certificate === start || edit.certificate === now)
-  const changedOutcome = outcomeTouched || outcomeDiffers(edit, version)
-  const takesOutcome =
-    scoresAtPosts(eventType) && outcomeDiffers(current, version) && (!changedOutcome || !outcomeDiffers(edit, current))
-
-  const { elimination, retirement, ...rest } = edit
-  const outcome = takesOutcome ? (current ?? {}) : { elimination, retirement }
+  const { edit: saved } = rebaseResultEdit(draft, current, reading)
+  const { elimination, retirement, ...rest } = draft.edit
+  const outcome = outcomeOf(scoresAtPosts(reading.eventType) ? saved : { elimination, retirement })
   return {
-    edit: withCertificate({ ...rest, ...outcomeOf(outcome) }, takesCertificate ? now : edit.certificate),
+    edit: withCertificate({ ...rest, ...outcome }, saved.certificate),
     version: {
-      ...version,
-      ...(takesOutcome ? { elimination: current?.elimination, retirement: current?.retirement } : {}),
-      ...(takesCertificate ? { cert: current?.cert, resCert: current?.resCert } : {}),
+      ...draft.version,
+      ...(!outcomeDiffers(outcome, current)
+        ? { elimination: current?.elimination, retirement: current?.retirement }
+        : {}),
+      ...(saved.certificate === certificateOf(current) ? { cert: current?.cert, resCert: current?.resCert } : {}),
     },
   }
 }

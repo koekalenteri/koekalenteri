@@ -59,11 +59,15 @@ describe('shownDraft (KOE-1775)', () => {
     expect(rebaseResultEdit(draft, ended, nowt)).toMatchObject({ collidedExercises: [1], outcomeCollided: false })
   })
 
-  it('leaves alone a result that is whole', () => {
-    const whole: ResultEdit = { resultCode: '1', tasks: [] }
+  it('leaves a result that is whole as it is, also where the secretary changed only the certificate', () => {
+    const start = storedResult([], { result: 'NOME-A1' })
+    const whole: ResultEdit = { certificate: 'cert', resultCode: '1', tasks: [] }
     const stopped = storedResult([], { result: 'NOME-A0', retirement: { cause: 'judgeStopped' } })
 
-    expect(shownDraft({ edit: whole }, stopped, { eventType: 'NOME-A' })).toEqual({ edit: whole, version: {} })
+    expect(shownDraft({ edit: whole, version: start }, stopped, { eventType: 'NOME-A' })).toEqual({
+      edit: whole,
+      version: start,
+    })
   })
 
   it("measures the secretary's own certificate from the stored one once it is stored, so it can be cleared", () => {
