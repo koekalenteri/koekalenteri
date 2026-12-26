@@ -1,4 +1,6 @@
 import type { PaymentCustomer, PaytrailCallbackParams, PaytrailConfig } from '../types/paytrail'
+import { createHmac } from 'node:crypto'
+import paymentCreateResponse from '../../api/__mocks__/paymentCreate.response.json'
 import { loggedLines } from '../test-utils/logs'
 import {
   calculateHmac,
@@ -271,6 +273,106 @@ describe('paytrail', () => {
 
     it('rejects a signature of the wrong length instead of throwing', async () => {
       await expect(client.verifyCallbackSignature({ ...params, signature: 'short' })).resolves.toBe(false)
+    })
+  })
+
+  describe('calculateHmac', () => {
+    it('signs an object body as the JSON it is sent as, and a string body as it is', () => {
+      const params = { 'checkout-account': '375917' }
+      const body = { amount: 4500 }
+
+      expect(calculateHmac('secret', params, JSON.stringify(body))).toBe(calculateHmac('secret', params, body))
+      expect(calculateHmac('secret', params, '{ "amount": 4500 }')).not.toBe(calculateHmac('secret', params, body))
+    })
+  })
+
+  describe('verifySignedBody (KOE-1527)', () => {
+    // Paytrail's own public test accounts, and two bodies it posted signed with them.
+    const shopInShop: PaytrailConfig = { PAYTRAIL_MERCHANT_ID: '695861', PAYTRAIL_SECRET: 'MONISAIPPUAKAUPPIAS' }
+    const signature = '0ed317ebfe95b33b2c200b134087eec71a332feaa604138ce29a75c1dc443da7'
+    const headers = {
+      'checkout-account': '375917',
+      'checkout-algorithm': 'sha256',
+      'checkout-method': 'POST',
+      'content-type': 'application/json; charset=utf-8',
+      signature,
+    }
+    /** The headers as Paytrail would sign them with `changes`, by Node's own HMAC. */
+    const signedHeaders = (body: string, changes: Partial<typeof headers>, digest = 'sha256') => {
+      const changed = { ...headers, ...changes }
+      const payload = [
+        `checkout-account:${changed['checkout-account']}`,
+        `checkout-algorithm:${changed['checkout-algorithm']}`,
+        `checkout-method:${changed['checkout-method']}`,
+        body,
+      ].join('\n')
+      return { ...changed, signature: createHmac(digest, config.PAYTRAIL_SECRET).update(payload).digest('hex') }
+    }
+
+    it.each([
+      ['the normal account', config, signature],
+      ['the shop-in-shop account', shopInShop, '59775a142f3c48483895aea41d0ccafafdc341a541008ae55cb9659a7e7a8575'],
+    ])('accepts a body Paytrail posted for %s', async (_name, account, posted) => {
+      const receiver = new PaytrailClient(async () => account)
+      const received = { ...headers, 'checkout-account': account.PAYTRAIL_MERCHANT_ID, signature: posted }
+
+      await expect(receiver.verifySignedBody(received, '[]')).resolves.toBe(true)
+    })
+
+    it('checks the body as it came, not what it means', async () => {
+      await expect(client.verifySignedBody(headers, '[ ]')).resolves.toBe(false)
+    })
+
+    it('reads the header names in any case', async () => {
+      const received = Object.fromEntries(
+        Object.entries(headers).map(([name, value]) => [name.replaceAll(/\b[a-z]/g, (c) => c.toUpperCase()), value])
+      )
+
+      expect(received).toHaveProperty('Checkout-Account')
+      await expect(client.verifySignedBody(received, '[]')).resolves.toBe(true)
+    })
+
+    it('accepts sha512', async () => {
+      const received = signedHeaders('[{"a":"ä"}]', { 'checkout-algorithm': 'sha512' }, 'sha512')
+
+      await expect(client.verifySignedBody(received, '[{"a":"ä"}]')).resolves.toBe(true)
+    })
+
+    it.each([
+      ['another account', { 'checkout-account': '695861' }, 'sha256'],
+      ['another method', { 'checkout-method': 'GET' }, 'sha256'],
+      ['an algorithm Paytrail does not sign with', { 'checkout-algorithm': 'md5' }, 'md5'],
+    ])('refuses %s, though the signature is right', async (_name, changes, digest) => {
+      await expect(client.verifySignedBody(signedHeaders('[]', changes, digest), '[]')).resolves.toBe(false)
+    })
+
+    it.each([
+      ['no signature', { signature: undefined }],
+      ['a signature of another length', { signature: 'short' }],
+      ['a header added to the signed ones', { 'checkout-extra': '1' }],
+    ])('refuses %s', async (_name, changes) => {
+      await expect(client.verifySignedBody({ ...headers, ...changes }, '[]')).resolves.toBe(false)
+    })
+
+    // The payer's browser gets these parameters signed by the same secret. Split into headers and a body
+    // they still verify, so whoever reads a body has to hold it to the JSON it expects.
+    it('cannot tell signed parameters split into headers and a body from a body', async () => {
+      const signed = Object.fromEntries(
+        paymentCreateResponse.providers[0].parameters.map(({ name, value }) => [name, value])
+      )
+      const isHeader = (name: string) =>
+        ['checkout-account', 'checkout-algorithm', 'checkout-method', 'signature'].includes(name)
+      const entries = Object.entries(signed)
+      const body = entries
+        .filter(([name]) => name.startsWith('checkout-') && !isHeader(name))
+        .map(([name, value]) => `${name}:${value}\n`)
+        .sort((a, b) => a.localeCompare(b))
+        .join('')
+      const receiver = new PaytrailClient(async () => shopInShop)
+      const received = Object.fromEntries(entries.filter(([name]) => isHeader(name)))
+
+      await expect(receiver.verifySignedBody(received, body)).resolves.toBe(true)
+      expect(() => JSON.parse(body)).toThrow(SyntaxError)
     })
   })
 })

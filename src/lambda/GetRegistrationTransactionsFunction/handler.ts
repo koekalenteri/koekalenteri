@@ -1,3 +1,4 @@
+import type { JsonRegistrationTransaction } from '../../types'
 import { authorizeEvent } from '../lib/eventAuth'
 import { getParam, lambda, response } from '../lib/lambda'
 import { publishCancelledRegistration, refreshTransactionStatusesFromPaytrail } from '../lib/payment'
@@ -17,7 +18,12 @@ const getRegistrationTransactionsLambda = lambda('getRegistrationTransactions', 
   )
   await Promise.all(cancelled.map((settled) => publishCancelledRegistration(settled)))
 
-  return response(200, refreshedTransactions, event)
+  // The name Paytrail reported is for the club's payment report only (KOE-1527).
+  const answer = refreshedTransactions?.map(
+    ({ reportedPayerName: _reportedPayerName, ...transaction }): JsonRegistrationTransaction => transaction
+  )
+
+  return response(200, answer, event)
 })
 
 export default getRegistrationTransactionsLambda

@@ -861,6 +861,7 @@ describe('paymentSuccessLambda', () => {
       amount: 5000,
       payerName: 'Maija Maksaja',
       reference: 'event123:reg456',
+      reportedPayerName: 'MAKSAJA MATTI',
       status: 'pending',
       transactionId: 'tx123',
       type: 'payment',
@@ -876,6 +877,14 @@ describe('paymentSuccessLambda', () => {
       ['test@example.com'],
       expect.not.objectContaining({ payerName: expect.anything() }),
       expect.any(Array)
+    )
+    expect(mockSendTemplatedMail).not.toHaveBeenCalledWith(
+      'receipt',
+      'fi',
+      expect.any(String),
+      ['test@example.com'],
+      expect.objectContaining({ reportedPayerName: expect.anything() }),
+      expect.anything()
     )
   })
 

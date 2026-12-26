@@ -4,6 +4,7 @@ import type {
   JsonPaymentTransaction,
   JsonRefundTransaction,
   JsonRegistration,
+  JsonTransaction,
   Language,
   PaymentReport,
   PaymentReportRow,
@@ -41,21 +42,32 @@ interface PaymentReportSource {
 }
 
 /**
- * The payer on record: the transaction's own, and for a refund that names no one its payment's, whom
- * the money went back to. Not for an email refund: that one went to the entry's payer at that moment,
- * who need not be the one who paid.
+ * Whether a refund goes back to the one who paid. An email refund goes to the entry's payer at that
+ * moment, who need not be the same person, so its payment's payer is not taken for the one it went to.
  */
-const recordedPayerName = (transaction: SettledTransaction, refundedPayment?: JsonPaymentTransaction) => {
-  const payerName = paymentPayerName(transaction)
-  if (payerName || !refundedPayment || transaction.provider === EMAIL_REFUND_PROVIDER) return payerName
-  return paymentPayerName(refundedPayment)
+const isReturnedToPayer = ({ provider }: Pick<JsonTransaction, 'provider'>): boolean =>
+  provider !== EMAIL_REFUND_PROVIDER
+
+/**
+ * A payer's name as `nameOf` reads it: the transaction's own, and for a refund without one its
+ * payment's, when the money went back to the one who paid (`isReturnedToPayer`).
+ */
+const payerNameOf = (
+  nameOf: (transaction: JsonTransaction) => string | undefined,
+  transaction: SettledTransaction,
+  refundedPayment?: JsonPaymentTransaction
+): string | undefined => {
+  const name = nameOf(transaction)
+  if (name || !refundedPayment || !isReturnedToPayer(transaction)) return name
+  return nameOf(refundedPayment)
 }
 
 /**
  * A transaction as a row of the payment report. It names only what the report shows of the event and
  * the entry. A refund takes the bank reference from its payment. Where no payer is on record
- * (`recordedPayerName`), the entry's payer of today is given apart, as `currentPayerName`. A row whose
- * entry is missing is marked, and has only what the transaction and the event tell.
+ * (`paymentPayerName`), the entry's payer of today is given apart, as `currentPayerName`. The name
+ * Paytrail reported is a field of its own beside either. A row whose entry is missing is marked, and has
+ * only what the transaction and the event tell.
  */
 export const toPaymentReportRow = ({
   event,
@@ -65,7 +77,7 @@ export const toPaymentReportRow = ({
 }: PaymentReportSource): PaymentReportRow => {
   const { provider, reference, statusAt, transactionId } = transaction
   const { endDate, eventType, id, name, names, startDate } = event
-  const payerName = recordedPayerName(transaction, refundedPayment)
+  const payerName = payerNameOf(paymentPayerName, transaction, refundedPayment)
   const common = {
     currentPayerName: payerName ? undefined : trimmedName(registration?.payer),
     dogName: registration?.dog.name,
@@ -75,6 +87,7 @@ export const toPaymentReportRow = ({
     provider,
     reference,
     registrationMissing: registration ? undefined : (true as const),
+    reportedPayerName: payerNameOf((source) => source.reportedPayerName, transaction, refundedPayment),
     settledAt: statusAt,
     transactionId,
   }

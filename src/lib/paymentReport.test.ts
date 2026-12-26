@@ -99,6 +99,7 @@ describe('toPaymentReportRow', () => {
       provider: 'nordea',
       reference: 'event:reg',
       registrationMissing: undefined,
+      reportedPayerName: undefined,
       settledAt: '2026-05-01T10:01:00.000Z',
       transactionId: 'payment-1',
       type: 'payment',
@@ -158,6 +159,37 @@ describe('toPaymentReportRow', () => {
     expect(row.currentPayerName).toBe('Uusi Maksaja')
     expect(row.bankReference).toBe('12344')
     expect(row.paymentTransactionId).toBe('payment-1')
+  })
+
+  it('gives the name Paytrail reported apart from the typed one, on the payment and on its refund', () => {
+    const reported = { ...payment, reportedPayerName: 'MAKSAJA MATTI' }
+
+    for (const row of [
+      toPaymentReportRow({ event, registration, transaction: reported }),
+      toPaymentReportRow({ event, refundedPayment: reported, registration, transaction: refund }),
+    ]) {
+      expect(row).toMatchObject({ payerName: 'Maija Maksaja', reportedPayerName: 'MAKSAJA MATTI' })
+    }
+  })
+
+  it('does not give the name reported of the payment as the one an email refund went to', () => {
+    const row = toPaymentReportRow({
+      event,
+      refundedPayment: { ...payment, reportedPayerName: 'MAKSAJA MATTI' },
+      registration,
+      transaction: { ...refund, provider: 'email refund' },
+    })
+
+    expect(row.reportedPayerName).toBeUndefined()
+  })
+
+  it("keeps the entry's payer of now beside a reported name when no payer is on record", () => {
+    const transaction = { ...payment, payerName: undefined, reportedPayerName: 'MAKSAJA MATTI' }
+
+    expect(toPaymentReportRow({ event, registration, transaction })).toMatchObject({
+      currentPayerName: 'Uusi Maksaja',
+      reportedPayerName: 'MAKSAJA MATTI',
+    })
   })
 
   it('reads the payer of an older payment from the person it was started as, for it and for its refund', () => {
@@ -360,6 +392,10 @@ describe('paymentReportSpreadsheetRows', () => {
         'Summa (€)': -45.5,
       }),
     ])
+  })
+
+  it('does not write the name Paytrail reported', () => {
+    expect(sheet([{ ...paid, reportedPayerName: 'MAKSAJA MATTI' }])).toEqual(sheet([paid]))
   })
 
   it('names a payment charged twice, and no source for a payer nobody recorded', () => {
