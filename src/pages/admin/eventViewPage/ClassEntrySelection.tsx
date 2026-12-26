@@ -40,6 +40,7 @@ import {
   getRegistrationClass,
   getRegistrationGroupKey,
 } from '@/lib/registration'
+import { getDrawnNumberDays } from '@/lib/registrationGroups'
 import { isConfirmedEvent } from '@/lib/typeGuards'
 import { NullComponent } from '../../components/NullComponent'
 import StyledDataGrid from '../../components/StyledDataGrid'
@@ -56,7 +57,6 @@ import {
   buildRegistrationsByGroup,
   buildSelectedAdditionalCostsByGroup,
   buildSelectedAdditionalCostsTotal,
-  getDrawnNumberDays,
   getNouGroupRuleIssues,
   isDrawnNumberMove,
 } from './classEntrySelection/helpers'

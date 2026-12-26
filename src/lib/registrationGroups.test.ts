@@ -1,8 +1,13 @@
-import type { DogEvent, JsonRegistration, OwnClass, RegistrationGroupMove } from '../types'
+import type { DayKey, DogEvent, JsonRegistration, OwnClass, RegistrationGroupMove } from '../types'
 import type { FormatOwner } from './event'
 import { legacyDayValue } from '../test-utils/finnishDays'
 import { GROUP_KEY_CANCELLED } from './registration'
-import { applyRegistrationGroupMoves, groupMoveError, normalizeRegistrationGroups } from './registrationGroups'
+import {
+  applyRegistrationGroupMoves,
+  getDrawnNumberDays,
+  groupMoveError,
+  normalizeRegistrationGroups,
+} from './registrationGroups'
 
 /** The event the snapshots belong to: its format decides how the reserves are numbered. */
 const NOME_B = { eventType: 'NOME-B' }
@@ -399,6 +404,24 @@ describe("a WT trial's shared reserve list", () => {
       ['voi-1', 'reserve', 2],
       ['alo-1', '2021-02-10-kp', 1],
     ])
+  })
+})
+
+describe('getDrawnNumberDays', () => {
+  const numbered = (id: string, date: DayKey, cancelled = false): JsonRegistration => ({
+    ...registration(id, 1),
+    cancelled,
+    startGroup: { date, key: `${date}-ap`, number: 3, time: 'ap' },
+  })
+
+  it('is empty while no number has been entered', () => {
+    expect(getDrawnNumberDays([registration('a', 1), registration('b', 2)])).toEqual(new Set())
+  })
+
+  it('has the days on which a dog that takes part holds a number', () => {
+    expect(getDrawnNumberDays([numbered('a', '2026-08-01'), numbered('b', '2026-08-02', true)])).toEqual(
+      new Set(['2026-08-01'])
+    )
   })
 })
 

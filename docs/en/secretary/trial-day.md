@@ -14,7 +14,7 @@ covers:
   - src/pages/admin/eventViewPage/infoPanel/ResultsPublishing.tsx
   - src/pages/admin/components/KcIdLookupButton.tsx
   - src/pages/admin/components/StartDaySelector.tsx
-sourceHash: e62fb9
+sourceHash: 0536c0
 ---
 
 On the trial day the secretary's job is to record what the dogs did and to get the results in
@@ -200,9 +200,9 @@ those points on the **{t:results.title}** page then, and make the change again. 
 result stays when the day changes, but the class cannot be changed until the judge's result has been
 removed, because it was given in the old class. In a trial scored by exercise a certificate (SERT) or
 reserve certificate (vara-SERT) must be removed before a move to a class that does not award them. When a dog is moved to the reserve list or to the
-cancelled, its result stays as it is. If a dog's result keeps it from coming back to the participants on
-another day or in another class, bring it back to the old one first, remove the result, and only then
-move the dog. Once the results have been handed over to the chief judge, a change that would alter the
+cancelled, its result stays as it is. If a dog's result keeps it from coming back to the participants in
+a new place, bring it back to its old place first (the same day, class and number in the group), remove
+the result, and only then move the dog. Once the results have been handed over to the chief judge, a change that would alter the
 results can no longer be made, and a dog that has a result cannot be moved to another day.
 
 **Interruption.** The *{t:results.interruption}* field records a dog's trial that ended early. In the

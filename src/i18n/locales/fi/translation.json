@@ -452,7 +452,7 @@
       "lost": "Näiltä koirilta katoaisi kirjattuja tuloksia: {{dogs}}.",
       "notSaved": "Muutosta ei tallennettu.",
       "removeFirst": "Poista ne ensin tulosten syötössä ja tee muutos uudelleen.",
-      "waiting": "Näillä koirilla on tuloksia, jotka eivät sovi uuteen paikkaan: {{dogs}}. Palauta koira ensin siihen päivään ja luokkaan, jossa se kilpaili, poista pisteet tai tulos tulosten syötössä ja siirrä koira vasta sitten."
+      "waiting": "Näillä koirilla on tuloksia, jotka eivät sovi uuteen paikkaan: {{dogs}}. Palauta koira ensin entiselle paikalleen (sama päivä, luokka ja numero ryhmässä), poista pisteet tai tulos tulosten syötössä ja siirrä koira vasta sitten."
     },
     "resultsLocked": "Tulokset on luovutettu ylituomarille tai hyväksytty, joten kirjattuja tuloksia ei voi enää muuttaa. Muutos olisi muuttanut tuloksia, eikä sitä tallennettu.",
     "resultTasksDropped": {

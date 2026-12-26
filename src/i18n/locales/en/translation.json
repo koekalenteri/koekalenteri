@@ -452,7 +452,7 @@
       "lost": "These dogs would lose recorded results: {{dogs}}.",
       "notSaved": "The change was not saved.",
       "removeFirst": "Remove them in results entry first, then make the change again.",
-      "waiting": "These dogs have results that do not fit the new place: {{dogs}}. Bring the dog back to the day and class it ran in first, remove the scores or the result in results entry, and only then move the dog."
+      "waiting": "These dogs have results that do not fit the new place: {{dogs}}. Bring the dog back to its old place first (the same day, class and number in the group), remove the scores or the result in results entry, and only then move the dog."
     },
     "resultsLocked": "The results have been handed over to the chief judge or confirmed, so recorded results can no longer change. This change would have changed them and was not saved.",
     "resultTasksDropped": {

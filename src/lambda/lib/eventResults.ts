@@ -1289,7 +1289,7 @@ export const planMovedResults = async ({
     otherDay ||= changesResultDay(from, to)
   }
 
-  if (plan.length === 0 && refused.length === 0 && !otherDay) return async () => []
+  if (plan.length === 0 && refused.length === 0 && !otherDay) return () => Promise.resolve([])
   if (await isEventLocked(event.id)) throw httpError(423, { error: 'resultsLocked' })
   if (refused.length > 0) {
     const body: ResultMoveRefusedBody = { dogs: refused, error: 'resultMoveRefused' }

@@ -35,7 +35,7 @@ describe('resultMoveRefusal', () => {
 
     const text = resultMoveRefusal(refused(waiting), t)
     expect(text).toContain('Koira C (ALO): rasti 3')
-    expect(text).toContain('Palauta koira ensin siihen päivään ja luokkaan, jossa se kilpaili')
+    expect(text).toContain('Palauta koira ensin entiselle paikalleen (sama päivä, luokka ja numero ryhmässä)')
     expect(text).not.toContain('Poista ne ensin')
 
     const both = resultMoveRefusal(refused(scored, waiting), t)
