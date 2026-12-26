@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@mui/material/styles'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { fetchAuthSession } from 'aws-amplify/auth'
 import i18n from 'i18next'
 import { createStore, Provider } from 'jotai'
@@ -37,11 +37,13 @@ vi.mock('./routes', async () => {
   const { useSnackbar } = await import('notistack')
   const { createElement, useEffect } = await import('react')
   const { default: Pagination } = await import('@mui/material/Pagination')
+  const { useConfirm } = await import('material-ui-confirm')
   const { Link } = await import('react-router')
   const { usePickerAdapter } = await import('@mui/x-date-pickers/hooks')
   const SavingPage = () => {
     const { enqueueSnackbar } = useSnackbar()
     const adapter = usePickerAdapter()
+    const confirm = useConfirm()
     useEffect(() => {
       enqueueSnackbar('Saved', { variant: 'success' })
     }, [enqueueSnackbar])
@@ -54,7 +56,8 @@ vi.mock('./routes', async () => {
       createElement('p', null, 'PAGE'),
       createElement('p', null, adapter.format(new Date(2024, 0, 1), 'weekday')),
       createElement(Pagination, { count: 1 }),
-      createElement(Link, { to: '/loading' }, 'loading view')
+      createElement(Link, { to: '/loading' }, 'loading view'),
+      createElement('button', { onClick: () => void confirm({ title: 'Sure?' }), type: 'button' }, 'ask')
     )
   }
   return {
@@ -165,6 +168,19 @@ describe('App', () => {
     expect(screen.getByRole('navigation', { name: 'pagination navigation' })).toBeInTheDocument()
     // A language switch keeps the page, and a half-filled form on it, where it is.
     expect(pageMounted).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { cancel: 'Peruuta', language: 'fi' },
+    { cancel: 'Cancel', language: 'en' },
+  ])('cancels a confirmation with "$cancel" in $language when the caller names no text (KOE-1778)', async (row) => {
+    storeLanguage(row.language)
+    renderApp()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'ask' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Sure?' })
+    expect(within(dialog).getByRole('button', { name: row.cancel })).toBeInTheDocument()
   })
 
   it('does not refresh the session before it has been initialized', async () => {
