@@ -742,6 +742,23 @@ describe("PaymentReportPage's settlements (KOE-1527)", () => {
     expect(downloadButton()).toBeInTheDocument()
   })
 
+  it('gives no deposit, not one of zero, when the report has no rows at all', async () => {
+    const none = { amount: 0, count: 0, fee: 0 }
+    vi.mocked(getSettlementReport).mockResolvedValue({
+      ...received(),
+      report: { depositObstacles: ['empty'], rows: [], unknown: none, unlisted: none },
+    })
+    const { press } = await renderSettlements()
+    await press('fetch')
+
+    expect(settlementTotals()).toContain('paymentReport.settlement.totals.depositpaymentReport.settlement.noDeposit')
+    expect(within(screen.getByRole('alert')).getAllByRole('listitem').map(plainText)).toEqual([
+      'paymentReport.settlement.obstacles.empty',
+    ])
+    expect(said('notes.compare')).not.toBeInTheDocument()
+    expect(said('noRows')).toBeInTheDocument()
+  })
+
   it('downloads the rows, the sums and the notes', async () => {
     const { press, user } = await renderSettlements()
     await press('fetch')

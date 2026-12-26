@@ -478,6 +478,7 @@ describe('settlement (KOE-1527)', () => {
       'amount',
       'commission',
       'difference',
+      'empty',
       'fee',
       'otherSettlement',
       'refundItems',
@@ -532,7 +533,7 @@ describe('settlement (KOE-1527)', () => {
         ['Paytrailin kulut', undefined, 0],
         ['Laskettu tilitys', undefined, 'Ei voi laskea'],
         [],
-        [expect.stringContaining('Laskettua tilitystä ei voi laskea')],
+        ['Tilityksen summaa ei voi laskea. Tarkista se Paytrailin omasta tilitysraportista.'],
         [expect.stringContaining('jonka summaa ei voinut lukea')],
         [expect.stringContaining('eri kuin Koekalenterissa')],
       ])

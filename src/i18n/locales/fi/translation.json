@@ -991,11 +991,12 @@
         "amount": "Raportissa on maksu tai palautus, jonka summaa ei voinut lukea. Se on mukana lukumäärässä, mutta ei summissa.",
         "commission": "Raportissa on välityspalkkio, jota Koekalenteri ei osaa ottaa huomioon.",
         "difference": "Jonkin maksun tai palautuksen summa on Paytrailissa eri kuin Koekalenterissa. Jos se on luettelossa, rivillä näkyvät molemmat summat. Yllä olevissa summissa on Paytrailin summa.",
+        "empty": "Paytrailin raportissa ei ole yhtään maksua tai palautusta.",
         "fee": "Raportista puuttuu jonkin tapahtuman Paytrail-kulu, tai kulua ei voinut lukea.",
         "otherSettlement": "Raportissa on maksu tai palautus, joka on ollut jo toisessa tilityksessä.",
         "refundItems": "Raportissa on maksu, jonka tiedoissa on myös palautuksia. Samat palautukset voivat olla raportissa omina riveinään, joten ne voisivat tulla laskuun kahdesti.",
         "repeated": "Sama maksu tai palautus on raportissa monta kertaa.",
-        "title": "Laskettua tilitystä ei voi laskea. Tarkista tilityksen summa Paytrailin omasta tilitysraportista.",
+        "title": "Tilityksen summaa ei voi laskea. Tarkista se Paytrailin omasta tilitysraportista.",
         "unclearKind": "Raportissa on tapahtuma, josta ei selviä, onko se maksu vai palautus. Se on mukana lukumäärässä, mutta ei summissa."
       },
       "reportedAmount": "Paytrail: {{amount}}",

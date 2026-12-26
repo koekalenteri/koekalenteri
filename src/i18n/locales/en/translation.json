@@ -991,11 +991,12 @@
         "amount": "The report has a payment or refund whose amount could not be read. It is in the number of transactions, but not in the sums.",
         "commission": "The report has a commission that Koekalenteri cannot take into account.",
         "difference": "Paytrail's amount of a payment or refund is not the same as in Koekalenteri. If it is listed, its row shows both amounts. The sums above use Paytrail's amount.",
+        "empty": "Paytrail's report has no payments or refunds at all.",
         "fee": "Paytrail's fee of a transaction is missing from the report, or could not be read.",
         "otherSettlement": "The report has a payment or refund that has already been in another settlement.",
         "refundItems": "The report has a payment whose details list refunds too. The same refunds may be in the report as rows of their own, so they could be counted twice.",
         "repeated": "The same payment or refund is in the report several times.",
-        "title": "The settlement cannot be computed. Check its sum in Paytrail's own settlement report.",
+        "title": "The settlement's sum cannot be computed. Check it in Paytrail's own settlement report.",
         "unclearKind": "The report has a transaction that may be either a payment or a refund. It is in the number of transactions, but not in the sums."
       },
       "reportedAmount": "Paytrail: {{amount}}",
