@@ -339,11 +339,11 @@ describe('paytrail', () => {
     })
 
     it.each([
-      ['another account', { 'checkout-account': '695861' }],
-      ['another method', { 'checkout-method': 'GET' }],
-      ['an algorithm Paytrail does not sign with', { 'checkout-algorithm': 'md5' }],
-    ])('refuses %s, though the signature is right', async (_name, changes) => {
-      await expect(client.verifySignedBody(signedHeaders('[]', changes), '[]')).resolves.toBe(false)
+      ['another account', { 'checkout-account': '695861' }, 'sha256'],
+      ['another method', { 'checkout-method': 'GET' }, 'sha256'],
+      ['an algorithm Paytrail does not sign with', { 'checkout-algorithm': 'md5' }, 'md5'],
+    ])('refuses %s, though the signature is right', async (_name, changes, digest) => {
+      await expect(client.verifySignedBody(signedHeaders('[]', changes, digest), '[]')).resolves.toBe(false)
     })
 
     it.each([
