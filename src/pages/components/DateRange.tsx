@@ -5,7 +5,6 @@ import type { PickerValue } from './dayPicker'
 import Box from '@mui/material/Box'
 import FormControl from '@mui/material/FormControl'
 import { DatePicker } from '@mui/x-date-pickers'
-import { isValid } from 'date-fns/isValid'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useDebouncedCallback from '../../hooks/useDebouncedCallback'
@@ -60,11 +59,10 @@ const coerceToDayValue = (picked: PickerValue, bounds: Bounds, fallback: DayValu
  * One end of the range as its field holds it. A picked day is passed on 100 ms after the last change, or
  * as focus leaves the field: a day typed just before Tallenna is clicked is there for that click. The
  * field shows what it holds until then, whole day or not: the picker takes back what its value does not
- * follow, and the month typed next would then land on the old day. What is no whole day yet, such as the
- * 31st of a month without one or a year being typed, is not passed on, nor does it replace the day that
- * waits. A whole day the bounds reject is passed on as the old value, but may be on its way to one they
- * take: the 5th before the month is changed. Left like that, the field goes back to the value, and an
- * empty one empties again (KOE-1779).
+ * follow, and the month typed next would then land on the old day. A year being typed is not passed on,
+ * nor does it replace the day that waits. A day there is not, or one the bounds reject, is passed on as
+ * the old value, but may be on its way to one they take: the 31st or the 5th before the month is changed.
+ * Left like that, the field goes back to the value, and an empty one empties again (KOE-1779).
  */
 const useRangeDay = (value: DayValue, bounds: Bounds, pass: (day: DayValue) => void) => {
   const typed = useTypedIntoEmpty(value)
@@ -82,7 +80,7 @@ const useRangeDay = (value: DayValue, bounds: Bounds, pass: (day: DayValue) => v
   const onChange = (picked: PickerValue) => {
     typed.track(picked)
     setHeld({ picked })
-    if (picked && (!isValid(picked) || isYearBeingTyped(picked))) return
+    if (isYearBeingTyped(picked)) return
     passSoon(picked)
   }
   const onBlur = (event: FocusEvent) => {

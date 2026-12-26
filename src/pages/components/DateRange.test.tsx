@@ -319,6 +319,78 @@ describe('DateRange', () => {
         expect(group).toHaveTextContent('31.03.2027')
       })
 
+      it('keeps the year being typed when the day typed before it is passed on (KOE-1779)', async () => {
+        const changeHandler = vi.fn()
+        const { user } = renderWithUserEvents(
+          <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
+            <StatefulDateRange
+              end={null}
+              endLabel="end"
+              onChange={changeHandler}
+              start="2026-10-20"
+              startLabel="start"
+            />
+          </LocalizationProvider>,
+          undefined,
+          { advanceTimers: vi.advanceTimersByTime }
+        )
+        const group = screen.getByRole('group', { name: 'start' })
+
+        await user.click(within(group).getAllByRole('spinbutton')[0])
+        await user.keyboard('15112')
+        act(() => {
+          vi.advanceTimersByTime(200)
+        })
+
+        expect(changeHandler).toHaveBeenLastCalledWith('2026-11-15', null)
+        expect(group).toHaveTextContent('15.11.0002')
+      })
+
+      // What an emptied or empty field shows once it is left, and what the parent then has.
+      it.each([
+        ['a refused day', 'start', '30102026', { end: null, range: { start: oct(31) }, start: null }, 'DD.MM.YYYY'],
+        ['an unfinished year', 'end', '28102', { end: null, start: oct(10) }, '28.10.0002'],
+        ['a cleared day', 'end', '{Backspace}', { end: oct(20), start: oct(10) }, 'DD.10.2026'],
+      ] as const)('has no day when left with %s', async (_, field, keys, props, shown) => {
+        const changeHandler = vi.fn()
+        const { user } = renderWithUserEvents(
+          <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
+            <StatefulDateRange endLabel="end" onChange={changeHandler} startLabel="start" {...props} />
+          </LocalizationProvider>,
+          undefined,
+          { advanceTimers: vi.advanceTimersByTime }
+        )
+        const group = screen.getByRole('group', { name: field })
+
+        await user.click(within(group).getAllByRole('spinbutton')[0])
+        await user.keyboard(keys)
+        await user.click(document.body)
+        await flushPromises()
+
+        expect(group).toHaveTextContent(shown)
+        for (const call of changeHandler.mock.calls) expect(call[field === 'start' ? 0 : 1]).toBeNull()
+      })
+
+      it('keeps the old day when the field is left holding a day there is not (KOE-1779)', async () => {
+        const changeHandler = vi.fn()
+        const { startInput, user } = renderComponent({
+          end: null,
+          endLabel: 'end',
+          onChange: changeHandler,
+          start: '2027-02-15',
+          startLabel: 'start',
+        })
+
+        await user.click(within(startInput).getAllByRole('spinbutton')[0])
+        await user.keyboard('30')
+        expect(startInput).toHaveTextContent('30.02.2027')
+        await user.click(document.body)
+        await flushPromises()
+
+        expect(changeHandler).toHaveBeenLastCalledWith('2027-02-15', null)
+        expect(startInput).toHaveTextContent('15.02.2027')
+      })
+
       it('takes an end whose day comes before the start until the month is typed (KOE-1779)', async () => {
         const { changeHandler, group } = await typeInto('end', '0511', { end: oct(20), start: oct(10) })
 
