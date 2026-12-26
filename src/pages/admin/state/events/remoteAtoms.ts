@@ -14,13 +14,6 @@ import { parseStorageJSON } from '@/pages/state/storage/atoms'
 // The same order as the public calendar, so a save (adminEventAtom) and a fetch agree on it.
 const sortEvents = (events: DogEvent[]): DogEvent[] => [...events].sort(compareEventsByDate)
 
-const cacheScope = (user: User): string =>
-  JSON.stringify({
-    admin: Boolean(user.admin),
-    id: user.id,
-    roles: Object.entries(user.roles ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-  })
-
 export const reconcileAdminEvents = (existing: DogEvent[], changed: DogEvent[]): DogEvent[] => {
   const byId = new Map(existing.map((event) => [event.id, event]))
   for (const event of changed) byId.set(event.id, event)
@@ -49,32 +42,36 @@ const SCOPE_KEY = 'adminEvents:scope'
 /**
  * The fetched list, kept for the next fetch of the same session to ask only for what changed since
  * its newest stamp (KOE-1668). A local write is not kept: the server stamps every event write, so
- * the next fetch brings it back anyway.
+ * the next fetch brings it back anyway. Only an administrator's list is kept. A club's list also loses
+ * events, given to another club, and an answer of changes cannot say so (KOE-1784).
  */
-const storeAdminEvents = (events: DogEvent[], scope: string) => {
+const storeAdminEvents = (events: DogEvent[], user: User) => {
+  if (!user.admin) return
   try {
     sessionStorage.setItem(CACHE_KEY, JSON.stringify(events))
-    sessionStorage.setItem(SCOPE_KEY, scope)
+    sessionStorage.setItem(SCOPE_KEY, user.id)
   } catch {
-    // A full storage keeps the list stored before, which is consistent with its scope: the next
-    // fetch asks for the changes since that one, or for the whole list after a change of roles.
+    // A full storage keeps the list stored before, which is still the same administrator's: the next
+    // fetch asks for the changes since that one.
   }
 }
 
+const cachedAdminEvents = (user: User): DogEvent[] | undefined => {
+  if (!user.admin || sessionStorage.getItem(SCOPE_KEY) !== user.id) return undefined
+  const stored: unknown = parseStorageJSON(sessionStorage.getItem(CACHE_KEY))
+  return Array.isArray(stored) ? stored.map(toDogEvent) : undefined
+}
+
 /**
- * The list as the server has it: what the last fetch stored, with what has changed since its newest
- * stamp. The stored list, not the one in hand, gives that stamp: a save made while the socket was away
+ * The list as the server has it: the whole list, or for an administrator what the last fetch stored,
+ * with what has changed since its newest stamp. The stored list, not the one in hand, gives that stamp: a save made while the socket was away
  * is stamped past the changes the socket missed.
  */
 const readAdminEvents = async (token: string, user: User) => {
-  const scope = cacheScope(user)
-  const stored: unknown = parseStorageJSON(sessionStorage.getItem(CACHE_KEY))
-  const cached =
-    sessionStorage.getItem(SCOPE_KEY) === scope && Array.isArray(stored) ? stored.map(toDogEvent) : undefined
+  const cached = cachedAdminEvents(user)
   const since = cached ? latestCollectionUpdate(cached)?.getTime() : undefined
   const fetched = await getAdminEvents(token, since)
-  const events = cached && since ? reconcileAdminEvents(cached, fetched) : sortEvents(fetched)
-  return { events, scope }
+  return cached && since ? reconcileAdminEvents(cached, fetched) : sortEvents(fetched)
 }
 
 const remoteAdminEventsAtom = atom(async (get, { signal }): Promise<AdminEventList> => {
@@ -84,11 +81,11 @@ const remoteAdminEventsAtom = atom(async (get, { signal }): Promise<AdminEventLi
   const user = await get(userAtom)
   if (!token || !user) return { events: [], fetchKey }
 
-  const { events, scope } = await readAdminEvents(token, user)
+  const events = await readAdminEvents(token, user)
 
   // A fetch that settles after the token changed, a sign-out among them, must not store the list
   // again into the storage the sign-out cleared.
-  if (!signal.aborted) storeAdminEvents(events, scope)
+  if (!signal.aborted) storeAdminEvents(events, user)
   return { events, fetchKey, subject }
 })
 
@@ -167,7 +164,7 @@ export const adminEventsRemoteAtom = atom(
 )
 
 /**
- * Reads what changed while the socket was away, without touching the fetch key: a fetch that fails
+ * Reads the list again after the socket was away, without touching the fetch key: a fetch that fails
  * under a new key throws into every reader, and at a reconnect the network is at its shakiest. A failed
  * read rejects here and leaves the list as it is. An answer is dropped if the key moved meanwhile: that
  * fetch read later.
@@ -180,9 +177,9 @@ export const adminEventsRereadAtom = atom(null, async (get, set) => {
   const user = await get(userAtom)
   if (!token || !user) return
 
-  const { events, scope } = await readAdminEvents(token, user)
+  const events = await readAdminEvents(token, user)
   if (get(fetchKeyAtom) !== fetchKey) return
 
-  storeAdminEvents(events, scope)
+  storeAdminEvents(events, user)
   await set(adminEventsRemoteAtom, (current) => sortEvents(keepNewerRows(current, events)))
 })

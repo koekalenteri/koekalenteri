@@ -10,6 +10,15 @@ export const organizerAudience = async (organizerId: string, eventId: string) =>
       canReceiveAdminEvent(connection, organizerId) && (connection.adminSubscribed || connection.eventId === eventId)
   )
 
+/**
+ * Who `organizerAudience` reached while the event was the former club's and does not reach now that it is
+ * another's (KOE-1784). An administrator, and a secretary of both clubs, still have the event.
+ */
+export const formerOrganizerAudience = async (formerOrganizerId: string, organizerId: string, eventId: string) =>
+  (await organizerAudience(formerOrganizerId, eventId)).filter(
+    (connection) => !canReceiveAdminEvent(connection, organizerId)
+  )
+
 export const adminAudience = async () =>
   (await queryAdminConnections()).filter(
     (connection) => connection.adminSubscribed && canReceiveAnyAdminEvent(connection)

@@ -2,6 +2,7 @@ import type { DayKey, DogEvent } from '@/types'
 import { createStore } from 'jotai'
 import { eventWithStaticDatesAnd3Classes } from '@/__mockData__/events'
 import { getAdminEvents } from '@/api/event'
+import { getUser } from '@/api/user'
 import { idTokenAtom } from '@/pages/state'
 import { makeTestIdToken } from '@/test-utils/utils'
 import { adminEventsRemoteAtom, adminEventsRereadAtom, reconcileAdminEvents } from './remoteAtoms'
@@ -210,12 +211,9 @@ describe('adminEventsRemoteAtom', () => {
       expect(await after.get(adminEventsRemoteAtom)).toEqual([stored])
     })
 
-    it('fetches the whole list again for a user whose roles have changed', async () => {
+    it('fetches the whole list when the stored one is not of this administrator', async () => {
       sessionStorage.setItem('adminEvents', JSON.stringify([third]))
-      sessionStorage.setItem(
-        'adminEvents:scope',
-        JSON.stringify({ admin: false, id: 'asdf1234', roles: [['org', 'admin']] })
-      )
+      sessionStorage.setItem('adminEvents:scope', 'another-admin')
       vi.mocked(getAdminEvents).mockResolvedValueOnce([first])
       const store = createStore()
       store.set(idTokenAtom, TOKEN)
@@ -315,6 +313,76 @@ describe('adminEventsRemoteAtom', () => {
       await reread
 
       expect(store.get(adminEventsRemoteAtom)).toEqual([first, fourth])
+    })
+  })
+
+  // An event given to another club is absent from every answer to this secretary: nothing in a list of
+  // changes would say so, and the row stayed until the tab was closed (KOE-1784).
+  describe("a secretary's list after an event was given to another club", () => {
+    const secretaryStore = async () => {
+      vi.mocked(getUser).mockResolvedValue({
+        email: 'secretary@example.com',
+        id: 'secretary-a',
+        name: 'Secretary',
+        roles: { club: 'secretary' },
+      })
+      vi.mocked(getAdminEvents).mockResolvedValueOnce([first, third])
+      const store = createStore()
+      store.set(idTokenAtom, TOKEN)
+      expect(await store.get(adminEventsRemoteAtom)).toEqual([first, third])
+      // The server as it is now: `third` is another club's, and `first` has not changed.
+      vi.mocked(getAdminEvents).mockImplementation(async (_token, since) => (since ? [] : [first]))
+      return store
+    }
+
+    afterEach(() => vi.mocked(getUser).mockReset())
+
+    it('leaves the event out after a reload of the page', async () => {
+      await secretaryStore()
+
+      const after = createStore()
+      after.set(idTokenAtom, TOKEN)
+
+      expect(await after.get(adminEventsRemoteAtom)).toEqual([first])
+    })
+
+    it('leaves the event out after the socket was away', async () => {
+      const store = await secretaryStore()
+
+      await store.set(adminEventsRereadAtom)
+
+      expect(store.get(adminEventsRemoteAtom)).toEqual([first])
+    })
+
+    it('keeps nothing of the list for the next fetch', async () => {
+      const store = await secretaryStore()
+      await store.set(adminEventsRereadAtom)
+
+      expect(sessionStorage.getItem('adminEvents')).toBeNull()
+    })
+
+    // The admin right was taken away while the tab was open.
+    it('does not build on a list the same tab stored for an administrator', async () => {
+      sessionStorage.setItem('adminEvents', JSON.stringify([first, third, fourth]))
+      sessionStorage.setItem('adminEvents:scope', 'secretary-a')
+      await secretaryStore()
+
+      expect(getAdminEvents).toHaveBeenCalledWith(TOKEN, undefined)
+    })
+
+    it('shows the list in hand while the whole one is read again, with one request', async () => {
+      const store = await secretaryStore()
+      store.sub(adminEventsRemoteAtom, () => undefined)
+      const pending = pendingFetch()
+      vi.mocked(getAdminEvents).mockClear().mockReturnValueOnce(pending.promise)
+
+      store.set(idTokenAtom, REFRESHED_TOKEN)
+      await vi.waitFor(() => expect(getAdminEvents).toHaveBeenCalledTimes(1))
+      expect(store.get(adminEventsRemoteAtom)).toEqual([first, third])
+
+      pending.resolve([first])
+      await vi.waitFor(() => expect(store.get(adminEventsRemoteAtom)).toEqual([first]))
+      expect(getAdminEvents).toHaveBeenCalledTimes(1)
     })
   })
 })

@@ -114,12 +114,14 @@ graph LR
 ## Events
 
 `adminEventsAtom` is `adminEventsRemoteAtom` under a second name, the `(eventId)` atoms are families
-keyed by the event, and `adminEditableEventByIdAndFormAtom` is keyed by the event and the view. The
-fetched list is kept in sessionStorage (`adminEvents`, with the user's id, admin flag and roles under
-`adminEvents:scope`), and the next fetch in the same tab with the same scope asks `getAdminEvents`
+keyed by the event, and `adminEditableEventByIdAndFormAtom` is keyed by the event and the view. An
+administrator's fetched list is kept in sessionStorage (`adminEvents`, with the user's id under
+`adminEvents:scope`), and the next fetch in the same tab by the same user asks `getAdminEvents`
 only for the events changed since the newest stamp in it, merged by id. A local write (a save, a
-websocket patch) is not kept: the server stamps it, so the next fetch brings it. A change of roles or
-user fetches the whole list again, and signing out clears the storage (KOE-1668).
+websocket patch) is not kept: the server stamps it, so the next fetch brings it. Another user fetches
+the whole list, and signing out clears the storage (KOE-1668). A secretary fetches the whole list every
+time and nothing of it is kept: their clubs' list also loses an event given to another club, which an
+answer of the changes cannot say (KOE-1784). While a fetch is pending the same person's last list stands in.
 `adminEventsRereadAtom` is write-only: the same read for a socket that was away, written over the list
 without moving the fetch key, so a failure leaves the list as it is and only rejects to its caller; a
 row in hand with a newer stamp stays (`keepNewerRows`), and the answer is dropped if the key moved

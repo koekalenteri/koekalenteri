@@ -18,6 +18,7 @@ const mockBroadcast = vi.fn(recordBroadcast)
 const mockRemoveConnection = vi.fn().mockResolvedValue(undefined)
 const mockEventAudience = vi.fn().mockReturnValue([])
 const mockOrganizerAudience = vi.fn().mockReturnValue([])
+const mockFormerOrganizerAudience = vi.fn().mockResolvedValue([])
 const mockPublicAudience = vi.fn().mockReturnValue([])
 const mockRegistrationsAudience = vi.fn().mockResolvedValue([])
 const mockAdminAudience = vi.fn().mockReturnValue([])
@@ -43,11 +44,13 @@ vi.doMock('./broadcast', () => ({
 
 vi.doMock('./connectionRepository', () => ({
   removeConnection: mockRemoveConnection,
+  unsubscribeConnection: vi.fn(),
 }))
 
 vi.doMock('./connectionSelectors', () => ({
   adminAudience: mockAdminAudience,
   eventAudience: mockEventAudience,
+  formerOrganizerAudience: mockFormerOrganizerAudience,
   organizerAudience: mockOrganizerAudience,
   publicAudience: mockPublicAudience,
   registrationsAudience: mockRegistrationsAudience,
@@ -94,6 +97,7 @@ describe('ws/actions', () => {
     mockPublishPublicStartList.mockClear()
     mockEventAudience.mockClear()
     mockOrganizerAudience.mockClear()
+    mockFormerOrganizerAudience.mockClear()
     mockPublicAudience.mockClear()
     mockAdminAudience.mockClear()
     mockBuildEventPatchPayload.mockClear()
@@ -476,6 +480,12 @@ describe('ws/actions', () => {
 
       expect(mockPublishPublicStartList).not.toHaveBeenCalled()
     })
+
+    it('looks for no former club when the event stayed with its own (KOE-1784)', async () => {
+      await publishEventChange({ audience: 'public', organizerId: 'org-1', patch: { eventId: 'event-1', name: 'x' } })
+
+      expect(mockFormerOrganizerAudience).not.toHaveBeenCalled()
+    })
   })
 
   describe('a push after a write never fails it (KOE-1583)', () => {
@@ -511,6 +521,17 @@ describe('ws/actions', () => {
         () => publishEventPatch({ entries: 1, eventId: 'e1' }, 'org-1'),
       ],
       ['public event patch', failEveryBroadcast, () => publishEventCounts(event)],
+      [
+        'event taken from a club',
+        () => mockFormerOrganizerAudience.mockRejectedValueOnce(scanFailed),
+        () =>
+          publishEventChange({
+            audience: 'admin',
+            formerOrganizerId: 'org-1',
+            organizerId: 'org-2',
+            patch: { eventId: 'e1' },
+          }),
+      ],
       [
         'public start list',
         () => mockPublishPublicStartList.mockRejectedValue(scanFailed),

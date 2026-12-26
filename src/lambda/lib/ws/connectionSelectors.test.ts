@@ -21,6 +21,7 @@ const {
   adminAudience,
   eventAudience,
   eventSubscriberAudience,
+  formerOrganizerAudience,
   organizerAudience,
   publicAudience,
   publicStartListAudience,
@@ -87,6 +88,24 @@ describe('ws/connectionSelectors', () => {
     ])
     mockCanReceiveAdminEvent.mockReturnValueOnce(true).mockReturnValueOnce(true)
     await expect(organizerAudience('org-1', 'e1')).resolves.toEqual([{ connectionId: 'a', eventId: 'e1' }])
+  })
+
+  // The event went from org-1 to org-2 (KOE-1784).
+  it('selects those who received the event from the former club and do not receive it now', async () => {
+    mockQueryAdminConnections.mockResolvedValueOnce([
+      { adminSubscribed: true, connectionId: 'listed', memberOf: ['org-1'] },
+      { connectionId: 'on-event', eventId: 'e1', memberOf: ['org-1'] },
+      { connectionId: 'on-other-event', eventId: 'e2', memberOf: ['org-1'] },
+      { adminSubscribed: true, connectionId: 'both', memberOf: ['org-1', 'org-2'] },
+      { adminSubscribed: true, connectionId: 'new', memberOf: ['org-2'] },
+    ])
+    mockCanReceiveAdminEvent.mockImplementation((connection: { memberOf: string[] }, organizerId: string) =>
+      connection.memberOf.includes(organizerId)
+    )
+
+    const audience = await formerOrganizerAudience('org-1', 'org-2', 'e1')
+
+    expect(audience.map(({ connectionId }) => connectionId)).toEqual(['listed', 'on-event'])
   })
 
   it('filters admin audience from admin connections — requires adminSubscribed', async () => {

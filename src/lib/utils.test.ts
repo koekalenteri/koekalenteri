@@ -713,6 +713,15 @@ describe('utils', () => {
         { id: '3', name: 'Item 3' },
       ])
     })
+
+    // A whole event sent to pages that hold it and to pages that do not says a removed key as null.
+    it('inserts no key the patch removes, at any depth', () => {
+      const items: { id: string; list?: unknown[]; names?: { en?: string; sv?: string }; notes?: string }[] = []
+
+      expect(applyPatchOrInsert(items, '3', { list: [null, 1], names: { en: null, sv: 'Prov' }, notes: null })).toEqual(
+        [{ id: '3', list: [null, 1], names: { sv: 'Prov' } }]
+      )
+    })
   })
 
   describe('applyPatchesById', () => {

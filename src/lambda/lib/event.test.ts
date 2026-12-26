@@ -1355,6 +1355,81 @@ describe('lib/event', () => {
       })
     })
 
+    // KOE-1784: the new club's list has never held the event, and the former club is not told the change.
+    it.each([
+      ['draft', { audience: 'admin' }],
+      ['confirmed', { audience: 'public' }],
+    ] as const)('reports a %s event given to another club whole, with the club it left', async (state, expected) => {
+      const existing = storedEvent({
+        id: 'e8',
+        location: 'Helsinki',
+        names: { en: 'Trial', fi: 'Koe' },
+        organizer: { id: 'org-1', name: 'Org' },
+        state,
+      })
+      const next = storedEvent({ ...existing, names: { fi: 'Koe' }, organizer: { id: 'org-2', name: 'Other' } })
+      mockReadEvent.mockResolvedValueOnce(next)
+
+      const { change } = await patchEvent(existing.id, existing, next)
+
+      expect(change).toEqual({
+        ...expected,
+        formerOrganizerId: 'org-1',
+        organizerId: 'org-2',
+        patch: { ...next, eventId: existing.id, names: { en: null, fi: 'Koe' } },
+      })
+    })
+
+    it('reports no start list for a draft, which has none published', async () => {
+      const existing = storedEvent({
+        id: 'e10',
+        organizer: { id: 'org-1', name: 'Org' },
+        startDate: '2026-06-01',
+        state: 'draft',
+      })
+      const next = storedEvent({ ...existing, startDate: '2026-06-02' })
+      mockReadEvent.mockResolvedValueOnce(next)
+
+      const { change } = await patchEvent(existing.id, existing, next)
+
+      expect(change).toEqual({
+        audience: 'admin',
+        organizerId: 'org-1',
+        patch: { eventId: existing.id, startDate: '2026-06-02' },
+      })
+    })
+
+    // An admin repairs such a row by giving it a club (PutEvent); there is none to take it from.
+    it('reports an event stored without an organizer whole when it is given one', async () => {
+      const existing = storedEvent({ id: 'e11', location: 'Helsinki', organizer: undefined, state: 'confirmed' })
+      const next = storedEvent({ ...existing, organizer: { id: 'org-2', name: 'Other' } })
+      mockReadEvent.mockResolvedValueOnce(next)
+
+      const { change } = await patchEvent(existing.id, existing, next)
+
+      expect(change).toEqual({
+        audience: 'public',
+        organizerId: 'org-2',
+        patch: { ...next, eventId: existing.id },
+      })
+    })
+
+    it('reports with a published draft the keys its save took away', async () => {
+      const existing = storedEvent({
+        id: 'e9',
+        names: { en: 'Trial' },
+        organizer: { id: 'org-1', name: 'Org' },
+        state: 'draft',
+      })
+      const { names: _names, ...rest } = existing
+      const next = storedEvent({ ...rest, state: 'tentative' })
+      mockReadEvent.mockResolvedValueOnce(next)
+
+      const { change } = await patchEvent(existing.id, existing, next)
+
+      expect(change?.patch).toEqual({ ...next, eventId: existing.id, names: null })
+    })
+
     it('reports the whole event when a draft becomes public', async () => {
       const existing = storedEvent({
         classes: [{ class: 'ALO', date: '2026-06-01' as const, entries: 0, members: 0 }],
