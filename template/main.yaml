@@ -33,6 +33,7 @@ Globals:
         OFFICIAL_TABLE_NAME: !Ref OfficialTable
         ORGANIZER_TABLE_NAME: !Ref OrganizerTable
         REGISTRATION_TABLE_NAME: !Ref EventRegistrationTable
+        SETTLEMENT_TABLE_NAME: !Ref SettlementTable
         TRANSACTION_TABLE_NAME: !Ref TransactionTable
         USER_LINK_TABLE_NAME: !Ref UserLinkTable
         USER_TABLE_NAME: !Ref UserTable

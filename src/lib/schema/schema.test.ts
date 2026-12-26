@@ -4,7 +4,7 @@ import * as eventFixtures from '../../__mockData__/events'
 import * as registrationFixtures from '../../__mockData__/registrations'
 import { summarizeFieldErrors, validate } from './common'
 import { eventBodySchema } from './event'
-import { paymentCreateSchema, refundCreateSchema } from './payment'
+import { paymentCreateSchema, refundCreateSchema, settlementReportSchema } from './payment'
 import { registrationBodySchema } from './registration'
 import { putUserSchema, setRoleSchema } from './user'
 
@@ -135,6 +135,15 @@ describe('refundCreateSchema', () => {
     [{ amount: 1 }, 'transactionId', 'is required'],
   ])('rejects %j', (body, field, message) => {
     expect(errorsOf(refundCreateSchema, body)).toEqual([{ field, message }])
+  })
+})
+
+describe('settlementReportSchema', () => {
+  it.each(['organizerId', 'settlementId'])('requires %s', (field) => {
+    const body = { organizerId: 'club-1', settlementId: '678' }
+
+    expect(errorsOf(settlementReportSchema, body)).toEqual([])
+    expect(errorsOf(settlementReportSchema, { ...body, [field]: '' })).toEqual([{ field, message: 'is required' }])
   })
 })
 

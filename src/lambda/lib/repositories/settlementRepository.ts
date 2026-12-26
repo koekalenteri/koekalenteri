@@ -1,0 +1,59 @@
+import type { JsonSettlementRecord } from '../../../types'
+import { CONFIG } from '../../config'
+import CustomDynamoClient from '../../utils/CustomDynamoClient'
+import { isConditionalCheckFailure } from '../api-gw'
+import { logger } from '../log'
+
+const dynamoDB = new CustomDynamoClient(CONFIG.settlementTable)
+
+/** The club's settlements whose report has been asked for, in no particular order. */
+export const readSettlements = async (organizerId: string): Promise<JsonSettlementRecord[]> =>
+  (await dynamoDB.query<JsonSettlementRecord>({
+    key: 'organizerId = :organizerId',
+    values: { ':organizerId': organizerId },
+  })) ?? []
+
+/** One of the club's settlements as last written, or undefined when its report has never been asked for. */
+export const readSettlement = async (organizerId: string, settlementId: string) =>
+  dynamoDB.read<JsonSettlementRecord>({ organizerId, settlementId }, true)
+
+/** A settlement with a request of its report in it. */
+type SettlementRequest = Omit<JsonSettlementRecord, 'receivedAt' | 'requestedAt' | 'requestId'> &
+  Required<Pick<JsonSettlementRecord, 'requestedAt' | 'requestId'>>
+
+/**
+ * Stores the request, unless the report has been received or another request made since `staleBefore`
+ * still waits for it: false then. So of two requests made at once only one gets to ask Paytrail.
+ */
+export const claimSettlementRequest = async (
+  { organizerId, settlementId, ...request }: SettlementRequest,
+  staleBefore: string
+): Promise<boolean> => {
+  try {
+    await dynamoDB.update({ organizerId, settlementId }, { set: request }, undefined, {
+      expression:
+        'attribute_not_exists(receivedAt) AND (attribute_not_exists(requestId) OR requestedAt < :staleBefore)',
+      values: { ':staleBefore': staleBefore },
+    })
+    return true
+  } catch (error) {
+    if (isConditionalCheckFailure(error)) return false
+    throw error
+  }
+}
+
+/**
+ * Takes the request back, if it is still the one stored, so the report can be asked for again. Never
+ * rejects: a failure is logged, and the request then runs out by itself.
+ */
+export const releaseSettlementRequest = async (organizerId: string, settlementId: string, requestId: string) => {
+  try {
+    await dynamoDB.update({ organizerId, settlementId }, { remove: ['requestId', 'requestedAt'] }, undefined, {
+      expression: 'requestId = :requestId',
+      values: { ':requestId': requestId },
+    })
+  } catch (error) {
+    if (isConditionalCheckFailure(error)) return
+    logger.error('failed to release settlement request', { error, organizerId, settlementId })
+  }
+}

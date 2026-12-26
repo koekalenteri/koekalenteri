@@ -19,6 +19,7 @@ export const CONFIG = {
   officialTable: process.env.OFFICIAL_TABLE_NAME ?? 'official-table-not-found-in-env',
   organizerTable: process.env.ORGANIZER_TABLE_NAME ?? 'organizer-table-not-found-in-env',
   registrationTable: process.env.REGISTRATION_TABLE_NAME ?? 'registration-table-not-found-in-env',
+  settlementTable: process.env.SETTLEMENT_TABLE_NAME ?? 'settlement-table-not-found-in-env',
   stackName: process.env.AWS_SAM_LOCAL ? 'local' : (process.env.STACK_NAME ?? 'local'),
   stageName: process.env.STAGE_NAME ?? '',
   transactionTable: process.env.TRANSACTION_TABLE_NAME ?? 'transaction-table-not-found-in-env',

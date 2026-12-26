@@ -12,7 +12,9 @@ import type {
   PaytrailCallbackParams,
   PaytrailConfig,
   PaytrailHeaders,
+  PaytrailSettlement,
   RefundRequest,
+  SettlementReportRequest,
 } from '../types/paytrail'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { nanoid } from 'nanoid'
@@ -28,6 +30,25 @@ import { getPaytrailConfig } from './secrets'
 const paytrailApiEndpoint = () => process.env.PAYTRAIL_API_ENDPOINT ?? 'https://services.paytrail.com'
 
 const HMAC_KEY_PREFIX = 'checkout-'
+
+/**
+ * What is asked of each payment of a settlement: what tells which of ours it is, what the sums need and
+ * the payer's name. Paytrail's other fields hold the payer's address, which nothing here needs.
+ * `refunditems` is not among them: Paytrail documents it for the report of a period only.
+ */
+const SETTLEMENT_REPORT_FIELDS = [
+  'transactionId',
+  'stamp',
+  'amount',
+  'status',
+  'payerName',
+  'originalTradeReference',
+  'paymentMethodFee',
+  'paymentMethodCommission',
+  'shopInShopCommission',
+  'shopInShopCommissionVatAmount',
+  'settlementId',
+] as const
 
 /**
  * All API responses are signed the same way, allowing merchant to verify response validity.
@@ -80,13 +101,21 @@ const isSameSignature = (expected: string, received: string | undefined): boolea
 export class PaytrailError extends Error {
   status: number
   error: string | undefined
+  /** On a 429, the seconds Paytrail asks to wait, when it says. Requests sent before count as well. */
+  retryAfter?: number
 
-  constructor(status: number, error: string | undefined) {
+  constructor(status: number, error: string | undefined, retryAfter?: number) {
     // The message goes to the log when nobody answers the error; Paytrail's text stays in `error`.
     super(`Paytrail request failed with ${status}`)
     this.status = status
     this.error = error
+    this.retryAfter = retryAfter
   }
+}
+
+const retryAfterOf = (res: Response): number | undefined => {
+  const seconds = res.status === 429 ? res.headers.get('retry-after') : null
+  return seconds && /^\d+$/.test(seconds) ? Number(seconds) : undefined
 }
 
 const createCallbackUrls = (baseUrl: string): CallbackUrl => ({
@@ -100,6 +129,15 @@ export const createPaymentRedirectUrls = (origin: string): CallbackUrl => create
 export const createPaymentCallbackUrls = (host: string): CallbackUrl => createCallbackUrls(`https://${host}/payment`)
 
 export const createRefundCallbackUrls = (host: string): CallbackUrl => createCallbackUrls(`https://${host}/refund`)
+
+/** Where a settlement's report is posted. `requestId` is what ties the answer to its request. */
+export const createSettlementCallbackUrl = (
+  host: string,
+  organizerId: string,
+  settlementId: string,
+  requestId: string
+): string =>
+  `https://${host}/payment/settlement/${[organizerId, settlementId, requestId].map(encodeURIComponent).join('/')}`
 
 type CreatePaymentParams = {
   apiHost: string
@@ -184,6 +222,7 @@ export class PaytrailClient {
     let json: T | undefined
     let status = 500
     let error: string | undefined
+    let retryAfter: number | undefined
     try {
       const res = await fetch(`${paytrailApiEndpoint()}/${path}`, {
         body: JSON.stringify(body),
@@ -191,6 +230,7 @@ export class PaytrailClient {
         method,
       })
       status = res.status
+      retryAfter = retryAfterOf(res)
       try {
         if (res.ok) {
           json = (await res.json()) as T
@@ -215,7 +255,7 @@ export class PaytrailClient {
     }
 
     if (status >= 400) {
-      throw new PaytrailError(status, error)
+      throw new PaytrailError(status, error, retryAfter)
     }
 
     return json
@@ -269,6 +309,31 @@ export class PaytrailClient {
     }
 
     return this.request<RefundPaymentResponse>('POST', `payments/${transactionId}/refund`, body, transactionId)
+  }
+
+  /** The merchant's settlements, the newest first and at most 100. PaytrailError 404 for an account Paytrail does not know. */
+  async getSettlements(merchantId: number): Promise<PaytrailSettlement[]> {
+    const settlements = await this.request<PaytrailSettlement[]>(
+      'GET',
+      `settlements?submerchant=${merchantId}`,
+      undefined
+    )
+    // An answer that could not be read is no empty list.
+    if (!settlements) throw new Error('Paytrail settlements could not be read')
+
+    return settlements
+  }
+
+  /** Asks for the payments of one settlement. The answer says only that Paytrail took the request. */
+  async requestSettlementReport(merchantId: number, settlementId: string, callbackUrl: string): Promise<void> {
+    const body: SettlementReportRequest = {
+      callbackUrl,
+      reportFields: SETTLEMENT_REPORT_FIELDS,
+      requestType: 'json',
+      submerchant: merchantId,
+    }
+
+    await this.request('POST', `settlements/${encodeURIComponent(settlementId)}/payments/report`, body)
   }
 
   /** Whether the `signature` on a redirect or callback really came from Paytrail. */

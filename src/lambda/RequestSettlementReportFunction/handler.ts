@@ -1,0 +1,21 @@
+import type { Settlement } from '../../types'
+import { settlementReportSchema } from '../../lib/schema/payment'
+import { parseJSONWithFallback } from '../lib/json'
+import { lambda, response } from '../lib/lambda'
+import { authorizeOrganizer } from '../lib/organizerAuth'
+import { validateBody } from '../lib/request'
+import { requestSettlementReport } from '../lib/settlement'
+import { getApiHost } from '../utils/proxyEvent'
+
+/**
+ * Asks Paytrail for the report of one of a club's settlements (KOE-1527), for those who may see the
+ * club's payment report.
+ */
+const requestSettlementReportLambda = lambda('requestSettlementReport', async (event) => {
+  const { organizerId, settlementId } = validateBody(settlementReportSchema, parseJSONWithFallback(event.body))
+  await authorizeOrganizer(event, organizerId)
+
+  return response<Settlement>(200, await requestSettlementReport(organizerId, settlementId, getApiHost(event)), event)
+})
+
+export default requestSettlementReportLambda

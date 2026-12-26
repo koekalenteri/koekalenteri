@@ -23,7 +23,8 @@
   answers `{ error: text }`. The `lambda` wrapper turns either into the response and logs a 4xx
   at info, a 5xx as an error. Anything else thrown is logged as an error and answered 500
   `{ error: 'Internal server error', requestId }`, whatever it was, so what failed stays in the log
-  (KOE-1622). `authorizeAdmin`, `authorizeWithMemberOf` and `authorizeEvent` throw the same way and return the caller, so no handler checks a result.
+  (KOE-1622). `authorizeAdmin`, `authorizeWithMemberOf` and `authorizeEvent` throw the same way and return the caller, so no handler checks a result;
+  `authorizeOrganizer` does too, for a request that names a club, and returns the club's id.
   WebSocket route handlers use `wsLambda`, which answers a plain body (KOE-1342).
 
 ## DynamoDB Guidelines

@@ -1,0 +1,29 @@
+  # The settlements Paytrail has paid to a club whose report has been asked for: one row per
+  # settlement, with the state of the request. See src/lambda/lib/settlement.ts.
+  SettlementTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Join ['-', [settlement-table, !Ref AWS::StackName]]
+      KeySchema:
+          - AttributeName: organizerId
+            KeyType: HASH
+          - AttributeName: settlementId
+            KeyType: RANGE
+      AttributeDefinitions:
+          - AttributeName: organizerId
+            AttributeType: S
+          - AttributeName: settlementId
+            AttributeType: S
+      Tags:
+        - Key: Env
+          Value: !Ref AWS::StackName
+        - Key: Label
+          Value: "koekalenteri"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      SSESpecification:
+        SSEEnabled: false
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true

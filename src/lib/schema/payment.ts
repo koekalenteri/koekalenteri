@@ -26,3 +26,9 @@ export const refundCreateSchema = object({
   handlingCost: optional(cents(0), 0),
   transactionId: required,
 })
+
+/** Asking for a settlement's report names the club and one settlement on Paytrail's list of the club's own (KOE-1527). */
+export const settlementReportSchema = object({
+  organizerId: required,
+  settlementId: required,
+})

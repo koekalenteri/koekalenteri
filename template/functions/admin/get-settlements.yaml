@@ -1,0 +1,21 @@
+  GetSettlementsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambda/GetSettlementsFunction
+      Handler: handler.default
+      Policies:
+        - !Ref PaytrailParametersPolicy
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrganizerTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SettlementTable
+        - !Ref AuthorizePolicy
+      Events:
+        GetSettlements:
+          Type: Api
+          Properties:
+            Path: /admin/payment-report/settlements
+            Method: GET
+            RestApiId: !Ref KoekalenteriApi
+            Auth:
+              Authorizer: CognitoAuthorizer

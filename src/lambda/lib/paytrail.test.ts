@@ -7,6 +7,7 @@ import {
   createPaymentCallbackUrls,
   createPaymentRedirectUrls,
   createRefundCallbackUrls,
+  createSettlementCallbackUrl,
   PaytrailClient,
   PaytrailError,
 } from './paytrail'
@@ -83,6 +84,12 @@ describe('paytrail', () => {
       cancel: 'https://some-host/refund/cancel',
       success: 'https://some-host/refund/success',
     })
+  })
+
+  it('createSettlementCallbackUrl', () => {
+    expect(createSettlementCallbackUrl('some-host', 'club/1', '678', 'request-1')).toBe(
+      'https://some-host/payment/settlement/club%2F1/678/request-1'
+    )
   })
 
   describe('createPayment', () => {
@@ -191,7 +198,72 @@ describe('paytrail', () => {
     })
   })
 
+  describe('settlements (KOE-1527)', () => {
+    it("lists a merchant's settlements, and signs no part of the address", async () => {
+      const settlements = [{ createdAt: '2026-12-01T03:00:00.000Z', id: 678, settledAt: '2026-12-02' }]
+      respondOnce({ json: async () => settlements, ok: true, status: 200 })
+
+      await expect(client.getSettlements(695874)).resolves.toEqual(settlements)
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://services.paytrail.com/settlements?submerchant=695874',
+        expect.objectContaining({ body: undefined, method: 'GET' })
+      )
+      const { signature, ...headers } = requestHeaders()
+      const signed = Object.fromEntries(Object.entries(headers).filter(([key]) => key.startsWith('checkout-')))
+      expect(Object.values(signed)).toEqual(['375917', 'sha256', 'GET', 'nonce-1', '2026-09-08T10:00:00+03:00'])
+      expect(signature).toBe(calculateHmac(config.PAYTRAIL_SECRET, signed))
+    })
+
+    it('does not take a list that could not be read for an empty one', async () => {
+      respondOnce({ json: () => Promise.reject(new Error('cut off')), ok: true, status: 200 })
+
+      await expect(client.getSettlements(695874)).rejects.toThrow('Paytrail settlements could not be read')
+    })
+
+    it('asks for the report of one settlement with only the fields that are used', async () => {
+      respondOnce({ json: async () => ({ requestId: 'paytrail-1' }), ok: true, status: 200 })
+
+      await client.requestSettlementReport(695874, '678', 'https://api.example.com/callback')
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://services.paytrail.com/settlements/678/payments/report',
+        expect.objectContaining({ method: 'POST' })
+      )
+      expect(JSON.parse(String(requestInit().body))).toEqual({
+        callbackUrl: 'https://api.example.com/callback',
+        reportFields: [
+          'transactionId',
+          'stamp',
+          'amount',
+          'status',
+          'payerName',
+          'originalTradeReference',
+          'paymentMethodFee',
+          'paymentMethodCommission',
+          'shopInShopCommission',
+          'shopInShopCommissionVatAmount',
+          'settlementId',
+        ],
+        requestType: 'json',
+        submerchant: 695874,
+      })
+    })
+  })
+
   describe('errors', () => {
+    it.each([
+      ['the seconds to wait after too many requests', 429, '120', 120],
+      ['no wait when Paytrail gives none', 429, undefined, undefined],
+      ['no wait when it is not in seconds', 429, 'Sat, 26 Dec 2026 12:00:00 GMT', undefined],
+      ['no wait for another refusal', 503, '120', undefined],
+    ])('tells %s', async (_name, status, header, retryAfter) => {
+      const headers = new Headers(header ? { 'Retry-After': header } : {})
+      respondOnce({ headers, ok: false, status, text: async () => '' })
+
+      await expect(client.getPayment('tx-1')).rejects.toMatchObject({ retryAfter, status })
+    })
+
     it('throws PaytrailError with the status and the body Paytrail sent', async () => {
       respondOnce({ ok: false, status: 400, text: async () => '{"message":"Invalid stamp"}' })
 

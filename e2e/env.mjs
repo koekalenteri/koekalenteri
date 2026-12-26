@@ -61,6 +61,7 @@ export const tableEnv = {
   OFFICIAL_TABLE_NAME: 'OfficialTable',
   ORGANIZER_TABLE_NAME: 'OrganizerTable',
   REGISTRATION_TABLE_NAME: 'EventRegistrationTable',
+  SETTLEMENT_TABLE_NAME: 'SettlementTable',
   TRANSACTION_TABLE_NAME: 'TransactionTable',
   USER_LINK_TABLE_NAME: 'UserLinkTable',
   USER_TABLE_NAME: 'UserTable',
