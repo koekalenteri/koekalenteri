@@ -55,6 +55,8 @@ function App() {
               allowClose: true,
               buttonOrder: ['confirm', 'cancel'],
               cancellationButtonProps: { variant: 'outlined' },
+              // The library's own default is the English "Cancel" (KOE-1778).
+              cancellationText: i18n.t('cancel', { lng: language }),
               confirmationButtonProps: { autoFocus: true, variant: 'contained' },
             }}
           >

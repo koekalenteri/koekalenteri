@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@mui/material/styles'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { fetchAuthSession } from 'aws-amplify/auth'
 import i18n from 'i18next'
 import { createStore, Provider } from 'jotai'
@@ -37,11 +37,13 @@ vi.mock('./routes', async () => {
   const { useSnackbar } = await import('notistack')
   const { createElement, useEffect } = await import('react')
   const { default: Pagination } = await import('@mui/material/Pagination')
+  const { useConfirm } = await import('material-ui-confirm')
   const { Link } = await import('react-router')
   const { usePickerAdapter } = await import('@mui/x-date-pickers/hooks')
   const SavingPage = () => {
     const { enqueueSnackbar } = useSnackbar()
     const adapter = usePickerAdapter()
+    const confirm = useConfirm()
     useEffect(() => {
       enqueueSnackbar('Saved', { variant: 'success' })
     }, [enqueueSnackbar])
@@ -54,7 +56,8 @@ vi.mock('./routes', async () => {
       createElement('p', null, 'PAGE'),
       createElement('p', null, adapter.format(new Date(2024, 0, 1), 'weekday')),
       createElement(Pagination, { count: 1 }),
-      createElement(Link, { to: '/loading' }, 'loading view')
+      createElement(Link, { to: '/loading' }, 'loading view'),
+      createElement('button', { onClick: () => void confirm({ title: 'Sure?' }), type: 'button' }, 'ask')
     )
   }
   return {
@@ -86,6 +89,17 @@ const resolveSessionWith = (idToken: string) => {
 }
 
 const storeLanguage = (language: string) => localStorage.setItem(languageStorageKey, JSON.stringify(language))
+
+const storeLanguageInAnotherTab = async (language: string) => {
+  storeLanguage(language)
+  // The setup's localStorage is a plain object, which jsdom refuses as the init's storageArea.
+  const event = new StorageEvent('storage', { key: languageStorageKey })
+  Object.defineProperty(event, 'storageArea', { value: localStorage })
+  act(() => {
+    globalThis.dispatchEvent(event)
+  })
+  await flushPromises()
+}
 
 describe('App', () => {
   beforeEach(() => {
@@ -151,20 +165,24 @@ describe('App', () => {
     expect(await screen.findByRole('navigation', { name: 'Sivutus navigaatio' })).toBeInTheDocument()
     expect(screen.getByText('maanantaina')).toBeInTheDocument()
 
-    storeLanguage('en')
-    // The setup's localStorage is a plain object, which jsdom refuses as the init's storageArea.
-    const event = new StorageEvent('storage', { key: languageStorageKey })
-    Object.defineProperty(event, 'storageArea', { value: localStorage })
-    act(() => {
-      globalThis.dispatchEvent(event)
-    })
-    await flushPromises()
+    await storeLanguageInAnotherTab('en')
 
     expect(i18n.language).toBe('en')
     expect(document.documentElement.lang).toBe('en')
     expect(screen.getByRole('navigation', { name: 'pagination navigation' })).toBeInTheDocument()
     // A language switch keeps the page, and a half-filled form on it, where it is.
     expect(pageMounted).toHaveBeenCalledTimes(1)
+  })
+
+  it("cancels a confirmation whose caller names no text in the page's language, also after a switch (KOE-1778)", async () => {
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'ask' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Sure?' })
+    expect(within(dialog).getByRole('button', { name: 'Peruuta' })).toBeInTheDocument()
+
+    await storeLanguageInAnotherTab('en')
+
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
   })
 
   it('does not refresh the session before it has been initialized', async () => {
