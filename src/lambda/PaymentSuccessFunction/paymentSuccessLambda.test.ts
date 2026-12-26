@@ -862,7 +862,7 @@ describe('paymentSuccessLambda', () => {
       payerName: 'Maija Maksaja',
       reference: 'event123:reg456',
       reportedPayerName: 'MAKSAJA MATTI',
-      settlement: { settledAt: '2026-02-03', settlementId: '678', settlementReference: null },
+      settlement: { organizerId: 'club-1', settlementId: '678' },
       status: 'pending',
       transactionId: 'tx123',
       type: 'payment',

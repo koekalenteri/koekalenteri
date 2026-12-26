@@ -160,26 +160,23 @@ describe('transactionRepository', () => {
   })
 
   describe('recordTransactionSettlement (KOE-1527)', () => {
-    const settlement = {
-      amount: 5000,
-      fee: 55,
-      settledAt: '2026-02-03',
-      settlementId: '678',
-      settlementReference: null,
-    }
+    const settlement = { organizerId: 'club-1', settlementId: '678' }
 
     it.each([
       ['with the name Paytrail reported', 'MAKSAJA MATTI', { reportedPayerName: 'MAKSAJA MATTI', settlement }],
       ['without a name, leaving a stored one as it is', undefined, { settlement }],
-    ])('writes the settlement on an existing row only, %s', async (_name, reportedPayerName, set) => {
+    ])('writes the settlement on an existing row that is in no other, %s', async (_name, reportedPayerName, set) => {
       await recordTransactionSettlement('transaction-1', settlement, reportedPayerName)
 
       expect(mockUpdate).toHaveBeenCalledExactlyOnceWith({ transactionId: 'transaction-1' }, { set }, undefined, {
-        expression: 'attribute_exists(transactionId)',
+        expression:
+          'attribute_exists(transactionId) AND (attribute_not_exists(#settlement) OR #settlement.settlementId = :settlementId)',
+        names: { '#settlement': 'settlement' },
+        values: { ':settlementId': '678' },
       })
     })
 
-    it('rejects when there is no row', async () => {
+    it('rejects when the condition fails', async () => {
       mockUpdate.mockRejectedValueOnce(namedError('ConditionalCheckFailedException'))
 
       await expect(recordTransactionSettlement('transaction-1', settlement, undefined)).rejects.toThrow(

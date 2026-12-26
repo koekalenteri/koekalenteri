@@ -194,7 +194,7 @@ describe('getRegistrationTransactionsLambda', () => {
       {
         ...transaction,
         reportedPayerName: 'MAKSAJA MATTI',
-        settlement: { amount: 5000, fee: 55, settledAt: '2025-02-04', settlementId: '678', settlementReference: null },
+        settlement: { organizerId: 'club-1', settlementId: '678' },
       },
     ])
 

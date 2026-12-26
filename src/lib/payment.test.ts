@@ -1017,7 +1017,7 @@ describe('payment', () => {
         ...transaction,
         payerName: 'Maija Maksaja',
         reportedPayerName: 'MAKSAJA MATTI',
-        settlement: { amount: 5000, fee: 55, settledAt: '2026-02-03', settlementId: '678', settlementReference: null },
+        settlement: { organizerId: 'club-1', settlementId: '678' },
       })
     ).toStrictEqual(transaction)
   })

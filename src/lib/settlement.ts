@@ -1,28 +1,31 @@
-import type { DepositObstacle, JsonTransaction, UnknownTransactions } from '../types'
+import type { DepositObstacle, JsonTransaction, SettlementTransaction, UnknownTransactions } from '../types'
 import { isRecord } from './typeGuards'
 
 /** One payment or refund of a settlement as Paytrail reports it. Its fields are read, never trusted. */
 type ReportedRow = Record<string, unknown>
 
-/** What a settlement's report tells of one of our transactions. */
-interface MatchedTransaction {
+/** A transaction of ours to point at the settlement, with the name Paytrail gave of its payer, if any. */
+interface SettledTransaction {
   transactionId: string
-  /** Paytrail's own amount in cents, negative when it gives a refund so. Absent when it could not be read. */
-  amount?: number
-  /** Paytrail's fee, in cents. Absent when it gave none, or none that can be read. */
-  fee?: number
-  /** Only on a payment, and only when Paytrail gave a name. */
+  /** Only on a payment. */
   reportedPayerName?: string
 }
 
 interface SettlementReportContent {
-  matched: MatchedTransaction[]
+  /** Our transactions in the settlement. */
+  transactions: SettlementTransaction[]
+  /** Those of them that are in no other settlement. */
+  settled: SettledTransaction[]
   unknown: UnknownTransactions
   /** Why the deposit cannot be worked out from the rows. Empty when it can. */
   depositObstacles: DepositObstacle[]
 }
 
-/** A report is a list of rows. Nothing else signed by the same secret is one (`verifySignedBody`). */
+/**
+ * A report is a list of rows. The parameters a payer's browser gets with a signature of ours are none
+ * (`verifySignedBody`). The answer to `GET /settlements` is a list too, and signed: it is refused by its
+ * method, which the signature check holds to POST, not here.
+ */
 export const isSettlementReport = (body: unknown): body is ReportedRow[] => Array.isArray(body) && body.every(isRecord)
 
 const isGiven = (value: unknown): boolean => value !== undefined && value !== null && value !== ''
@@ -80,7 +83,7 @@ const hasRefundItems = ({ refunditems }: ReportedRow): boolean =>
 const hasCommission = ({ shopInShopCommission, shopInShopCommissionVatAmount }: ReportedRow): boolean =>
   [shopInShopCommission, shopInShopCommissionVatAmount].some((value) => isGiven(value) && value !== 0)
 
-type OwnTransaction = Pick<JsonTransaction, 'amount' | 'transactionId' | 'type'>
+type OwnTransaction = Pick<JsonTransaction, 'amount' | 'settlement' | 'transactionId' | 'type'>
 
 /**
  * Our transaction the row is, by its id. Our own type decides what it is, but a row that may return
@@ -92,31 +95,32 @@ const matchOf = (kind: RowKind, transaction: OwnTransaction | undefined): OwnTra
 const payerNameOf = ({ payerName }: ReportedRow): string | undefined =>
   (typeof payerName === 'string' && payerName.trim()) || undefined
 
+/** An amount with the sign of what our own transaction is: Paytrail may give a refund either way. */
+const signedBy = ({ type }: OwnTransaction, amount: number | undefined): number | undefined =>
+  type === 'refund' && amount !== undefined ? 0 - Math.abs(amount) : amount
+
 /** A row read, with our transaction it is and what in it keeps the deposit from being worked out. */
-const readRow = (row: ReportedRow, own: ReadonlyMap<string | undefined, OwnTransaction>) => {
-  const amount = readAmount(row)
+const readRow = (row: ReportedRow, own: ReadonlyMap<string | undefined, OwnTransaction>, settlementId: string) => {
+  const reportedAmount = readAmount(row)
   const { fee, readable } = readFee(row)
-  const kind = kindOf(amount, row)
+  const reportedKind = kindOf(reportedAmount, row)
   const transactionId = reportedTransactionId(row)
-  const transaction = matchOf(kind, own.get(transactionId))
+
+  const transaction = matchOf(reportedKind, own.get(transactionId))
+  const isElsewhere = transaction?.settlement !== undefined && transaction.settlement.settlementId !== settlementId
+  const amount = transaction ? signedBy(transaction, reportedAmount) : reportedAmount
+  const kind = transaction?.type ?? reportedKind
 
   const obstacles: DepositObstacle[] = []
   if (amount === undefined) obstacles.push('amount')
   else if (transaction && Math.abs(amount) !== transaction.amount) obstacles.push('difference')
-  if (!readable) obstacles.push('fee')
-  if (!transaction && kind === 'unclear') obstacles.push('unclearKind')
+  if (!readable || (kind === 'payment' && fee === undefined)) obstacles.push('fee')
+  if (isElsewhere) obstacles.push('otherSettlement')
+  if (kind === 'unclear') obstacles.push('unclearKind')
   if (hasRefundItems(row)) obstacles.push('refundItems')
   if (hasCommission(row)) obstacles.push('commission')
 
-  return {
-    amount,
-    fee,
-    kind: transaction?.type ?? kind,
-    obstacles,
-    payerName: payerNameOf(row),
-    transaction,
-    transactionId,
-  }
+  return { amount, fee, isElsewhere, kind, obstacles, payerName: payerNameOf(row), transaction, transactionId }
 }
 
 type ReadRow = ReturnType<typeof readRow>
@@ -127,19 +131,14 @@ const hasRepeated = (rows: readonly ReadRow[]): boolean => {
   return new Set(keys).size < keys.length
 }
 
-/** Our transactions among the rows, each once: of rows that repeat one, the first is kept. */
-const matchedOf = (rows: readonly ReadRow[]): MatchedTransaction[] => {
-  const matched = new Map<string, MatchedTransaction>()
-  for (const { amount, fee, payerName, transaction } of rows) {
-    if (!transaction || matched.has(transaction.transactionId)) continue
-    matched.set(transaction.transactionId, {
-      amount,
-      fee,
-      reportedPayerName: transaction.type === 'payment' ? payerName : undefined,
-      transactionId: transaction.transactionId,
-    })
+/** The rows that are our transactions, each once: of rows that repeat one, the first is kept. */
+const ownRowsOf = (rows: readonly ReadRow[]) => {
+  const own = new Map<string, ReadRow & { transaction: OwnTransaction }>()
+  for (const row of rows) {
+    const { transaction } = row
+    if (transaction && !own.has(transaction.transactionId)) own.set(transaction.transactionId, { ...row, transaction })
   }
-  return [...matched.values()]
+  return [...own.values()]
 }
 
 /** An amount that could not be read, or that may be either way, is in the count only. */
@@ -153,9 +152,9 @@ const unknownOf = (rows: readonly ReadRow[]): UnknownTransactions => {
 }
 
 /**
- * What a settlement's report tells: of each of `transactions`, ours that its rows name, and of the rows
- * that are none of ours only their number and sums (KOE-1527). Paytrail's amount is kept also where it
- * differs from ours.
+ * What a settlement's report tells: Paytrail's amount and fee of each of `transactions`, ours that its
+ * rows name, and of the rows that are none of ours only their number and sums (KOE-1527). A transaction
+ * that is in another settlement already is not moved to this one, whose deposit it then leaves unclear.
  *
  * Neither a refund, a fee nor a payer's name has been seen in a real report. So every row that could
  * make the deposit wrong is an obstacle to working it out, rather than a guess: a refund that may be
@@ -163,14 +162,26 @@ const unknownOf = (rows: readonly ReadRow[]): UnknownTransactions => {
  */
 export const readSettlementReport = (
   report: readonly ReportedRow[],
-  transactions: readonly OwnTransaction[]
+  transactions: readonly OwnTransaction[],
+  settlementId: string
 ): SettlementReportContent => {
   const own = new Map<string | undefined, OwnTransaction>(
     transactions.map((transaction) => [transaction.transactionId, transaction])
   )
-  const rows = report.map((row) => readRow(row, own))
+  const rows = report.map((row) => readRow(row, own, settlementId))
   const obstacles = new Set(rows.flatMap((row) => row.obstacles))
   if (hasRepeated(rows)) obstacles.add('repeated')
 
-  return { depositObstacles: [...obstacles], matched: matchedOf(rows), unknown: unknownOf(rows) }
+  const ownRows = ownRowsOf(rows)
+  return {
+    depositObstacles: [...obstacles],
+    settled: ownRows
+      .filter(({ isElsewhere }) => !isElsewhere)
+      .map(({ payerName, transaction: { transactionId, type } }) => ({
+        reportedPayerName: type === 'payment' ? payerName : undefined,
+        transactionId,
+      })),
+    transactions: ownRows.map(({ amount, fee, transaction: { transactionId } }) => ({ amount, fee, transactionId })),
+    unknown: unknownOf(rows),
+  }
 }

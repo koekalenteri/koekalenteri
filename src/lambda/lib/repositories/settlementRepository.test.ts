@@ -36,7 +36,7 @@ const request = {
 const report = {
   depositObstacles: [],
   receivedAt: '2026-12-26T10:01:00.000Z',
-  transactionIds: ['payment-1'],
+  transactions: [{ amount: 4500, fee: 55, transactionId: 'payment-1' }],
   unknownTransactions: { amount: 0, count: 0, fee: 0 },
 } satisfies Partial<JsonSettlementRecord>
 

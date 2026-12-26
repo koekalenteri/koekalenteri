@@ -78,7 +78,7 @@ describe('settlement requests against DynamoDB-local (KOE-1527)', () => {
   const report = {
     depositObstacles: [],
     receivedAt: '2026-12-26T10:01:00.000Z',
-    transactionIds: ['payment-1'],
+    transactions: [{ amount: 4500, fee: 14.4, transactionId: 'payment-1' }, { transactionId: 'payment-2' }],
     unknownTransactions: { amount: -1000, count: 1, fee: 14.4 },
   }
 

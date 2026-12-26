@@ -19,7 +19,7 @@ export const readSettlement = async (organizerId: string, settlementId: string) 
 
 /** What a received report leaves on its settlement. */
 type ReceivedReport = Required<
-  Pick<JsonSettlementRecord, 'depositObstacles' | 'receivedAt' | 'transactionIds' | 'unknownTransactions'>
+  Pick<JsonSettlementRecord, 'depositObstacles' | 'receivedAt' | 'transactions' | 'unknownTransactions'>
 >
 
 /** A settlement with a request of its report in it. */

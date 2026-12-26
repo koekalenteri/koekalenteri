@@ -22,11 +22,23 @@ export interface JsonSettlementRecord {
   requestedAt?: string
   receivedAt?: string
   /** The report's payments and refunds that are ours, once it has been received. */
-  transactionIds?: string[]
+  transactions?: SettlementTransaction[]
   /** The report's other rows, once it has been received. */
   unknownTransactions?: UnknownTransactions
   /** Why the deposit cannot be worked out from the report, once it has been received. Empty when it can. */
   depositObstacles?: DepositObstacle[]
+}
+
+/**
+ * One of our transactions in a settlement, with the numbers Paytrail reported. They are here and not on
+ * the transaction, so that a report received again replaces all of them in one write.
+ */
+export interface SettlementTransaction {
+  transactionId: string
+  /** In cents, negative for a refund. Absent when it could not be read. */
+  amount?: number
+  /** Paytrail's fee in cents, which may have parts of a cent. Absent when it reported none that can be read. */
+  fee?: number
 }
 
 /**
@@ -46,22 +58,17 @@ export interface UnknownTransactions {
  * - `amount`: a row without an amount that can be read
  * - `commission`: a Shop-in-Shop commission, which we never ask for
  * - `difference`: an amount that differs from our own
- * - `fee`: a fee that is there but cannot be read
+ * - `fee`: a payment without a fee (a free one has 0), or a fee that is there but cannot be read
+ * - `otherSettlement`: a payment or refund of ours that was in another settlement first
  * - `refundItems`: a row that lists refunds, which may be rows of their own as well
  * - `repeated`: the same payment or refund on several rows
  * - `unclearKind`: a row that may be either a payment or a refund, and is none of ours
  */
 export type DepositObstacle =
-  'amount' | 'commission' | 'difference' | 'fee' | 'refundItems' | 'repeated' | 'unclearKind'
+  'amount' | 'commission' | 'difference' | 'fee' | 'otherSettlement' | 'refundItems' | 'repeated' | 'unclearKind'
 
-/** The settlement a payment or refund was in, as Paytrail reported it. */
-export interface TransactionSettlement
-  extends Pick<JsonSettlementRecord, 'settledAt' | 'settlementId' | 'settlementReference'> {
-  /** The amount Paytrail reported, in cents: a refund's may be negative. Absent when it could not be read. */
-  amount?: number
-  /** Paytrail's fee in cents, which may have parts of a cent. Absent when it reported none that can be read. */
-  fee?: number
-}
+/** Which settlement a payment or refund was in: the key of its row, which has the numbers. */
+export type TransactionSettlement = Pick<JsonSettlementRecord, 'organizerId' | 'settlementId'>
 
 /** `requested` while the report is waited for; an ask left unanswered is `new` again after a while. */
 export type SettlementStatus = 'new' | 'received' | 'requested'

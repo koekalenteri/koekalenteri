@@ -162,7 +162,9 @@ const noSuchRequest = () => httpError(404, 'No such request')
  * list that names another settlement. A late report is as good as one in time while its request is stored.
  *
  * The transactions are written first and the settlement last, with its request taken: a failure on the way
- * leaves the request open, and the same report then writes the same values again.
+ * leaves the request open, and the same report can come again. A transaction that another settlement takes
+ * in the meantime is such a failure, and the repeat finds it there. Every number is in the last write, so a
+ * settlement never has some of one report and some of another.
  */
 export const receiveSettlementReport = async (
   organizerId: string,
@@ -180,24 +182,20 @@ export const receiveSettlementReport = async (
   }
 
   const reportedIds = new Set(report.map(reportedTransactionId).filter(isDefined))
-  const { depositObstacles, matched, unknown } = readSettlementReport(report, await readTransactions([...reportedIds]))
+  const { depositObstacles, settled, transactions, unknown } = readSettlementReport(
+    report,
+    await readTransactions([...reportedIds]),
+    settlementId
+  )
 
-  const { settledAt, settlementReference } = stored
-  await mapWithConcurrency(
-    matched,
-    TRANSACTION_WRITE_CONCURRENCY,
-    ({ amount, fee, reportedPayerName, transactionId }) =>
-      recordTransactionSettlement(
-        transactionId,
-        { amount, fee, settledAt, settlementId, settlementReference },
-        reportedPayerName
-      )
+  await mapWithConcurrency(settled, TRANSACTION_WRITE_CONCURRENCY, ({ reportedPayerName, transactionId }) =>
+    recordTransactionSettlement(transactionId, { organizerId, settlementId }, reportedPayerName)
   )
 
   const received = await receiveSettlement(organizerId, settlementId, requestId, {
     depositObstacles,
     receivedAt: new Date().toISOString(),
-    transactionIds: matched.map(({ transactionId }) => transactionId),
+    transactions,
     unknownTransactions: unknown,
   })
   if (!received) throw noSuchRequest()
@@ -206,7 +204,7 @@ export const receiveSettlementReport = async (
     depositObstacles,
     organizerId,
     settlementId,
-    transactions: matched.length,
+    transactions: transactions.length,
     unknownTransactions: unknown.count,
   })
 }

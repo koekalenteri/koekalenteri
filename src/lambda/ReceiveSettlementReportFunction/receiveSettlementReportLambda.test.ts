@@ -99,7 +99,12 @@ const transaction = (type: JsonTransaction['type'], transactionId: string, amoun
 const payment = transaction('payment', 'payment-1', 4500)
 const refund = transaction('refund', 'refund-1', 4000)
 
-const settled = { settledAt: '2026-12-02', settlementId: '678', settlementReference: '45667372' }
+/** What the settlement has of ours after `validBody`. */
+const reported = [
+  { amount: 4500, fee: 145, transactionId: 'payment-1' },
+  { amount: -4000, fee: 145, transactionId: 'refund-1' },
+]
+const settled = { organizerId: 'club-1', settlementId: '678' }
 
 describe('receiveSettlementReportLambda (KOE-1527)', () => {
   const spies = {
@@ -146,6 +151,9 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
       .mockImplementation(async (id: string, recorded: TransactionSettlement, reportedPayerName?: string) => {
         const stored = transactions.get(id)
         if (!stored) throw new Error('no such transaction')
+        if (stored.settlement && stored.settlement.settlementId !== recorded.settlementId) {
+          throw new Error('in another settlement')
+        }
         transactions.set(id, {
           ...stored,
           settlement: recorded,
@@ -166,15 +174,54 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
     expect(transactions.get('payment-1')).toEqual({
       ...payment,
       reportedPayerName: 'MAKSAJA MATTI',
-      settlement: { ...settled, amount: 4500, fee: 145 },
+      settlement: settled,
     })
-    expect(transactions.get('refund-1')).toEqual({ ...refund, settlement: { ...settled, amount: -4000, fee: 145 } })
+    expect(transactions.get('refund-1')).toEqual({ ...refund, settlement: settled })
     expect(settlements.get('club-1/678')).toEqual({
       ...settlement,
       depositObstacles: [],
       receivedAt: '2026-12-26T10:00:00.000Z',
-      transactionIds: ['payment-1', 'refund-1'],
+      transactions: reported,
       unknownTransactions: { amount: 1250, count: 1, fee: 145 },
+    })
+  })
+
+  describe('when a payment was in another settlement first', () => {
+    const inOther = {
+      ...payment,
+      reportedPayerName: 'ENSIMMÄINEN',
+      settlement: { organizerId: 'club-1', settlementId: '677' },
+    }
+
+    it('leaves the payment there, and keeps the numbers of this one with the obstacle', async () => {
+      transactions.set('payment-1', inOther)
+
+      await expect(post(validBody)).resolves.toMatchObject({ statusCode: 200 })
+
+      expect(transactions.get('payment-1')).toEqual(inOther)
+      expect(settlements.get('club-1/678')).toMatchObject({
+        depositObstacles: ['otherSettlement'],
+        transactions: reported,
+        unknownTransactions: { count: 1 },
+      })
+    })
+
+    it('stays open when the other one takes the payment on the way, and a repeat finds it there', async () => {
+      mockReadTransactions.mockImplementationOnce(async () => {
+        transactions.set('payment-1', inOther)
+        return [payment, refund]
+      })
+
+      await expect(post(validBody)).resolves.toMatchObject({ statusCode: 500 })
+      expect(transactions.get('payment-1')).toEqual(inOther)
+      expect(settlements.get('club-1/678')).toEqual(waiting)
+
+      await expect(post(validBody)).resolves.toMatchObject({ statusCode: 200 })
+      expect(transactions.get('payment-1')).toEqual(inOther)
+      expect(settlements.get('club-1/678')).toMatchObject({
+        depositObstacles: ['otherSettlement'],
+        transactions: reported,
+      })
     })
   })
 
@@ -219,7 +266,7 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
       ...settlement,
       depositObstacles: [],
       receivedAt: '2026-12-26T10:00:00.000Z',
-      transactionIds: [],
+      transactions: [],
       unknownTransactions: { amount: 0, count: 0, fee: 0 },
     })
   })
@@ -230,7 +277,9 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
     // DynamoDB refuses a batch that names a key twice.
     expect(mockReadTransactions).toHaveBeenCalledWith(['payment-1'])
     expect(settlements.get('club-1/678')?.depositObstacles).toEqual(['difference', 'refundItems', 'repeated'])
-    expect(transactions.get('payment-1')?.settlement).toMatchObject({ amount: 4400 })
+    expect(settlements.get('club-1/678')?.transactions).toEqual([
+      { amount: 4400, fee: 145, transactionId: 'payment-1' },
+    ])
   })
 
   describe('refuses without writing anything', () => {
@@ -323,6 +372,13 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
     })
   })
 
+  // Told apart, the answer would say whether the request is there.
+  it('answers a wrong request id the same way when the rows are of another settlement too', async () => {
+    const result = await post(JSON.stringify([row({ settlementId: 679 })]), { requestId: 'request-2' })
+
+    expect(result).toMatchObject({ body: '"No such request"', statusCode: 404 })
+  })
+
   it('takes a request once: the same callback again changes nothing', async () => {
     await post(validBody)
     const stored = tablesNow()
@@ -358,7 +414,7 @@ describe('receiveSettlementReportLambda (KOE-1527)', () => {
       await expect(post(validBody)).resolves.toMatchObject({ statusCode: 200 })
       expect(transactions.get('payment-1')).toMatchObject({ reportedPayerName: 'MAKSAJA MATTI', settlement: settled })
       expect(transactions.get('refund-1')).toMatchObject({ settlement: settled })
-      expect(settlements.get('club-1/678')).toMatchObject({ transactionIds: ['payment-1', 'refund-1'] })
+      expect(settlements.get('club-1/678')).toMatchObject({ transactions: reported })
     }
   )
 })

@@ -302,13 +302,7 @@ describe('the outcome of a payment against DynamoDB-local', () => {
 
 describe('recordTransactionSettlement against DynamoDB-local (KOE-1527)', () => {
   const client = new CustomDynamoClient('TransactionTable')
-  const settlement = {
-    amount: 5000,
-    fee: 14.4,
-    settledAt: '2026-12-02',
-    settlementId: '678',
-    settlementReference: null,
-  }
+  const settlement = { organizerId: 'club-1', settlementId: '678' }
 
   it('adds the settlement and the reported name to the row, and a repeat without a name keeps both', async () => {
     const payment: JsonPaymentTransaction = {
@@ -332,16 +326,25 @@ describe('recordTransactionSettlement against DynamoDB-local (KOE-1527)', () => 
     ])
   })
 
-  it('stores a settlement without the amount and fee that could not be read', async () => {
+  it('keeps a transaction in the first settlement, also when two are received at once', async () => {
     const transactionId = uniqueId('payment')
     await client.write({ transactionId })
+    const other = { organizerId: 'club-1', settlementId: '679' }
 
-    await recordTransactionSettlement(transactionId, { ...settlement, amount: undefined, fee: undefined }, undefined)
+    const outcomes = await Promise.allSettled([
+      recordTransactionSettlement(transactionId, settlement, 'MAKSAJA MATTI'),
+      recordTransactionSettlement(transactionId, other, 'TOINEN'),
+    ])
 
-    await expect(readTransaction(transactionId)).resolves.toEqual({
-      settlement: { settledAt: '2026-12-02', settlementId: '678', settlementReference: null },
-      transactionId,
+    expect(outcomes.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected'])
+    const [first, second] = outcomes[0].status === 'fulfilled' ? [settlement, other] : [other, settlement]
+    const stored = await readTransaction(transactionId)
+    expect(stored?.settlement).toEqual(first)
+
+    await expect(recordTransactionSettlement(transactionId, second, 'KOLMAS')).rejects.toMatchObject({
+      name: 'ConditionalCheckFailedException',
     })
+    await expect(readTransaction(transactionId)).resolves.toEqual(stored)
   })
 
   it('creates no row where there is none', async () => {

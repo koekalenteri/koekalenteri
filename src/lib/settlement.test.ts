@@ -20,6 +20,9 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
+const readReport = (report: ReturnType<typeof row>[], transactions: Parameters<typeof readSettlementReport>[1]) =>
+  readSettlementReport(report, transactions, '678')
+
 const nothingUnknown = { amount: 0, count: 0, fee: 0 }
 
 describe('settlement (KOE-1527)', () => {
@@ -65,10 +68,15 @@ describe('settlement (KOE-1527)', () => {
         row({ amount: -40, originalTradeReference: 'payment-1', transactionId: 'refund-1' }),
       ]
 
-      expect(readSettlementReport(report, own)).toEqual({
+      expect(readReport(report, own)).toEqual({
         depositObstacles: [],
-        matched: [
-          { amount: 4500, fee: 14.4, reportedPayerName: 'MAKSAJA MATTI', transactionId: 'payment-1' },
+        settled: [
+          { reportedPayerName: 'MAKSAJA MATTI', transactionId: 'payment-1' },
+          { transactionId: 'payment-2' },
+          { transactionId: 'refund-1' },
+        ],
+        transactions: [
+          { amount: 4500, fee: 14.4, transactionId: 'payment-1' },
           { amount: 2555, fee: 14.4, transactionId: 'payment-2' },
           { amount: -4000, fee: 14.4, transactionId: 'refund-1' },
         ],
@@ -76,17 +84,22 @@ describe('settlement (KOE-1527)', () => {
       })
     })
 
-    it("takes a refund of ours for one, also when Paytrail's amount is positive", () => {
+    it("takes a refund of ours for one, and its amount as negative, also when Paytrail's is positive", () => {
       const report = [row({ amount: 40, originalTradeReference: 'payment-1', transactionId: 'refund-1' })]
 
-      expect(readSettlementReport(report, own)).toMatchObject({
+      expect(readReport(report, own)).toMatchObject({
         depositObstacles: [],
-        matched: [{ amount: 4000, transactionId: 'refund-1' }],
+        transactions: [{ amount: -4000, transactionId: 'refund-1' }],
       })
     })
 
     it('reads a report without rows', () => {
-      expect(readSettlementReport([], [])).toEqual({ depositObstacles: [], matched: [], unknown: nothingUnknown })
+      expect(readReport([], [])).toEqual({
+        depositObstacles: [],
+        settled: [],
+        transactions: [],
+        unknown: nothingUnknown,
+      })
     })
 
     // Several of these are off by a fraction as euros times a hundred.
@@ -100,21 +113,45 @@ describe('settlement (KOE-1527)', () => {
       ['45', undefined],
       [null, undefined],
     ])('reads the amount %s as %s cents', (amount, cents) => {
-      expect(readSettlementReport([row({ amount })], own).matched[0].amount).toBe(cents)
+      expect(readReport([row({ amount })], own).transactions[0].amount).toBe(cents)
     })
 
     it.each([
       ['both parts', 0.55, 0.9, 145],
       ['parts that do not add up exactly', 0.1, 0.2, 30],
       ['parts of a cent', 0.12, 0.024, 14.4],
+      ['parts of a cent that do not add up exactly', 0.001, 0.002, 0.3],
       ['one part', 0.55, null, 55],
       ['a free one', 0, 0, 0],
-      ['none', null, undefined, undefined],
     ])('adds up a fee of %s', (_name, paymentMethodFee, paymentMethodCommission, fee) => {
-      const read = readSettlementReport([row({ paymentMethodCommission, paymentMethodFee })], own)
+      const read = readReport([row({ paymentMethodCommission, paymentMethodFee })], own)
 
-      expect(read.matched[0].fee).toBe(fee)
+      expect(read.transactions[0].fee).toBe(fee)
       expect(read.depositObstacles).toEqual([])
+    })
+
+    it('tells a payment without a fee, ours or not, and not a refund without one', () => {
+      const none = { paymentMethodCommission: undefined, paymentMethodFee: null }
+
+      expect(readReport([row(none)], own).transactions[0].fee).toBeUndefined()
+      expect(readReport([row(none)], own).depositObstacles).toEqual(['fee'])
+      expect(readReport([row(none)], []).depositObstacles).toEqual(['fee'])
+      expect(readReport([row({ ...none, amount: 40, transactionId: 'refund-1' })], own).depositObstacles).toEqual([])
+      expect(readReport([row({ ...none, amount: -10 })], []).depositObstacles).toEqual([])
+    })
+
+    it.each([
+      ['fee', { paymentMethodFee: 'x' }],
+      ['commission', { paymentMethodCommission: 'x' }],
+    ])('keeps no part of a fee whose %s cannot be read', (_name, overrides) => {
+      expect(readReport([row(overrides)], own).transactions[0].fee).toBeUndefined()
+    })
+
+    it('adds up fees with parts of a cent exactly', () => {
+      const fees = { paymentMethodCommission: null, paymentMethodFee: 0.001 }
+      const report = ['panel-1', 'panel-2', 'panel-3'].map((transactionId) => row({ ...fees, transactionId }))
+
+      expect(readReport(report, own).unknown.fee).toBe(0.3)
     })
 
     it('keeps of the rows that are not ours only their number and sums', () => {
@@ -124,9 +161,10 @@ describe('settlement (KOE-1527)', () => {
         row({ amount: -10, transactionId: 'panel-2' }),
       ]
 
-      expect(readSettlementReport(report, [])).toEqual({
+      expect(readReport(report, [])).toEqual({
         depositObstacles: [],
-        matched: [],
+        settled: [],
+        transactions: [],
         unknown: { amount: 750, count: 3, fee: 43.2 },
       })
     })
@@ -139,31 +177,57 @@ describe('settlement (KOE-1527)', () => {
       ['refundItems', 'refunds listed on it', { refunditems: [{ amount: -4, stamp: 'stamp-1' }] }],
       ['refundItems', 'refunds listed as text', { refunditems: 'stamp-1:-4,00' }],
       ['commission', 'a Shop-in-Shop commission', { shopInShopCommission: 0.8 }],
+      ['commission', 'a commission given as text', { shopInShopCommission: '0,80' }],
+      ['commission', 'a negative commission', { shopInShopCommission: -0.8 }],
       ['commission', 'the VAT of one', { shopInShopCommissionVatAmount: 0.192 }],
     ])('tells the deposit cannot be computed (%s) of a row with %s, ours or not', (obstacle, _name, overrides) => {
       const report = [row(overrides)]
 
-      expect(readSettlementReport(report, own)).toMatchObject({ depositObstacles: [obstacle], unknown: nothingUnknown })
-      expect(readSettlementReport(report, [])).toMatchObject({
+      expect(readReport(report, own)).toMatchObject({ depositObstacles: [obstacle], unknown: nothingUnknown })
+      expect(readReport(report, [])).toMatchObject({
         depositObstacles: [obstacle],
-        matched: [],
+        transactions: [],
         unknown: { count: 1 },
       })
     })
 
-    it("tells an amount that differs from ours, and keeps Paytrail's", () => {
-      expect(readSettlementReport([row({ amount: 44.99 })], own)).toMatchObject({
+    it.each([
+      ['smaller', 44.99, 4499],
+      ['larger', 45.01, 4501],
+    ])("tells an amount that is %s than ours, and keeps Paytrail's", (_name, amount, cents) => {
+      expect(readReport([row({ amount })], own)).toMatchObject({
         depositObstacles: ['difference'],
-        matched: [{ amount: 4499 }],
+        transactions: [{ amount: cents }],
+      })
+    })
+
+    it('matches a payment that is in this settlement already, received again', () => {
+      const stored = { ...payment, settlement: { organizerId: 'club-1', settlementId: '678' } }
+
+      expect(readReport([row()], [stored])).toMatchObject({
+        depositObstacles: [],
+        settled: [{ transactionId: 'payment-1' }],
+      })
+    })
+
+    it('leaves a payment in the settlement it was in first, and keeps the numbers of this one', () => {
+      const stored = { ...payment, settlement: { organizerId: 'club-1', settlementId: '677' } }
+
+      expect(readReport([row()], [stored])).toEqual({
+        depositObstacles: ['otherSettlement'],
+        settled: [],
+        transactions: [{ amount: 4500, fee: 14.4, transactionId: 'payment-1' }],
+        unknown: nothingUnknown,
       })
     })
 
     it('leaves out of the sum a row that may be a payment or a refund', () => {
       const report = [row({ originalTradeReference: 'sale-1', transactionId: 'panel-1' })]
 
-      expect(readSettlementReport(report, own)).toEqual({
+      expect(readReport(report, own)).toEqual({
         depositObstacles: ['unclearKind'],
-        matched: [],
+        settled: [],
+        transactions: [],
         unknown: { amount: 0, count: 1, fee: 14.4 },
       })
     })
@@ -175,35 +239,45 @@ describe('settlement (KOE-1527)', () => {
     ])(
       "does not take a refund %s for our payment by the payment's id",
       (_name, overrides, depositObstacles, amount) => {
-        const read = readSettlementReport([row(), row(overrides)], own)
+        const read = readReport([row(), row(overrides)], own)
 
         expect(read).toMatchObject({ depositObstacles, unknown: { amount, count: 1 } })
-        expect(read.matched).toEqual([expect.objectContaining({ amount: 4500, transactionId: 'payment-1' })])
+        expect(read.transactions).toEqual([expect.objectContaining({ amount: 4500, transactionId: 'payment-1' })])
       }
     )
 
     it('tells a payment or refund that is on two rows, and keeps the first of ours', () => {
-      expect(readSettlementReport([row(), row({ payerName: 'TOINEN' })], own)).toMatchObject({
+      expect(readReport([row(), row({ payerName: 'TOINEN' })], own)).toMatchObject({
         depositObstacles: ['repeated'],
-        matched: [{ reportedPayerName: 'MAKSAJA MATTI', transactionId: 'payment-1' }],
+        settled: [{ reportedPayerName: 'MAKSAJA MATTI', transactionId: 'payment-1' }],
+        transactions: [{ transactionId: 'payment-1' }],
         unknown: nothingUnknown,
       })
-      expect(readSettlementReport([row(), row()], [])).toMatchObject({
+      expect(readReport([row(), row()], [])).toMatchObject({
         depositObstacles: ['repeated'],
         unknown: { count: 2 },
+      })
+    })
+
+    it('tells our refund that is on two rows, once negative and once positive', () => {
+      const report = [-40, 40].map((amount) => row({ amount, transactionId: 'refund-1' }))
+
+      expect(readReport(report, own)).toMatchObject({
+        depositObstacles: ['repeated'],
+        transactions: [{ amount: -4000 }],
       })
     })
 
     it('does not take two rows without an id for the same one', () => {
       const report = [row({ transactionId: null }), row({ transactionId: null })]
 
-      expect(readSettlementReport(report, own).depositObstacles).toEqual([])
+      expect(readReport(report, own).depositObstacles).toEqual([])
     })
 
     it('tells each obstacle once', () => {
       const report = [row({ amount: null }), row({ amount: null, paymentMethodFee: 'x', transactionId: 'payment-2' })]
 
-      expect(readSettlementReport(report, own).depositObstacles).toEqual(['amount', 'fee'])
+      expect(readReport(report, own).depositObstacles).toEqual(['amount', 'fee'])
     })
   })
 })

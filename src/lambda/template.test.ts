@@ -259,6 +259,17 @@ describe('template', () => {
     expect(apiEvents).toContainEqual({ route: `POST ${path}`, signedIn: false })
   })
 
+  // A data trace logs the bodies, and a settlement report has the payers' names. At INFO the execution
+  // log has the path, and with it the single-use id that lets a settlement report in (KOE-1527).
+  it('logs no request bodies, and no path of a settlement report', () => {
+    expect(methodSettings.filter(({ settings }) => !/^ {10}DataTraceEnabled: false$/m.test(settings))).toEqual([])
+
+    const route = 'POST /payment/settlement/{organizerId}/{settlementId}/{requestId}'
+    expect(methodSettings.filter(({ method }) => method === route)).toEqual([
+      { method: route, settings: expect.stringMatching(/^ {10}LoggingLevel: ERROR$/m) },
+    ])
+  })
+
   it('has no usage plan or API key', () => {
     expect(template).not.toMatch(/usageplan|api-?key/i)
   })

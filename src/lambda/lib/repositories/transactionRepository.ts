@@ -61,7 +61,8 @@ export const readPaymentTransactions = async (transactionIds: string[]) =>
 
 /**
  * Stores which settlement the transaction was in and, when Paytrail told one, the payer's name (KOE-1527).
- * Nothing else of the row is written, and no row is created: rejects when there is none.
+ * Nothing else of the row is written, and no row is created. A transaction stays in the settlement it was
+ * in first: rejects when that is another one, and when there is no row.
  */
 export const recordTransactionSettlement = async (
   transactionId: string,
@@ -72,7 +73,12 @@ export const recordTransactionSettlement = async (
     { transactionId },
     { set: { settlement, ...(reportedPayerName ? { reportedPayerName } : {}) } },
     undefined,
-    { expression: 'attribute_exists(transactionId)' }
+    {
+      expression:
+        'attribute_exists(transactionId) AND (attribute_not_exists(#settlement) OR #settlement.settlementId = :settlementId)',
+      names: { '#settlement': 'settlement' },
+      values: { ':settlementId': settlement.settlementId },
+    }
   )
 }
 

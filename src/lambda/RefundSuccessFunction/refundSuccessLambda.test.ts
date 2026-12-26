@@ -407,7 +407,7 @@ describe('refundSuccessLambda', () => {
       ...mockTransaction,
       payerName: 'Maija Maksaja',
       reportedPayerName: 'MAKSAJA MATTI',
-      settlement: { settledAt: '2026-02-03', settlementId: '678', settlementReference: null },
+      settlement: { organizerId: 'club-1', settlementId: '678' },
     })
 
     await refundSuccessLambda(event)
