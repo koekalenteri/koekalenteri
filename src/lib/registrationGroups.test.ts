@@ -1,6 +1,5 @@
 import type { DayKey, DogEvent, JsonRegistration, OwnClass, RegistrationGroupMove } from '../types'
 import type { FormatOwner } from './event'
-import { legacyDayValue } from '../test-utils/finnishDays'
 import { GROUP_KEY_CANCELLED } from './registration'
 import {
   applyRegistrationGroupMoves,
@@ -539,16 +538,11 @@ describe('normalizeRegistrationGroups', () => {
 // (eventRegistrationDateKey) names the group '2026-08-15-ap' (KOE-1541).
 describe('a start stored with the UTC day key', () => {
   const HELSINKI_KEY = '2026-08-15-ap'
-  const HELSINKI_GROUP = { date: legacyDayValue('2026-08-14T21:00:00.000Z'), key: HELSINKI_KEY, time: 'ap' as const }
+  const HELSINKI_GROUP = { date: '2026-08-15' as const, key: HELSINKI_KEY, time: 'ap' as const }
 
-  const start = (
-    id: string,
-    number: number,
-    key = '2026-08-14-ap',
-    date = legacyDayValue('2026-08-14T21:00:00.000Z')
-  ) => ({
+  const start = (id: string, number: number, key = '2026-08-14-ap') => ({
     ...registration(id, number),
-    group: { date, key, number, time: 'ap' as const },
+    group: { date: HELSINKI_GROUP.date, key, number, time: 'ap' as const },
   })
   const reserve = (id: string) => registration(id, 1)
 
@@ -605,32 +599,6 @@ describe('a start stored with the UTC day key', () => {
     expect(result.items.map((item) => item.id)).toEqual(['c', 'a', 'b'])
   })
 
-  it('treats two instants of the same Helsinki day and time as one group', () => {
-    const result = applyRegistrationGroupMoves(
-      [start('a', 1), start('b', 2, HELSINKI_KEY, legacyDayValue('2026-08-15T00:00:00.000Z')), reserve('c')],
-      [{ group: HELSINKI_GROUP, id: 'c' }],
-      NOWT
-    )
-
-    expect(result.invalid).toEqual([])
-    expect(result.items.map((item) => [item.id, item.group?.number])).toEqual([
-      ['a', 1],
-      ['b', 2],
-      ['c', 3],
-    ])
-  })
-
-  it('accepts as the anchor a start whose date is another instant of the same day', () => {
-    const result = applyRegistrationGroupMoves(
-      [start('a', 1), start('b', 2, HELSINKI_KEY, legacyDayValue('2026-08-15T00:00:00.000Z')), reserve('c')],
-      [{ beforeId: 'b', group: HELSINKI_GROUP, id: 'c' }],
-      NOWT
-    )
-
-    expect(result.invalid).toEqual([])
-    expect(result.items.map((item) => item.id)).toEqual(['a', 'c', 'b'])
-  })
-
   it('still rejects an anchor of another time on the same day', () => {
     const other = {
       ...start('x', 1),
@@ -653,7 +621,7 @@ describe('a start stored with the UTC day key', () => {
   it('keeps the key of a start without a time, and a cancelled entry in the cancelled group', () => {
     const noTime = {
       ...registration('n', 1),
-      group: { date: legacyDayValue('2026-08-14T21:00:00.000Z'), key: 'x-key', number: 1 },
+      group: { date: '2026-08-15' as const, key: 'x-key', number: 1 },
     }
     const cancelled = { ...start('k', 1), cancelled: true }
 

@@ -15,7 +15,7 @@ const event: Pick<JsonConfirmedEvent, 'cost' | 'costMember' | 'entryStartDate'> 
     ],
   },
   costMember: undefined,
-  entryStartDate: legacyDayValue('2021-02-01T00:00:00.000Z'),
+  entryStartDate: '2021-02-01',
 }
 
 const existing = (): JsonRegistration => JSON.parse(JSON.stringify(registrationWithStaticDates))
@@ -112,7 +112,7 @@ describe('getRegistrationChanges', () => {
   })
 
   it('shows the chosen days as the participant sees them', () => {
-    expect(changesOf({ dates: [{ date: legacyDayValue('2021-02-11T00:00:00.000Z'), time: 'ip' }] })).toEqual(
+    expect(changesOf({ dates: [{ date: '2021-02-11', time: 'ip' }] })).toEqual(
       expect.objectContaining({
         changes: [
           {
@@ -174,7 +174,7 @@ describe('getRegistrationChanges', () => {
       results: [
         {
           class: 'ALO',
-          date: legacyDayValue('2020-08-15T00:00:00.000Z'),
+          date: '2020-08-15' as const,
           id: 'r1',
           judge: 'Tuomari Testi',
           location: 'Hyvinkää',
@@ -183,7 +183,7 @@ describe('getRegistrationChanges', () => {
         },
         {
           class: 'ALO',
-          date: legacyDayValue('2020-09-05T00:00:00.000Z'),
+          date: '2020-09-05' as const,
           id: 'r2',
           judge: '',
           location: 'Lahti',

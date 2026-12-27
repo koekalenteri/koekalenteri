@@ -4,7 +4,6 @@ import { describeInTimeZone } from '../test-utils/timeZone'
 import {
   addDays,
   addMonths,
-  calendarDayOf,
   dayEnd,
   dayEndOf,
   dayOf,
@@ -17,6 +16,7 @@ import {
   hasCalendarDay,
   hasLocalDay,
   isDayKey,
+  klDay,
   latestDayMonthsBefore,
   legacyStoredDay,
   legacyStoredEventDay,
@@ -28,7 +28,6 @@ import {
   monthsBetween,
   pickedDayOf,
   sameDay,
-  shiftDays,
   storedEventDayOf,
   TIME_ZONE,
   toDayKey,
@@ -293,43 +292,6 @@ for (const hostZone of HOST_ZONES) {
     describe('dayParts', () => {
       it('splits the key into its numbers', () => {
         expect(dayParts(toDayKey(2026, 3, 9))).toEqual({ day: 9, month: 3, year: 2026 })
-      })
-    })
-
-    describe('shiftDays', () => {
-      it.each([
-        { days: 0, expected: '2026-03-26T22:00:00.000Z', from: '2026-03-26T22:00:00.000Z', name: 'zero days' },
-        { days: 169, expected: '2026-10-30T22:00:00.000Z', from: '2026-05-14T21:00:00.000Z', name: 'into winter time' },
-        { days: 90, expected: '2026-05-15T21:00:00.000Z', from: '2026-02-14T22:00:00.000Z', name: 'into summer time' },
-        {
-          days: -1,
-          expected: '2026-03-28T22:00:00.000Z',
-          from: '2026-03-29T21:00:00.000Z',
-          name: 'backwards over the change',
-        },
-        {
-          days: 1,
-          expected: '2026-03-29T20:59:59.999Z',
-          from: '2026-03-28T21:59:59.999Z',
-          name: 'the end of a day onto the 23-hour day',
-        },
-        {
-          days: 1,
-          expected: '2026-10-25T21:59:59.999Z',
-          from: '2026-10-24T20:59:59.999Z',
-          name: 'the end of a day onto the 25-hour day',
-        },
-      ])('keeps the Finnish wall clock: $name', ({ days, expected, from }) => {
-        const shifted = shiftDays(instant(from), days, TIME_ZONE)
-        expect(shifted.toISOString()).toBe(expected)
-        expect(shifted.constructor).toBe(Date)
-      })
-
-      it('keeps the wall clock of another zone when asked to', () => {
-        // 18:00 in New York the evening before its clocks go forward, moved a day: still 18:00.
-        expect(shiftDays(instant('2026-03-07T23:00:00.000Z'), 1, 'America/New_York').toISOString()).toBe(
-          '2026-03-08T22:00:00.000Z'
-        )
       })
     })
   })
@@ -659,8 +621,6 @@ for (const hostZone of HOST_ZONES) {
         ['an instant with an offset', '2021-01-01T00:30:00+02:00', '2021-01-01'],
         ['an instant without seconds', '2018-06-19T04:06Z', '2018-06-19'],
       ])('reads %s as its Finnish day', (_name, value, expected) => {
-        expect(calendarDayOf(value, TIME_ZONE)).toBe(expected)
-        // The migrations' own reading, which keeps every one of these forms (KOE-1547).
         expect(legacyStoredDay(value, TIME_ZONE)).toBe(expected)
       })
 
@@ -685,7 +645,6 @@ for (const hostZone of HOST_ZONES) {
         ['a day written out', 'March 7, 2021'],
         ['text', 'tomorrow'],
       ])('reads %s as no day, without throwing', (_name, value) => {
-        expect(calendarDayOf(value, TIME_ZONE)).toBeUndefined()
         expect(localCalendarDayOf(value)).toBeUndefined()
         expect(legacyStoredDay(value, TIME_ZONE)).toBeUndefined()
       })
@@ -693,14 +652,29 @@ for (const hostZone of HOST_ZONES) {
       // The empty date's instants are no instants of an accepted day to begin with; an instant whose own
       // date is accepted can still fall on a day in Finland that is not, and is no day either.
       it('reads an instant that falls outside the accepted years in Finland as no day', () => {
-        expect(calendarDayOf('9899-12-31T23:00:00.000Z', TIME_ZONE)).toBeUndefined()
-        expect(calendarDayOf('9899-12-31T20:00:00.000Z', TIME_ZONE)).toBe('9899-12-31')
+        expect(legacyStoredDay('9899-12-31T23:00:00.000Z', TIME_ZONE)).toBeUndefined()
+        expect(legacyStoredDay('9899-12-31T20:00:00.000Z', TIME_ZONE)).toBe('9899-12-31')
       })
 
       it("reads an instant as the day it shows in the browser's zone for what this browser stored", () => {
         const midnight = new Date(2021, 0, 1)
         expect(localCalendarDayOf(midnight.toISOString())).toBe('2021-01-01')
         expect(localCalendarDayOf('2021-01-01T00:00:00')).toBe('2021-01-01')
+      })
+    })
+
+    // Kennelliitto writes Finnish local time without a zone: the day is the one written.
+    describe('the day of a Kennelliitto stamp', () => {
+      it.each([
+        ['a stamp', '2026-09-26T00:00:00', '2026-09-26'],
+        ['a stamp late in the day', '2026-09-26T23:59:59', '2026-09-26'],
+        ['a bare day', '2026-09-26', '2026-09-26'],
+        ['its empty date', '0001-01-01T00:00:00', undefined],
+        ['an empty text', '', undefined],
+        ['null', null, undefined],
+        ['no value', undefined, undefined],
+      ])('is, for %s, the day written in it', (_name, stamp, expected) => {
+        expect(klDay(stamp)).toBe(expected)
       })
     })
 

@@ -3,6 +3,7 @@ import type {
   CostResult,
   CostStrategy,
   CustomCost,
+  DayKey,
   DogEventCost,
   DogEventCostKey,
   DogEventCostSegment,
@@ -20,10 +21,9 @@ import { isDuplicatePayment, isMember, isReturnedReserve } from './registration'
 
 /**
  * The first moment of the Finnish day `days` days from the one the entry starts on, or undefined for
- * an entry start with no day. The entry start is a day key as stored (KOE-1547), or the instant a form
- * or a row stored before that holds.
+ * an entry start with no day.
  */
-const entryDayStart = (entryStartDate: Date | string, days: number): Date | undefined => {
+const entryDayStart = (entryStartDate: DayKey, days: number): Date | undefined => {
   const day = storedDayKey(entryStartDate)
   return day ? dayStart(addDays(day, days), TIME_ZONE) : undefined
 }
@@ -32,10 +32,10 @@ const entryDayStart = (entryStartDate: Date | string, days: number): Date | unde
  * The moment the early-bird price ends: the start of the Finnish day `days - 1` days after the entry
  * opens, as the rate is decided against a registration's own moment (`isApplicable`).
  */
-const earlyBirdEndDate = (entryStartDate: Date | string, days: number) => entryDayStart(entryStartDate, days - 1)
+const earlyBirdEndDate = (entryStartDate: DayKey, days: number) => entryDayStart(entryStartDate, days - 1)
 
-/** An event's entry start in any form a reader holds it: a stored key or instant, or the browser's Date. */
-type EntryStartHolder = { entryStartDate?: Date | string }
+/** What the early-bird rate reads of an event: the day its entry starts. */
+type EntryStartHolder = { entryStartDate?: DayKey }
 
 /**
  * Whether the price has an early-bird rate that applies to anyone: one that counts no days (the add

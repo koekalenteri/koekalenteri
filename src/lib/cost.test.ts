@@ -1,6 +1,7 @@
+import type { DayFixture } from '../test-utils/finnishDays'
 import type { BreedCode, DayKey } from '../types'
 import type { DogEventCost, DogEventCostSegment, MinimalEventForCost, MinimalRegistrationForCost } from '../types/Cost'
-import { legacyDayValue, startOfFinnishDay } from '../test-utils/finnishDays'
+import { startOfFinnishDay } from '../test-utils/finnishDays'
 import {
   additionalCost,
   calculateCost,
@@ -273,14 +274,10 @@ describe('getEarlyBirdEndDate', () => {
     ).toBeUndefined()
   })
 
-  // The start of the Finnish day the entry opened plus (days - 1), whatever form the day is held in.
-  it.each([
-    ['a stored day key', '2026-01-01' as const],
-    ['the Date the browser holds', new Date('2025-12-31T22:00:00.000Z')],
-    ['a UTC midnight, read as its Finnish day', new Date('2026-01-01T00:00:00.000Z')],
-  ])('should return the end date as entryStartDate + (days - 1), from %s', (_name, entryStartDate) => {
+  // The start of the Finnish day the entry opened plus (days - 1).
+  it('should return the end date as entryStartDate + (days - 1)', () => {
     const result = getEarlyBirdEndDate(
-      { entryStartDate },
+      { entryStartDate: '2026-01-01' },
       {
         earlyBird: { cost: 40, days: 5 },
       }
@@ -292,7 +289,7 @@ describe('getEarlyBirdEndDate', () => {
     // 27.3.2026 00:00 Finnish time plus four Finnish days is 31.3. 00:00, 21:00Z in summer time; a
     // 24-hour step in the lambda's zone (UTC) gave 22:00Z, an hour into the last day.
     const result = getEarlyBirdEndDate(
-      { entryStartDate: legacyDayValue('2026-03-26T22:00:00.000Z') },
+      { entryStartDate: '2026-03-27' },
       {
         earlyBird: { cost: 40, days: 5 },
       }
@@ -308,16 +305,6 @@ describe('getEarlyBirdEndDate', () => {
       }
     )
     expect(result?.toISOString()).toBe('2025-12-31T22:00:00.000Z')
-  })
-
-  it('should work when entryStartDate is the instant a row stored before KOE-1547 holds', () => {
-    const result = getEarlyBirdEndDate(
-      { entryStartDate: legacyDayValue('2025-12-31T22:00:00.000Z') },
-      {
-        earlyBird: { cost: 40, days: 3 },
-      }
-    )
-    expect(result?.toISOString()).toBe('2026-01-02T22:00:00.000Z')
   })
 })
 
@@ -395,7 +382,7 @@ describe('calculateCost', () => {
   })
 
   it('should work with new costs', () => {
-    const cost = { normal: 10 }
+    const cost = { normal: 10 } satisfies DayFixture
     const event = { cost, entryStartDate: todayKey() }
     const registration = makeRegistration(false, false)
     expect(calculateCost(event, registration)).toEqual({
@@ -547,7 +534,7 @@ describe('calculateCost', () => {
     })
   })
 
-  it('should use early bird cost when applicable with string dates', () => {
+  it('should use early bird cost when applicable to a stored registration', () => {
     const startDate = todayKey()
     const earlyDate = startOfFinnishDay(startDate)
     const event = {
@@ -555,7 +542,7 @@ describe('calculateCost', () => {
         earlyBird: { cost: 40, days: 5 },
         normal: 50,
       },
-      entryStartDate: legacyDayValue(earlyDate.toISOString()),
+      entryStartDate: startDate,
     }
     const registration = {
       ...makeRegistration(false, false, '110', undefined, earlyDate),
@@ -589,7 +576,7 @@ describe('getCostSegmentNameOptions', () => {
     earlyBird: { cost: 30, days: 3 },
     normal: 40,
   }
-  const event = { entryStartDate: '2021-02-01' }
+  const event = { entryStartDate: '2021-02-01' } satisfies DayFixture
 
   it('names a custom fee in the given language, falling back to Finnish', () => {
     expect(getCostSegmentNameOptions('custom', cost, event, undefined, 'en')).toEqual({ name: 'Junior fee' })

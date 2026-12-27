@@ -353,8 +353,8 @@ test('getStartList reads the dogs and the placements of the rows (KOE-1546, KOE-
     JSON.stringify([
       {
         breeder: 'b',
-        dog: { dob: '2020-02-02T22:00:00.000Z', name: 'Hukka', regNo: 'FI1/20', results: [] },
-        group: { date: '2026-09-11T21:00:00.000Z', key: '2026-09-12-ap', number: 1, time: 'ap' },
+        dog: { dob: '2020-02-03', name: 'Hukka', regNo: 'FI1/20', results: [] },
+        group: { date: '2026-09-12', key: '2026-09-12-ap', number: 1, time: 'ap' },
         handler: 'h',
         owner: 'o',
       },
@@ -365,7 +365,6 @@ test('getStartList reads the dogs and the placements of the rows (KOE-1546, KOE-
   const { participants, version } = await getStartList('test-id')
 
   expect(version).toBe(7)
-  // An instant from before the birth date was a day key is read as its Finnish day.
   expect(participants[0].dog.dob).toBe('2020-02-03')
   expect(participants[0].group).toEqual({
     date: '2026-09-12',

@@ -584,7 +584,7 @@ export interface JsonDuplicatePaymentEntry extends Omit<DuplicatePaymentEntry, '
 
 /** The public row's group: the number is withheld until the class's start numbers are published. */
 export type JsonPublicRegistrationGroup = Omit<JsonRegistrationGroup, 'number'> & { number?: number }
-export type PublicRegistrationGroup = Omit<RegistrationGroup, 'number'> & { number?: number }
+type PublicRegistrationGroup = Omit<RegistrationGroup, 'number'> & { number?: number }
 
 export type RegistrationGroupInfo = Pick<Registration, 'eventId' | 'id' | 'group' | 'cancelled' | 'cancelReason'>
 export type JsonRegistrationGroupInfo = Pick<

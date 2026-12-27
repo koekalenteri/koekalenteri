@@ -1,7 +1,12 @@
 import type { JsonAuditRecord, JsonDogEvent, JsonRegistration, JsonUser, KcState, Patch, User } from '../types'
+import { eventWithStaticDates } from '../__mockData__/events'
+import { registrationWithStaticDates } from '../__mockData__/registrations'
 import { legacyDayValue } from '../test-utils/finnishDays'
 import { describeInTimeZone } from '../test-utils/timeZone'
-import { isDayKey, TIME_ZONE } from './day'
+import { TIME_ZONE } from './day'
+import { validate } from './schema/common'
+import { eventBodySchema } from './schema/event'
+import { holdsOnlyDayKeys } from './storedDays'
 import {
   arrayOf,
   converter,
@@ -11,11 +16,10 @@ import {
   toCollection,
   toDog,
   toDogEvent,
-  toEventKcIdChoice,
-  toEventStatsItem,
   toPublicRegistration,
   toRegistration,
   toStoredDog,
+  toStoredDogEvent,
   toStoredManualTestResult,
   toStoredRegistration,
   toUser,
@@ -30,6 +34,10 @@ const stamps = {
   modifiedAt: '2026-01-03T10:00:00.000Z',
   modifiedBy: 'seed',
 }
+
+/** Rows as the wire and the browser's storage hold them. */
+const storedEvent: JsonDogEvent = JSON.parse(JSON.stringify(eventWithStaticDates))
+const storedRegistration: JsonRegistration = JSON.parse(JSON.stringify(registrationWithStaticDates))
 
 describe('wire', () => {
   describe('converter', () => {
@@ -110,8 +118,8 @@ describe('wire', () => {
     it("reads a start list row's dog dates and placement as day keys", () => {
       const row = toPublicRegistration({
         breeder: 'b',
-        dog: { dob: legacyDayValue('2020-02-02T22:00:00.000Z'), regNo: 'FI1/20' },
-        group: { date: legacyDayValue('2026-09-11T21:00:00.000Z'), key: '2026-09-12', number: 1 },
+        dog: { dob: '2020-02-03', regNo: 'FI1/20' },
+        group: { date: '2026-09-12', key: '2026-09-12', number: 1 },
         handler: 'h',
         owner: 'o',
       })
@@ -120,56 +128,37 @@ describe('wire', () => {
       expect(row.group).toEqual({ date: '2026-09-12', key: '2026-09-12', number: 1 })
     })
 
-    // KOE-1547: the server stores and sends an event's days, a registration's days and a group's day as
-    // keys, and the model holds them as keys in every host zone. A row not yet migrated sends the Finnish
-    // midnight it holds, which the model holds as its day.
+    // The server sends keys (KOE-1547), and an instant it might still send names no day the browser reads
+    // (KOE-1587): it is passed on as it came, or left out where the model holds none.
     for (const zone of [TIME_ZONE, 'America/New_York', 'Asia/Tokyo']) {
       describeInTimeZone(zone, () => {
-        it('holds a day key as it is, and the Finnish midnight a row not yet migrated holds as its day', () => {
+        it('holds a day key from the server as the key', () => {
           const event = toDogEvent({
             classes: [{ class: 'ALO', date: '2026-05-20' }],
             dates: [{ date: '2026-05-20', time: 'ap' }],
             endDate: '2026-05-21',
             entryEndDate: '2026-05-10',
-            startDate: legacyDayValue('2026-05-19T21:00:00.000Z'),
+            startDate: '2026-05-20',
           })
-          const group = toRegistration({ group: { date: '2026-05-20', key: '2026-05-20-ap', number: 1, time: 'ap' } })
+          const registration = toRegistration({
+            group: { date: '2026-05-20', key: '2026-05-20-ap', number: 1, time: 'ap' },
+          })
 
-          expect(event.startDate).toBe('2026-05-20')
-          expect(event.endDate).toBe('2026-05-21')
-          expect(event.entryEndDate).toBe('2026-05-10')
-          expect(event.classes?.[0].date).toBe('2026-05-20')
-          expect(event.dates?.[0].date).toBe('2026-05-20')
-          expect(group.group?.date).toBe('2026-05-20')
+          expect(event).toEqual({
+            classes: [{ class: 'ALO', date: '2026-05-20' }],
+            dates: [{ date: '2026-05-20', time: 'ap' }],
+            endDate: '2026-05-21',
+            entryEndDate: '2026-05-10',
+            startDate: '2026-05-20',
+          })
+          expect(registration.group?.date).toBe('2026-05-20')
         })
-      })
-    }
 
-    // KOE-1547 part 2: the browser model holds the days as the keys the server sends, so the bodies it
-    // sends back are keys. A row not yet migrated, or a value this browser cached before, holds an
-    // instant: it is read as the day the migration writes, an hour-off midnight and end of day included.
-    for (const zone of [TIME_ZONE, 'America/New_York', 'Asia/Tokyo']) {
-      describeInTimeZone(zone, () => {
-        it('holds a day key as the key, and an instant as the day the migration writes', () => {
-          const event = toDogEvent({
-            classes: [{ class: 'ALO', date: '2026-11-07' }],
-            dates: [{ date: legacyDayValue('2026-11-06T21:00:00.000Z'), time: 'ap' }],
-            endDate: '2026-11-08',
-            entryEndDate: legacyDayValue('2026-09-27T21:59:59.999Z'),
-            startDate: legacyDayValue('2026-11-06T21:00:00.000Z'),
-          })
-          const draft = toStoredRegistration({
-            dates: [{ date: legacyDayValue('2026-11-06T22:00:00.000Z'), time: 'ap' }],
-          })
+        it('does not read an instant from the server as a day', () => {
+          const instant = legacyDayValue('2026-05-19T21:00:00.000Z')
 
-          expect(JSON.parse(JSON.stringify(event))).toMatchObject({
-            classes: [{ class: 'ALO', date: '2026-11-07' }],
-            dates: [{ date: '2026-11-07', time: 'ap' }],
-            endDate: '2026-11-08',
-            entryEndDate: '2026-09-27',
-            startDate: '2026-11-07',
-          })
-          expect(JSON.parse(JSON.stringify(draft))).toEqual({ dates: [{ date: '2026-11-07', time: 'ap' }] })
+          expect(toDogEvent({ startDate: instant }).startDate).toBe(instant)
+          expect(toDog({ dob: instant, regNo: 'FI1/21' }).dob).toBeUndefined()
         })
       })
     }
@@ -195,13 +184,9 @@ describe('wire', () => {
       expect(event.kcEvent && 'endDate' in event.kcEvent).toBe(false)
     })
 
-    it("makes an event's Kennelliitto state a Date, and a stats row's day its key", () => {
+    it("makes an event's Kennelliitto state a Date", () => {
       const event = toDogEvent({ kcState: { code: 1253, name: 'Luovutettu', readAt: '2026-09-13T08:00:00.000Z' } })
       expect(event.kcState).toEqual({ code: 1253, name: 'Luovutettu', readAt: new Date('2026-09-13T08:00:00.000Z') })
-
-      const row = toEventStatsItem({ date: '2026-09-11T21:00:00.000Z', PK: 'ORG#1', SK: '2026-09-12#e1' })
-      // A row stored before KOE-1547 holds the Finnish midnight of its day.
-      expect(row.date).toBe('2026-09-12')
     })
 
     it('reads a day key list as the strings they are', () => {
@@ -231,40 +216,8 @@ describe('wire', () => {
       expect(timestamp('2026-05-01T08:00:00.000Z')).toEqual(new Date('2026-05-01T08:00:00.000Z'))
     })
 
-    /**
-     * Kennelliitto writes its stamps without a zone; read as the browser's local time, a browser east
-     * of Finland would see the evening before. Run in two zones, so the rule is checked whatever zone
-     * the machine is in and the result is seen not to depend on it.
-     */
-    const finnishLocalCases = () => {
-      it("reads Kennelliitto's zone-less stamps of a trial as the days they name", () => {
-        const choice = toEventKcIdChoice({
-          classes: [],
-          endDate: legacyDayValue('0001-01-01T00:00:00'),
-          entryEndDate: legacyDayValue('2026-06-07T00:00:00'),
-          entryStartDate: '2026-05-17',
-          eventType: 'NOME-B',
-          kcGuid: null,
-          name: 'n',
-          organizer: 'o',
-          startDate: legacyDayValue('2026-06-28T00:00:00'),
-        })
-
-        expect(choice.startDate).toBe('2026-06-28')
-        expect(choice.entryEndDate).toBe('2026-06-07')
-        expect(choice.entryStartDate).toBe('2026-05-17')
-        // Kennelliitto's "no end" is the year 1, which is no day: it stays as sent, and the search's
-        // normalizer (normalizeEventKcIdChoice) takes the start for it.
-        expect(choice.endDate).toBe('0001-01-01T00:00:00')
-        expect(isDayKey(choice.endDate)).toBe(false)
-      })
-    }
-
-    describeInTimeZone('Asia/Tokyo', finnishLocalCases)
-    describeInTimeZone('Pacific/Pago_Pago', finnishLocalCases)
-
-    // A dog's dates are days (KOE-1548), read from every form they were stored in. What the server sends
-    // reads an instant as its Finnish day; what this browser stored, as the day its picker showed.
+    // A dog's dates are days (KOE-1548), which the server sends as keys. What this browser stored may
+    // hold an instant, which is read as the day its picker showed.
     const result = (date: string) => ({
       class: 'ALO',
       date: legacyDayValue(date),
@@ -273,14 +226,14 @@ describe('wire', () => {
       result: 'ALO1',
       type: 'NOME-B',
     })
-    const tokyoMidnight = '2020-12-31T15:00:00.000Z' // 1.1.2021 00:00 in Tokyo, 31.12.2020 17:00 in Finland
 
     for (const zone of [TIME_ZONE, 'America/New_York', 'Asia/Tokyo']) {
       describeInTimeZone(zone, () => {
         it.each([
-          ['a day key', '2021-01-01', '2021-01-01'],
-          ["Kennelliitto's stamp", '2021-01-01T00:00:00', '2021-01-01'],
-          ['an instant, as its Finnish day', tokyoMidnight, '2020-12-31'],
+          ['a day key as the day', '2021-01-01', '2021-01-01'],
+          ["Kennelliitto's stamp as no day", '2021-01-01T00:00:00', undefined],
+          ['an instant as no day', '2020-12-31T22:00:00.000Z', undefined],
+          ['an empty date as no day', '', undefined],
         ])("reads a dog's dates from the server, %s", (_name, value, expected) => {
           const dog = toDog({ dob: legacyDayValue(value), regNo: 'FI1/21', results: [result(value)] })
           const registration = toRegistration({
@@ -290,17 +243,77 @@ describe('wire', () => {
             results: [{ ...result(value), id: 'm1' }],
           })
 
-          expect([dog.dob, dog.results[0].date]).toEqual([expected, expected])
-          expect(registration.dog?.dob).toBe(expected)
+          expect([dog.dob, registration.dog?.dob]).toEqual([expected, expected])
+          expect(dog.results[0].date).toBe(expected)
           expect(registration.dog?.results[0].date).toBe(expected)
           expect(registration.qualifyingResults?.[0].date).toBe(expected)
           expect(registration.results?.[0].date).toBe(expected)
         })
 
+        // An event's or an entry's day was stored as a moment of it, some an hour off (KOE-1547).
+        it("puts every day of an event draft this browser stored into its key, and leaves the draft's own copy", () => {
+          const midnight = legacyDayValue('2026-11-06T22:00:00.000Z') // 7.11. 00:00 in Finland
+          const hourOff = legacyDayValue('2026-11-06T21:00:00.000Z') // 6.11. 23:00, stored for 7.11.
+          const stored: JsonDogEvent = {
+            ...storedEvent,
+            ...stamps,
+            classes: [{ class: 'ALO', date: hourOff }],
+            dates: [{ date: midnight, time: 'ap' }],
+            endDate: legacyDayValue('2026-11-08T21:59:59.999Z'),
+            entryEndDate: legacyDayValue('2026-09-27T21:59:59.999Z'),
+            entryStartDate: legacyDayValue('2026-08-31T21:00:00.000Z'),
+            kcEvent: { classes: [], eventType: 'NOU', startDate: midnight },
+            startDate: hourOff,
+          }
+
+          const draft = toStoredDogEvent(stored)
+
+          expect(draft).toMatchObject({
+            classes: [{ class: 'ALO', date: '2026-11-07' }],
+            dates: [{ date: '2026-11-07', time: 'ap' }],
+            endDate: '2026-11-08',
+            entryEndDate: '2026-09-27',
+            entryStartDate: '2026-09-01',
+            kcEvent: { classes: [], eventType: 'NOU', startDate: '2026-11-07' },
+            startDate: '2026-11-07',
+          })
+          expect(draft.createdAt).toEqual(new Date(stamps.createdAt))
+          expect(stored.startDate).toBe(hourOff)
+        })
+
+        // The save takes keys alone, so a draft from before them has to reach it as keys.
+        it('sends a draft stored before the day keys as a save the server accepts', () => {
+          const midnight = legacyDayValue('2026-11-06T22:00:00.000Z')
+          const localMidnight = new Date(2021, 0, 1).toISOString()
+          const event: JsonDogEvent = {
+            ...storedEvent,
+            classes: [{ class: 'ALO', date: midnight }],
+            endDate: legacyDayValue('2026-11-08T21:59:59.999Z'),
+            startDate: midnight,
+          }
+          const registration: JsonRegistration = {
+            ...storedRegistration,
+            dates: [{ date: midnight, time: 'ap' }],
+            dog: { dob: legacyDayValue(localMidnight), regNo: 'FI1/21', results: [result(localMidnight)] },
+            group: { date: midnight, key: '2026-11-06-ap', number: 1, time: 'ap' },
+            results: [{ ...result(localMidnight), id: 'm1' }],
+          }
+          expect(validate(eventBodySchema, event)).toHaveProperty('errors')
+          expect(holdsOnlyDayKeys(registration)).toBe(false)
+
+          const eventBody = JSON.parse(JSON.stringify(toStoredDogEvent(event)))
+          const registrationBody = JSON.parse(JSON.stringify(toStoredRegistration(registration)))
+
+          expect(validate(eventBodySchema, eventBody)).not.toHaveProperty('errors')
+          expect(holdsOnlyDayKeys(registrationBody)).toBe(true)
+          expect(registrationBody.dates).toEqual([{ date: '2026-11-07', time: 'ap' }])
+          expect(registrationBody.group).toEqual({ date: '2026-11-07', key: '2026-11-07-ap', number: 1, time: 'ap' })
+        })
+
         it('reads a draft this browser stored, an instant as the day its picker showed', () => {
           const localMidnight = new Date(2021, 0, 1).toISOString()
           const draft = toStoredRegistration({
-            ...stamps,
+            ...storedRegistration,
             dog: { dob: legacyDayValue(localMidnight), regNo: 'FI1/21', results: [result(localMidnight)] },
             qualifyingResults: [{ ...result(localMidnight), official: true }],
             results: [{ ...result(localMidnight), id: 'm1' }],
@@ -310,7 +323,9 @@ describe('wire', () => {
           expect(draft.dog?.results[0].date).toBe('2021-01-01')
           expect(draft.qualifyingResults?.[0].date).toBe('2021-01-01')
           expect(draft.results?.[0].date).toBe('2021-01-01')
-          expect(toStoredDog({ dob: legacyDayValue(localMidnight), regNo: 'FI1/21' }).dob).toBe('2021-01-01')
+          expect(toStoredDog({ dob: legacyDayValue(localMidnight), regNo: 'FI1/21', results: [] }).dob).toBe(
+            '2021-01-01'
+          )
           expect(toStoredManualTestResult({ ...result(localMidnight), id: 'm1' }).date).toBe('2021-01-01')
         })
 
@@ -319,7 +334,7 @@ describe('wire', () => {
             expect(toDog({ dob: legacyDayValue(empty), regNo: 'FI1/21', results: [result(empty)] })).toEqual(
               expect.objectContaining({ dob: undefined, results: [expect.objectContaining({ date: undefined })] })
             )
-            expect(toStoredDog({ dob: legacyDayValue(empty), regNo: 'FI1/21' }).dob).toBeUndefined()
+            expect(toStoredDog({ dob: legacyDayValue(empty), regNo: 'FI1/21', results: [] }).dob).toBeUndefined()
           }
         })
       })

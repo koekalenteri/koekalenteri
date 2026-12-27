@@ -2,7 +2,6 @@ import type { DayKey, JsonManualTestResult, JsonTestResult, ManualTestResult, Te
 import { filterRelevantResults, qualifyJsonRegistration } from './lib/qualification'
 import { toDog, toManualTestResult } from './lib/wire'
 import { getRankingPeriod, NOME_A_CH_requirements, NOME_B_CH_requirements, NOWT_CH_requirements } from './rules_ch'
-import { legacyDayValue, noonOfFinnishDay } from './test-utils/finnishDays'
 import { describeInTimeZone, withTimeZone } from './test-utils/timeZone'
 
 const officialResult = (result: TestResult): TestResult => result
@@ -317,30 +316,21 @@ describe('championship ranking rules', () => {
 const inLambdaZone = <T>(run: () => T): T => withTimeZone('UTC', run)
 
 const REG_NO = 'FI12345/22'
-// A row stored before KOE-1547 holds its days as instants; the browser holds them as their keys.
-const ENTRY_END = legacyDayValue('2026-02-15T21:59:59.999Z') // the end of 15.2.2026 in Finland
-const QUALIFICATION_START = legacyDayValue('2025-01-31T22:00:00.000Z') // the start of 1.2.2025 in Finland
-const START_DATE = legacyDayValue('2026-03-07T22:00:00.000Z')
 const ENTRY_END_DAY: DayKey = '2026-02-15'
 const QUALIFICATION_START_DAY: DayKey = '2025-02-01'
 const START_DAY: DayKey = '2026-03-08'
 
 const smEvent = (eventType: string) => ({
-  entryEndDate: ENTRY_END,
+  entryEndDate: ENTRY_END_DAY,
   eventType,
-  qualificationStartDate: QUALIFICATION_START,
-  startDate: START_DATE,
+  qualificationStartDate: QUALIFICATION_START_DAY,
+  startDate: START_DAY,
 })
 
 /** The decision the registration form makes in this browser, from the results as the API hands them over. */
 const decideInBrowser = (eventType: string, official: JsonTestResult[], manual: JsonManualTestResult[] = []) =>
   filterRelevantResults(
-    {
-      entryEndDate: ENTRY_END_DAY,
-      eventType,
-      qualificationStartDate: QUALIFICATION_START_DAY,
-      startDate: START_DAY,
-    },
+    smEvent(eventType),
     undefined,
     toDog({ regNo: REG_NO, results: official }).results,
     manual.map((result) => toManualTestResult(result))
@@ -426,46 +416,40 @@ describe('the ranking period in days', () => {
       it.each(EDGE_DAYS)(
         '$eventType counts an official result on $edge ($day): $counts',
         ({ counts, day, eventType, result, type }) => {
-          const official = [jsonResult({ date: legacyDayValue(`${day}T00:00:00`), result, type })]
+          const official = [jsonResult({ date: day, result, type })]
 
           expect(decideInBrowser(eventType, official).relevant).toHaveLength(counts ? 1 : 0)
           expect(decideOnLambda(eventType, official).qualifyingResults).toHaveLength(counts ? 1 : 0)
         }
       )
 
-      // A hand-entered result is the instant the form sent, and it counts by its Finnish day. Picked at noon
-      // in Finland, it is the same day in every zone here.
       it.each(EDGE_DAYS)(
         '$eventType counts a hand-entered result on $edge ($day): $counts',
         ({ counts, day, eventType, result, type }) => {
-          const manual = [jsonManualResult({ date: legacyDayValue(noonOfFinnishDay(day).toISOString()), result, type })]
+          const manual = [jsonManualResult({ date: day, result, type })]
 
           expect(decideInBrowser(eventType, [], manual).relevant).toHaveLength(counts ? 1 : 0)
           expect(decideOnLambda(eventType, [], manual).qualifyingResults).toHaveLength(counts ? 1 : 0)
         }
       )
 
-      it.each([
+      it.each<{ day: DayKey; points: number }>([
         { day: '2025-02-15', points: 0 },
         { day: '2025-02-16', points: 6 },
       ])('scores a FI KVA-WT written on $day with $points points', ({ day, points }) => {
-        const official = [jsonResult({ date: legacyDayValue(`${day}T00:00:00`), result: 'FI KVA-WT', type: 'NOWT' })]
+        const official = [jsonResult({ date: day, result: 'FI KVA-WT', type: 'NOWT' })]
         const expected = [expect.objectContaining({ rankingPoints: points, result: 'FI KVA-WT' })]
 
         expect(decideInBrowser('NOWT SM', official).relevant).toEqual(expected)
         expect(decideOnLambda('NOWT SM', official).qualifyingResults).toEqual(expected)
       })
 
-      // Equal points on the same Finnish day: an official result and a hand-entered one picked at midnight
-      // in Finland. The sixth result drops out, and it is the same one in the browser and on the lambda:
+      // Equal points on the same Finnish day: an official result and a hand-entered one. The sixth result drops out, and it is the same one in the browser and on the lambda:
       // a tie on points and day keeps the official result before the hand-entered one.
       it('cuts a tie on points and day the same way in the browser and on the lambda', () => {
-        const official = ['2026-02-01', '2026-01-15', '2026-01-10', '2026-01-05', '2026-01-01'].map((day) =>
-          jsonResult({ date: legacyDayValue(`${day}T00:00:00`), result: 'VOI2', type: 'NOWT' })
-        )
-        const manual = [
-          jsonManualResult({ date: legacyDayValue('2025-12-31T22:00:00.000Z'), result: 'VOI2', type: 'NOWT' }),
-        ]
+        const days: DayKey[] = ['2026-02-01', '2026-01-15', '2026-01-10', '2026-01-05', '2026-01-01']
+        const official = days.map((day) => jsonResult({ date: day, result: 'VOI2', type: 'NOWT' }))
+        const manual = [jsonManualResult({ date: '2026-01-01', result: 'VOI2', type: 'NOWT' })]
 
         expect(decideInBrowser('NOWT SM', official, manual).relevant.map((r) => r.official)).toEqual(ALL_OFFICIAL)
         expect(decideOnLambda('NOWT SM', official, manual).qualifyingResults?.map((r) => r.official)).toEqual(
@@ -515,8 +499,8 @@ describe('the ranking period in days', () => {
     expect(result.relevant.map((r) => r.date)).toEqual(['2025-07-01', '2025-06-01', undefined])
   })
 
-  it('leaves a stored official result of 1.1.0001 outside the period on the lambda', () => {
-    const official = [jsonResult({ date: legacyDayValue('0001-01-01T00:00:00'), result: 'VOI1', type: 'NOWT' })]
+  it('leaves a stored official result with an empty date outside the period on the lambda', () => {
+    const official = [jsonResult({ date: '', result: 'VOI1', type: 'NOWT' })]
 
     expect(decideOnLambda('NOWT SM', official)).toEqual({ qualifies: false, qualifyingResults: [] })
   })

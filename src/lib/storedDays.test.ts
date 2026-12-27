@@ -1,7 +1,6 @@
 import type { DayKey, JsonDog, JsonDogEvent, JsonRegistration, Patch } from '../types'
 import { legacyDayValue } from '../test-utils/finnishDays'
 import { describeInTimeZone } from '../test-utils/timeZone'
-import { storedDayKey } from './event'
 import {
   holdsOnlyDayKeys,
   legacyDogDay,
@@ -48,18 +47,12 @@ for (const zone of ['UTC', 'Europe/Helsinki', 'America/New_York', 'Asia/Tokyo'])
       })
 
       // A key a browser read as UTC midnight, which is 02:00 or 03:00 in Finland, is still the key's own
-      // day. The display readers show an hour-off day as the day it falls on until the
-      // row is migrated (`storedDayKey`).
+      // day.
       it.each([
         ['a winter key read as UTC midnight', '2026-11-07T00:00:00.000Z', '2026-11-07'],
         ['a summer key read as UTC midnight', '2026-06-13T00:00:00.000Z', '2026-06-13'],
       ])("decodes %s as the key's day", (_name, value, expected) => {
         expect(legacyEventDay(value)).toBe(expected)
-      })
-
-      it('shows an hour-off day as the day it falls on until its row is migrated', () => {
-        expect(storedDayKey('2026-11-06T21:00:00.000Z')).toBe('2026-11-06')
-        expect(legacyEventDay('2026-11-06T21:00:00.000Z')).toBe('2026-11-07')
       })
 
       // A dog's dates carry a real time of day: they are read as the day the instant falls on.

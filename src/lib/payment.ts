@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import type {
   CustomCost,
+  DayKey,
   DogEventCost,
   EventState,
   JsonPaymentTransaction,
@@ -29,7 +30,7 @@ import {
   selectCost,
 } from './cost'
 import { objectsDiffer } from './diff'
-import { isPaymentWindowOpen, storedDayKey } from './event'
+import { isPaymentWindowOpen } from './event'
 import {
   canRefund,
   hasRefundableBalance,
@@ -107,7 +108,7 @@ export const isEventOpenForPayment = (event: EventStateHolder): boolean => isCon
 export interface PaymentTerms {
   cost?: DogEventCost | number | null
   costMember?: DogEventCost | number | null
-  entryStartDate?: Date | string | null
+  entryStartDate?: DayKey | null
   paymentTime?: PaymentTime | null
 }
 
@@ -136,13 +137,6 @@ const comparableCost = (cost: PaymentTerms['cost']) => (typeof cost === 'number'
 const comparablePaymentTime = (terms: PaymentTerms) => terms.paymentTime ?? 'registration'
 
 /**
- * The entry start is a day: a form's Date, a stored key and an instant a row stored before KOE-1547
- * holds name the same start when their Finnish days agree.
- */
-const sameDay = (a: PaymentTerms['entryStartDate'], b: PaymentTerms['entryStartDate']) =>
-  a && b ? storedDayKey(a) === storedDayKey(b) : !a && !b
-
-/**
  * Whether the payment terms of `after` differ from those of `before`, compared by value: a save
  * repeating the stored prices, or writing a legacy number price as its object, is no change. The entry
  * start is a term only when an early-bird rate is set on either side.
@@ -158,7 +152,7 @@ export const paymentTermsDiffer = (before: PaymentTerms, after: PaymentTerms): b
     return true
   }
   const earlyBird = hasEarlyBirdPrice(before) || hasEarlyBirdPrice(after)
-  return earlyBird && !sameDay(before.entryStartDate, after.entryStartDate)
+  return earlyBird && (before.entryStartDate ?? undefined) !== (after.entryStartDate ?? undefined)
 }
 
 /** What the picture reads of a registration's open payment: whether it is still being worked on. */

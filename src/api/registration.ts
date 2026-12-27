@@ -31,7 +31,6 @@ import {
   toAuditRecord,
   toCollection,
   toDuplicatePaymentEntry,
-  toEventClass,
   toEventResultsResponse,
   toPublicRegistration,
   toRegistration,
@@ -192,7 +191,6 @@ type RegistrationGroupResponse = Replace<
 >
 
 const toRegistrationGroupResponse = converter<JsonRegistrationGroupResponse, RegistrationGroupResponse>()({
-  classes: arrayOf(toEventClass),
   items: arrayOf(toRegistration),
 })
 

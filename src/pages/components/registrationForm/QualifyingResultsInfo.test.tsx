@@ -16,7 +16,6 @@ import { getRequirements } from '@/rules'
 import { frozenInstant } from '@/test-utils/freezeClock'
 import { describeInTimeZone } from '@/test-utils/timeZone'
 import { renderWithUserEvents, runPendingTimers, typeDateKeyByKey } from '@/test-utils/utils'
-import { legacyDayValue } from '../../../test-utils/finnishDays'
 import QualifyingResultsInfo from './QualifyingResultsInfo'
 
 const Provider = ({ children }: { readonly children: ReactNode }) => (
@@ -237,17 +236,15 @@ describe('QualifyingResultsInfo', () => {
     expect(screen.queryByText('28')).toBeNull()
   })
 
-  // Kennelliitto's result day as the API hands it over: a bare day, which `new Date` reads as UTC
+  // Kennelliitto's result day is a bare day, which `new Date` reads as UTC
   // midnight, the day before west of UTC (KOE-1548).
   describe.each([TIME_ZONE, 'America/New_York', 'Asia/Tokyo'])('an official result in %s', (zone) => {
     describeInTimeZone(zone, () => {
-      it.each(['2024-01-01', '2024-01-01T00:00:00'])('shows the day written on it, %s, as 01.01.2024', (aika) => {
+      it('shows the day written on it as 01.01.2024', () => {
         const reg = registrationWithStaticDatesAndClass
         const [official] = toDog({
           regNo: reg.dog.regNo,
-          results: [
-            { class: 'ALO', date: legacyDayValue(aika), judge: 'J', location: 'L', result: 'ALO1', type: 'NOME-B' },
-          ],
+          results: [{ class: 'ALO', date: '2024-01-01', judge: 'J', location: 'L', result: 'ALO1', type: 'NOME-B' }],
         }).results
         render(
           <QualifyingResultsInfo

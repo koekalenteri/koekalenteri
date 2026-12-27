@@ -15,7 +15,7 @@ import type {
   TestResult,
 } from '../types'
 import { getRequirements } from '../rules'
-import { calendarDayOf, dayParts, TIME_ZONE } from './day'
+import { dayParts } from './day'
 import { officialClassPlace, storedDayKey } from './event'
 import { getNextClass, isRegistrationClass } from './registration'
 
@@ -197,10 +197,10 @@ export function filterRelevantResults(
   return check
 }
 
-/** A stored result's day: a key, or the older forms written before keys (KOE-1548), read as the Finnish day. */
+/** A stored result with its day, or none where it was stored with an empty date (KOE-1548). */
 const withDay = <T extends JsonTestResult>({ date, ...result }: T) => ({
   ...result,
-  date: calendarDayOf(date, TIME_ZONE),
+  date: storedDayKey(date),
 })
 
 /**
@@ -220,9 +220,7 @@ export const qualifyJsonRegistration = (
       entryOrigEndDate: storedDayKey(event.entryOrigEndDate),
       eventType: event.eventType,
       qualificationStartDate: storedDayKey(event.qualificationStartDate),
-      // A stored row's day is a key, or an instant on a row stored before KOE-1547; an unreadable one is
-      // passed on as it is, and the rule date and the trial year then read as none.
-      startDate: storedDayKey(event.startDate) ?? event.startDate,
+      startDate: event.startDate,
     },
     registration.class,
     registration.dog.results?.map(withDay),

@@ -70,10 +70,6 @@ describe('lib/stats/stats', () => {
       expect(eventStatsYear({ startDate: '2025-06-01' })).toBe(2025)
     })
 
-    it('derives the year in the Finnish timezone', () => {
-      expect(eventStatsYear({ startDate: '2025-12-31T23:30:00Z' })).toBe(2026)
-    })
-
     it('returns undefined for an invalid date', () => {
       expect(eventStatsYear({ startDate: 'not-a-date' })).toBeUndefined()
     })

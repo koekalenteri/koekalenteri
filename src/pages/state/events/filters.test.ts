@@ -3,7 +3,7 @@ import type { EventFilterFacet } from './filters'
 import type { FilterProps } from './types'
 import { eventWithStaticDates, eventWithStaticDatesAndClass } from '@/__mockData__/events'
 import { addDays } from '@/lib/day'
-import { endOfFinnishDay, legacyDayValue, startOfFinnishDay } from '@/test-utils/finnishDays'
+import { legacyDayValue } from '@/test-utils/finnishDays'
 import {
   deserializeFilter,
   matchesEventFilter,
@@ -118,28 +118,17 @@ describe('state.events.filters', () => {
       ).toBe(false)
     })
 
-    // A row not yet migrated holds any moment of its Finnish day (KOE-1547); a key is the day itself.
     // The filter's days include both ends.
-    const moments = [
-      { moment: day, name: 'the day key' },
-      { moment: legacyDayValue(startOfFinnishDay(day).toISOString()), name: 'start of day' },
-      {
-        moment: legacyDayValue(new Date(startOfFinnishDay(day).getTime() + 12 * 3_600_000).toISOString()),
-        name: 'noon',
-      },
-      { moment: legacyDayValue(endOfFinnishDay(day).toISOString()), name: 'end of day' },
-    ]
-
-    it.each(moments)('keeps an event that ends at $name on the first day of the filter', ({ moment: endDate }) => {
-      expect(withinDateFilters({ endDate }, { end: null, start: day })).toBe(true)
-      expect(withinDateFilters({ endDate }, { end: null, start: null })).toBe(true)
-      expect(withinDateFilters({ endDate }, { end: null, start: addDays(day, 1) })).toBe(false)
+    it('keeps an event that ends on the first day of the filter', () => {
+      expect(withinDateFilters({ endDate: day }, { end: null, start: day })).toBe(true)
+      expect(withinDateFilters({ endDate: day }, { end: null, start: null })).toBe(true)
+      expect(withinDateFilters({ endDate: day }, { end: null, start: addDays(day, 1) })).toBe(false)
     })
 
-    it.each(moments)('keeps an event that starts at $name on the last day of the filter', ({ moment: startDate }) => {
-      expect(withinDateFilters({ startDate }, { end: day, start: null })).toBe(true)
-      expect(withinDateFilters({ startDate }, { end: null, start: null })).toBe(true)
-      expect(withinDateFilters({ startDate }, { end: addDays(day, -1), start: null })).toBe(false)
+    it('keeps an event that starts on the last day of the filter', () => {
+      expect(withinDateFilters({ startDate: day }, { end: day, start: null })).toBe(true)
+      expect(withinDateFilters({ startDate: day }, { end: null, start: null })).toBe(true)
+      expect(withinDateFilters({ startDate: day }, { end: addDays(day, -1), start: null })).toBe(false)
     })
 
     it('leaves out an event without the date a bound is compared with', () => {

@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import type { DayFixture } from '../test-utils/finnishDays'
 import type {
   ConfirmedEvent,
   DayKey,
@@ -12,7 +13,6 @@ import type {
 } from '../types'
 import type { TrialDays } from './event'
 import { TZDate } from '@date-fns/tz'
-import { addDays } from 'date-fns'
 import i18n from 'i18next'
 import {
   eventWithALOClassInvited,
@@ -23,7 +23,7 @@ import {
 import { finnishDayOf, legacyDayValue, noonOfFinnishDay } from '../test-utils/finnishDays'
 import { freezeClockAt } from '../test-utils/freezeClock'
 import { describeInTimeZone, withTimeZone } from '../test-utils/timeZone'
-import { addDays as addDaysToKey, dayStart, TIME_ZONE } from './day'
+import { addDays, TIME_ZONE } from './day'
 import {
   adminRegistrationDates,
   applyNewGroupsToDogEventClass,
@@ -39,7 +39,6 @@ import {
   defaultEntryEndDate,
   defaultEntryStartDate,
   defaultRegistrationGroups,
-  eventDayKey,
   eventRegistrationDateKey,
   eventTypeLabel,
   FINISHED_DAYS_AFTER_TRIAL,
@@ -122,13 +121,12 @@ import {
   withoutTeamQuestion,
   withResultsDay,
 } from './event'
-import { legacyDogDay } from './storedDays'
 
 /** A moment to stand for now where a test needs one: Monday 15.6.2026 at noon in Finland. */
 const NOON_2026_06_15 = new Date('2026-06-15T09:00:00.000Z')
 
 /** The Finnish day `days` days from the one `now` falls on, as the model holds a day (KOE-1547). */
-const dayAfter = (now: Date, days: number): DayKey => addDaysToKey(finnishDayOf(now), days)
+const dayAfter = (now: Date, days: number): DayKey => addDays(finnishDayOf(now), days)
 
 describe('lib/event', () => {
   describe('getEventSavedMessage', () => {
@@ -503,7 +501,7 @@ describe('lib/event', () => {
         startListPublished: { ALO: true },
         startNumbersPublished: { ALO: ['2026-09-04'] },
         state: 'invited' as const,
-      }
+      } satisfies DayFixture
 
       // Friday's numbers are out, Saturday's are not — per class entry and per registration alike.
       expect(isStartNumbersAvailableForClass(event, event.classes[0])).toBe(true)
@@ -525,15 +523,8 @@ describe('lib/event', () => {
         '2026-09-05',
       ])
 
-      // A stored entry that is a timestamp (an event saved from a browser's copy between 3.9. and
-      // 28.9.2026, KOE-1546) reads as the Finnish day it names; the answer must not change.
-      const stray = { ...event, startNumbersPublished: { ALO: ['2026-09-04T09:00:00.000Z'] } }
-      expect(isStartNumbersAvailableForClass(stray, event.classes[0])).toBe(true)
-      expect(isStartNumbersAvailableForClass(stray, event.classes[1])).toBe(false)
-      expect(getPublishedStartNumbersDays(stray, 'ALO')).toEqual(['2026-09-04'])
-
       // A classless event keys its days off its own dates.
-      const classless = { ...event, classes: [], startNumbersPublished: ['2026-09-05'] }
+      const classless = { ...event, classes: [], startNumbersPublished: ['2026-09-05'] } satisfies DayFixture
       expect(isStartNumbersAvailableForRegistration(classless, { group: { date: '2026-09-05' } })).toBe(true)
       expect(isStartNumbersAvailableForRegistration(classless, { group: { date: '2026-09-04' } })).toBe(false)
       expect(isStartNumbersPublishedForClass(classless)).toBe(false)
@@ -560,9 +551,9 @@ describe('lib/event', () => {
         startListPublished: { ALO: true, AVO: true },
         startNumbersPublished: { ALO: ['2026-09-26/ap'], AVO: false },
         state: 'invited' as const,
-      }
-      const morning = { class: 'ALO', group: { date: '2026-09-26', time: 'ap' as const } }
-      const afternoon = { class: 'ALO', group: { date: '2026-09-26', time: 'ip' as const } }
+      } satisfies DayFixture
+      const morning = { class: 'ALO', group: { date: '2026-09-26', time: 'ap' as const } } satisfies DayFixture
+      const afternoon = { class: 'ALO', group: { date: '2026-09-26', time: 'ip' as const } } satisfies DayFixture
 
       // The morning's numbers are out and the afternoon's are not; a dog with no half only has the day.
       expect(isStartNumbersAvailableForRegistration(event, morning)).toBe(true)
@@ -583,12 +574,10 @@ describe('lib/event', () => {
         { date: '2026-09-26' },
       ])
 
-      // A whole day covers both halves, whichever form it came in.
-      const wholeDay = { ...event, startNumbersPublished: { ALO: ['2026-09-26'] } }
+      // A whole day covers both halves.
+      const wholeDay = { ...event, startNumbersPublished: { ALO: ['2026-09-26'] } } satisfies DayFixture
       expect(isStartNumbersAvailableForRegistration(wholeDay, afternoon)).toBe(true)
-      const stray = { ...event, startNumbersPublished: { ALO: ['2026-09-26T09:00:00.000Z'] } }
-      expect(isStartNumbersAvailableForRegistration(stray, afternoon)).toBe(true)
-      expect(isStartNumbersPublishedForSlot(stray, 'ALO', new Date(2026, 8, 26, 9), 'ap')).toBe(true)
+      expect(isStartNumbersPublishedForSlot(wholeDay, 'ALO', '2026-09-26', 'ap')).toBe(true)
 
       // The halves a day runs in come from the dogs placed on it, and only a split day has any.
       expect(getStartNumbersDayTimes([morning, afternoon], '2026-09-26')).toEqual(['ap', 'ip'])
@@ -608,8 +597,8 @@ describe('lib/event', () => {
         startListPublished: { ALO: true },
         startNumbersPublished: { ALO: false },
         state: 'invited' as const,
-      }
-      const registration = { class: 'ALO', group: { date: '2025-01-01' } }
+      } satisfies DayFixture
+      const registration = { class: 'ALO', group: { date: '2025-01-01' } } satisfies DayFixture
 
       expect(isStartListAvailableForRegistration(event, registration)).toBe(true)
       expect(isStartNumbersAvailableForRegistration(event, registration)).toBe(false)
@@ -642,26 +631,10 @@ describe('lib/event', () => {
         startDate: '2025-01-01',
         startListPublished: { AVO: true },
         state: 'confirmed' as const,
-      }
+      } satisfies DayFixture
 
       expect(isStartListAvailableForRegistration(event, { class: 'AVO', group: { date: '2025-01-01' } })).toBe(true)
       expect(isStartListAvailableForRegistration(event, { class: 'AVO', group: { date: '2025-01-02' } })).toBe(false)
-    })
-
-    it('normalizes ISO timestamps to the same event calendar day', () => {
-      const event = {
-        classes: [
-          { class: 'AVO' as const, date: '2025-01-01T22:30:00.000Z', state: 'started' as const },
-          { class: 'AVO' as const, date: '2025-01-03T10:00:00.000Z', state: 'picked' as const },
-        ],
-        startDate: '2025-01-01T22:30:00.000Z',
-        startListPublished: { AVO: true },
-        state: 'confirmed' as const,
-      }
-
-      expect(
-        isStartListAvailableForRegistration(event, { class: 'AVO', group: { date: '2025-01-02T12:00:00.000Z' } })
-      ).toBe(true)
     })
 
     it('uses the only matching class when a registration date differs', () => {
@@ -670,7 +643,7 @@ describe('lib/event', () => {
         startDate: '2025-01-01',
         startListPublished: { AVO: true },
         state: 'confirmed' as const,
-      }
+      } satisfies DayFixture
 
       expect(isStartListAvailableForRegistration(event, { class: 'AVO', group: { date: '2025-01-02' } })).toBe(true)
     })
@@ -707,7 +680,7 @@ describe('lib/event', () => {
         startDate: '2025-01-01',
         startListPublished: { AVO: true },
         state: 'confirmed' as const,
-      }
+      } satisfies DayFixture
 
       expect(isStartListAvailableForRegistration(event, { class: 'AVO', group: { date: '2025-01-03' } })).toBe(false)
     })
@@ -797,14 +770,14 @@ describe('lib/event', () => {
         startDate: '2026-06-13',
         startListPublished: true,
         state: 'picked' as const,
-      }
+      } satisfies DayFixture
 
       it('expands the picked class as unpublished', () => {
         expect(getStartListPublishedClassMap(event)).toEqual({ ALO: true, AVO: false })
       })
 
       it('leaves every class reading as it did before the expansion', () => {
-        const expanded = { ...event, startListPublished: getStartListPublishedClassMap(event) }
+        const expanded = { ...event, startListPublished: getStartListPublishedClassMap(event) } satisfies DayFixture
         for (const eventClass of event.classes) {
           expect(isStartListAvailableForClass(expanded, eventClass)).toBe(
             isStartListAvailableForClass(event, eventClass)
@@ -820,7 +793,7 @@ describe('lib/event', () => {
             { class: 'ALO' as const, date: '2026-06-14', state: 'invited' as const },
           ],
           endDate: '2026-06-14',
-        }
+        } satisfies DayFixture
         expect(getStartListPublishedClassMap(twoDays)).toEqual({ ALO: true })
       })
 
@@ -834,7 +807,7 @@ describe('lib/event', () => {
             { class: 'ALO' as const, date: '2026-06-14', state: 'picked' as const },
           ],
           endDate: '2026-06-14',
-        }
+        } satisfies DayFixture
         expect(getStartListPublishedClassMap(twoDays)).toEqual({ ALO: true })
       })
     })
@@ -914,24 +887,21 @@ describe('lib/event', () => {
   })
 
   describe('getEventSeason', () => {
-    it('returns the year in Finnish timezone', () => {
-      expect(getEventSeason('2024-12-31T22:00:00.000Z')).toEqual('2025')
+    it('returns the year of the start day', () => {
+      expect(getEventSeason('2025-01-01')).toEqual('2025')
     })
 
     it('returns an empty string when start date is missing or invalid', () => {
       expect(getEventSeason()).toEqual('')
-      expect(getEventSeason('')).toEqual('')
+      expect(getEventSeason(legacyDayValue(''))).toEqual('')
       // The request validators (PutEvent, CopyEvent) answer 400 on this; a throw would make it a 500.
-      expect(getEventSeason('foo')).toEqual('')
-      // The Kennel Club's empty date is a valid Date but has no calendar day.
-      expect(getEventSeason('0001-01-01T00:00:00.000Z')).toEqual('')
-      expect(getEventSeason(new Date(Number.NaN))).toEqual('')
+      expect(getEventSeason(legacyDayValue('foo'))).toEqual('')
+      // The Kennel Club's empty date has no calendar day.
+      expect(getEventSeason(legacyDayValue('0001-01-01T00:00:00.000Z'))).toEqual('')
     })
 
-    it('reads the month of a stored date in Finnish time, and none without a day', () => {
+    it('reads the month of a stored day, and none without a day', () => {
       expect(storedMonthKey('2025-06-15')).toBe('2025-06')
-      // 2025-06-01 00:00 Europe/Helsinki, stored as the previous day in UTC.
-      expect(storedMonthKey('2025-05-31T21:00:00.000Z')).toBe('2025-06')
       expect(storedMonthKey('not-a-date')).toBeUndefined()
       expect(storedMonthKey('0001-01-01T00:00:00.000Z')).toBeUndefined()
       expect(storedMonthKey(undefined)).toBeUndefined()
@@ -940,8 +910,7 @@ describe('lib/event', () => {
     it('spans Finnish days as keys for the Kennel Club lookup', () => {
       expect(finnishDaySpan('2026-06-28', '2026-06-28')).toBe('2026-06-28')
       expect(finnishDaySpan('2026-06-28', '2026-06-29')).toBe('2026-06-28 - 2026-06-29')
-      // A row not yet migrated holds a Finnish midnight: its day.
-      expect(finnishDaySpan(legacyDayValue('2026-06-27T21:00:00.000Z'))).toBe('2026-06-28')
+      expect(finnishDaySpan('2026-06-28')).toBe('2026-06-28')
       // The Kennel Club's empty end is the start; no start day is no span.
       expect(finnishDaySpan('2026-06-28', legacyDayValue('0001-01-01T00:00:00'))).toBe('2026-06-28')
       expect(finnishDaySpan(legacyDayValue('not-a-day'))).toBe('')
@@ -1365,7 +1334,7 @@ describe('lib/event', () => {
       expect(copyNow(eventWithParticipantsInvited).startDate).toEqual(newDates.startDate))
     it('should set endDate', () => expect(copyNow(eventWithParticipantsInvited).endDate).toEqual(newDates.startDate))
     it('should set endDate on two day event', () =>
-      expect(copyNow(eventWithEntryClosing).endDate).toEqual(addDaysToKey(newStartDay, 1)))
+      expect(copyNow(eventWithEntryClosing).endDate).toEqual(addDays(newStartDay, 1)))
     it('should set entryStartDate / entryEndDate', () => {
       const copy = copyNow({ ...eventWithParticipantsInvited, entryOrigEndDate: '2026-06-15' })
       expect(copy.entryStartDate).toEqual(newDates.entryStartDate)
@@ -1517,45 +1486,29 @@ describe.each([TIME_ZONE, 'America/New_York', 'Asia/Tokyo'])('the default entry 
   })
 })
 
-// KOE-1547: the readers of a stored day read an instant as the day it falls on, all alike, so they
-// agree on a row not yet migrated; its migration writes the day it was stored for.
-describe('a stored day held as an instant', () => {
+// KOE-1587: every stored day is a key, so the readers take nothing else for a day.
+describe('a stored day that is no day key', () => {
   it.each([
-    ['a Friday 23:00 stored for Saturday', '2026-11-06T21:00:00.000Z', '2026-11-06'],
-    ['an end of day at 00:59:59.999 stored for the day before', '2026-09-27T21:59:59.999Z', '2026-09-28'],
-  ])('is read as the day it falls on, as every reader reads it: %s', (_name, value, expected) => {
-    expect(storedDayKey(value)).toBe(expected)
-    expect(storedDayKey(new Date(value))).toBe(expected)
-    expect(eventDayKey(value)).toBe(expected)
+    ['a Finnish midnight', '2026-10-16T21:00:00.000Z'],
+    ['an end of a Finnish day', '2026-10-17T20:59:59.999Z'],
+    ['a stamp without a zone', '2026-10-17T00:00:00'],
+    ["the Kennel Club's empty date", '0001-01-01T00:00:00.000Z'],
+    ['a year no key may hold', '0023-02-19'],
+    ['an empty text', ''],
+  ])('is no day: %s', (_name, value) => {
+    expect(storedDayKey(value)).toBeUndefined()
   })
 
-  // A stamp without a zone names its day. Parsed with `new Date` it would be read in the host's zone,
-  // UTC on Lambda, where 23:30 on the 10th is the 11th in Finland; every reader goes through
-  // `calendarDayOf` instead, the rule the decoders read a stamp by too.
-  describeInTimeZone('UTC', () => {
-    it.each([
-      ['late in the evening', '2026-06-10T23:30:00', '2026-06-10'],
-      ['at midnight', '2026-06-10T00:00:00', '2026-06-10'],
-    ])('reads a stamp without a zone %s as the day it names', (_name, value, expected) => {
-      expect(storedDayKey(value)).toBe(expected)
-      expect(eventDayKey(value)).toBe(expected)
-      expect(legacyDogDay(value)).toBe(expected)
-    })
-  })
-})
-
-describe('a stored date that is neither a day nor an instant (KOE-1545)', () => {
-  it('has no stored day', () => {
-    expect(storedDayKey('0001-01-01T00:00:00.000Z')).toBeUndefined()
-    expect(storedDayKey(new Date(Number.NaN))).toBeUndefined()
-    expect(storedDayKey(undefined)).toBeUndefined()
+  it('leaves a key and an absent day as they are', () => {
     expect(storedDayKey('2026-10-17')).toBe('2026-10-17')
+    expect(storedDayKey(undefined)).toBeUndefined()
   })
 
   it('passes no vital, so a bad row is listed rather than a 500', () => {
-    expect(hasEntryEnded({ entryEndDate: 'foo' })).toBe(false)
-    expect(isEventOver({ endDate: new Date(Number.NaN) })).toBe(false)
-    expect(isEntryOpen({ entryEndDate: '2099-01-01', entryStartDate: 'foo', state: 'confirmed' })).toBe(false)
+    const unreadable = legacyDayValue('foo')
+    expect(hasEntryEnded({ entryEndDate: unreadable })).toBe(false)
+    expect(isEventOver({ endDate: unreadable })).toBe(false)
+    expect(isEntryOpen({ entryEndDate: '2099-01-01', entryStartDate: unreadable, state: 'confirmed' })).toBe(false)
     expect(hasDayStarted(undefined)).toBe(false)
   })
 })
@@ -1567,12 +1520,6 @@ describe('isPaymentWindowOpen (KOE-1589)', () => {
     ['from the 8th day after the last day', '2026-11-09T00:00:00+02:00', false],
   ])('reads the window %s', (_name, now, open) => {
     expect(isPaymentWindowOpen({ endDate: '2026-11-01' }, new Date(now))).toBe(open)
-  })
-
-  it('reads a legacy Finnish-midnight instant as its day', () => {
-    const endDate = '2026-10-31T22:00:00.000Z'
-    expect(isPaymentWindowOpen({ endDate }, new Date('2026-11-08T21:59:00.000Z'))).toBe(true)
-    expect(isPaymentWindowOpen({ endDate }, new Date('2026-11-08T22:00:00.000Z'))).toBe(false)
   })
 
   it('counts a trial without an end day as open, as isEventOver counts it as not over', () => {
@@ -1590,7 +1537,7 @@ describe('isEventFinished (KOE-1667)', () => {
     endDate: '2026-10-31',
     startDate: '2026-10-31',
     state: 'confirmed' as const,
-  }
+  } satisfies DayFixture
 
   it.each([
     ['ended with its results unpublished', trial, false],
@@ -1614,12 +1561,12 @@ describe('isEventFinished (KOE-1667)', () => {
     ['30 days past with its results unpublished', { ...trial, endDate: '2026-10-02' }, true],
     ['a draft 30 days past', { ...trial, endDate: '2026-10-02', state: 'draft' as const }, true],
     ['without an end day', { state: 'draft' as const }, false],
-  ])('reads a trial %s', (_name, event, finished) => {
+  ] satisfies Array<[string, DayFixture, boolean]>)('reads a trial %s', (_name, event, finished) => {
     expect(isEventFinished(event, now)).toBe(finished)
   })
 
   it('reaches the cap at the start of the Finnish day, at FINISHED_DAYS_AFTER_TRIAL days', () => {
-    const event = { ...trial, endDate: '2026-10-02' }
+    const event = { ...trial, endDate: '2026-10-02' } satisfies DayFixture
     expect(FINISHED_DAYS_AFTER_TRIAL).toBe(30)
     expect(isEventFinished(event, new Date('2026-10-31T21:59:00.000Z'))).toBe(false)
     expect(isEventFinished(event, new Date('2026-10-31T22:00:00.000Z'))).toBe(true)
@@ -1627,30 +1574,29 @@ describe('isEventFinished (KOE-1667)', () => {
 })
 
 describe('isEntryUpcoming counts Finnish days (KOE-1545)', () => {
-  const event = { entryStartDate: '2026-10-20', state: 'confirmed' as const }
+  const event = { entryStartDate: '2026-10-20', state: 'confirmed' as const } satisfies DayFixture
 
-  it('is not upcoming on the opening day itself, before the hour of the stored moment', () => {
+  it('is not upcoming on the opening day itself, from its first hours', () => {
     const morning = new Date('2026-10-20T05:00:00.000Z')
     expect(isEntryUpcoming(event, morning)).toBe(false)
     expect(hasEntryStarted(event, morning)).toBe(true)
   })
 
-  it('is upcoming the day before, and reads the stored string form too', () => {
+  it('is upcoming the day before', () => {
     const dayBefore = new Date('2026-10-19T12:00:00.000Z')
     expect(isEntryUpcoming(event, dayBefore)).toBe(true)
-    expect(isEntryUpcoming({ ...event, entryStartDate: '2026-10-20T07:00:00.000Z' }, dayBefore)).toBe(true)
   })
 })
 
 describe('isEntryClosing counts Finnish days (KOE-1545)', () => {
-  // The entry closes on 2.4.2026, stored as its Finnish midnight. Its last week begins on 26.3.; stepping
+  // The entry closes on 2.4.2026. Its last week begins on 26.3.; stepping
   // the instant back seven days in the browser's own zone made it begin an evening early west of Finland,
   // as the step kept the browser's wall clock over Finland's change of time.
   const event = {
     entryEndDate: '2026-04-02',
     entryStartDate: '2026-03-02',
     state: 'confirmed' as const,
-  }
+  } satisfies DayFixture
 
   for (const zone of [TIME_ZONE, 'America/New_York', 'Asia/Tokyo']) {
     describeInTimeZone(zone, () => {
@@ -2081,16 +2027,15 @@ describe('hasExplicitPlacesForClass', () => {
 })
 
 describe('registrationDatesOutsideClass', () => {
-  // 2026-09-25T21:00Z is 26.9. and 2026-09-26T21:00Z is 27.9. in the event time zone
   const event = {
     classes: [
-      { class: 'ALO', date: '2026-09-25T21:00:00.000Z' },
-      { class: 'AVO', date: '2026-09-25T21:00:00.000Z' },
-      { class: 'VOI', date: '2026-09-26T21:00:00.000Z' },
+      { class: 'ALO', date: '2026-09-26' },
+      { class: 'AVO', date: '2026-09-26' },
+      { class: 'VOI', date: '2026-09-27' },
     ],
-    endDate: '2026-09-27T20:59:59.999Z',
-    startDate: '2026-09-25T21:00:00.000Z',
-  }
+    endDate: '2026-09-27',
+    startDate: '2026-09-26',
+  } satisfies DayFixture
 
   it('returns an empty array for empty or missing dates', () => {
     expect(registrationDatesOutsideClass(event, 'VOI', [])).toEqual([])
@@ -2098,37 +2043,26 @@ describe('registrationDatesOutsideClass', () => {
   })
 
   it('accepts dates that fall on the class days', () => {
-    expect(registrationDatesOutsideClass(event, 'VOI', [{ date: '2026-09-26T21:00:00.000Z', time: 'kp' }])).toEqual([])
-    expect(registrationDatesOutsideClass(event, 'ALO', [{ date: '2026-09-25T21:00:00.000Z', time: 'kp' }])).toEqual([])
+    expect(registrationDatesOutsideClass(event, 'VOI', [{ date: '2026-09-27', time: 'kp' }])).toEqual([])
+    expect(registrationDatesOutsideClass(event, 'ALO', [{ date: '2026-09-26', time: 'kp' }])).toEqual([])
   })
 
   it('returns the dates that fall outside the class days', () => {
-    const dates = [{ date: '2026-09-25T21:00:00.000Z', time: 'kp' }]
+    const dates = [{ date: '2026-09-26' as const, time: 'kp' }]
     expect(registrationDatesOutsideClass(event, 'VOI', dates)).toEqual(dates)
   })
 
-  it('accepts Date-typed dates too', () => {
-    const dateEvent = {
-      classes: [{ class: 'VOI', date: '2026-09-27' }],
-      endDate: '2026-09-27',
-      startDate: '2026-09-26',
-    }
-    const mismatch = [{ date: '2026-09-26' }]
-    expect(registrationDatesOutsideClass(dateEvent, 'VOI', mismatch)).toEqual(mismatch)
-    expect(registrationDatesOutsideClass(dateEvent, 'VOI', [{ date: '2026-09-27' }])).toEqual([])
-  })
-
   it('falls back to the whole event range when the event has no classes for the registration', () => {
-    const noClasses = { classes: [], endDate: event.endDate, startDate: event.startDate }
-    expect(registrationDatesOutsideClass(noClasses, undefined, [{ date: '2026-09-25T21:00:00.000Z' }])).toEqual([])
-    expect(registrationDatesOutsideClass(noClasses, undefined, [{ date: '2026-09-26T21:00:00.000Z' }])).toEqual([])
-    const outside = [{ date: '2026-09-27T21:00:00.000Z' }]
+    const noClasses = { classes: [], endDate: event.endDate, startDate: event.startDate } satisfies DayFixture
+    expect(registrationDatesOutsideClass(noClasses, undefined, [{ date: '2026-09-26' }])).toEqual([])
+    expect(registrationDatesOutsideClass(noClasses, undefined, [{ date: '2026-09-27' }])).toEqual([])
+    const outside = [{ date: '2026-09-28' as const }]
     expect(registrationDatesOutsideClass(noClasses, undefined, outside)).toEqual(outside)
   })
 
   it('falls back to the whole event range when the registration class is not in the event', () => {
-    expect(registrationDatesOutsideClass(event, 'VAL', [{ date: '2026-09-25T21:00:00.000Z' }])).toEqual([])
-    const outside = [{ date: '2026-09-24T21:00:00.000Z' }]
+    expect(registrationDatesOutsideClass(event, 'VAL', [{ date: '2026-09-26' }])).toEqual([])
+    const outside = [{ date: '2026-09-25' as const }]
     expect(registrationDatesOutsideClass(event, 'VAL', outside)).toEqual(outside)
   })
 
@@ -2280,7 +2214,7 @@ describe('publishing results', () => {
     })
 
     it('publishes only the classes the map names', () => {
-      const event = { resultsPublished: { ALO: true } }
+      const event = { resultsPublished: { ALO: true } } satisfies DayFixture
 
       expect(isResultsPublished(event, 'ALO')).toBe(true)
       expect(isResultsPublished(event, 'AVO')).toBe(false)
@@ -2297,7 +2231,7 @@ describe('publishing results', () => {
 
   describe('hasAvailableResults', () => {
     // Held in 2021 and left 'picked': only the dates and the flags open anything.
-    const past = { endDate: '2021-02-11', startDate: '2021-02-10', state: 'picked' as const }
+    const past = { endDate: '2021-02-11', startDate: '2021-02-10', state: 'picked' as const } satisfies DayFixture
     const classes = [{ class: 'ALO' as const }, { class: 'AVO' as const }]
 
     it('needs the list and the results of a classless event public', () => {
@@ -2311,7 +2245,7 @@ describe('publishing results', () => {
         endDate: '2099-06-06',
         startDate: '2099-06-05',
         state: 'picked' as const,
-      }
+      } satisfies DayFixture
       expect(hasAvailableResults({ ...ahead, resultsPublished: true, startListPublished: true })).toBe(false)
     })
 
@@ -2345,8 +2279,8 @@ describe('publishing results', () => {
     })
 
     it('also counts the calendar, because nobody advances the state on the morning of a test', () => {
-      const today = new Date()
-      const runningToday = { endDate: today, startDate: today, state: 'invited' as const }
+      const today = finnishDayOf(new Date())
+      const runningToday = { endDate: today, startDate: today, state: 'invited' as const } satisfies DayFixture
 
       // getEventProgress already reads this event as started, from the same dates. A greyed-out publish
       // button beside a progress bar saying "käynnissä" leaves the secretary no way to tell why.
@@ -2357,7 +2291,7 @@ describe('publishing results', () => {
     })
 
     it('lets the event state veto the calendar, but only where the event never happened', () => {
-      const today = new Date()
+      const today = finnishDayOf(new Date())
 
       // A cancelled event whose classes kept an earlier state must not become publishable by date alone.
       expect(canPublishResults('invited', { endDate: today, startDate: today, state: 'cancelled' })).toBe(false)
@@ -2396,7 +2330,7 @@ describe('publishing results', () => {
 
   describe('a start list the calendar alone opened', () => {
     const lastYear = '2025-06-15'
-    const past = { endDate: lastYear, startDate: lastYear, state: 'confirmed' as const }
+    const past = { endDate: lastYear, startDate: lastYear, state: 'confirmed' as const } satisfies DayFixture
 
     it('still has to be published on purpose', () => {
       // An absent flag is the legacy "published" default. It must not put a list on the web merely
@@ -2416,8 +2350,8 @@ describe('publishing results', () => {
       startDate: '2026-06-13',
       startListPublished: { ALO: true },
       state: 'picked' as const,
-    }
-    const dog = { class: 'ALO', group: { date: '2026-06-13' } }
+    } satisfies DayFixture
+    const dog = { class: 'ALO', group: { date: '2026-06-13' } } satisfies DayFixture
     // The secretary published the list for the invited first day; the second day was added later.
     const twoDays = {
       classes: [
@@ -2428,9 +2362,9 @@ describe('publishing results', () => {
       startDate: '2026-06-13',
       startListPublished: { ALO: true },
       state: 'confirmed' as const,
-    }
-    const firstDay = { class: 'ALO', group: { date: '2026-06-13' } }
-    const secondDay = { class: 'ALO', group: { date: '2026-06-14' } }
+    } satisfies DayFixture
+    const firstDay = { class: 'ALO', group: { date: '2026-06-13' } } satisfies DayFixture
+    const secondDay = { class: 'ALO', group: { date: '2026-06-14' } } satisfies DayFixture
 
     describe('once the trial is over', () => {
       it('opens the list, and the results riding on it', () => {
@@ -2465,7 +2399,7 @@ describe('publishing results', () => {
             { class: 'ALO' as const, date: '2026-06-14', state: 'picked' as const },
           ],
           state: 'invited' as const,
-        }
+        } satisfies DayFixture
         expect(isStartListAvailableForRegistration(inherited, firstDay)).toBe(true)
         expect(isStartListAvailableForRegistration(inherited, secondDay)).toBe(false)
       })
@@ -2479,7 +2413,7 @@ describe('publishing results', () => {
             { class: 'AVO' as const, date: '2026-06-13', state: 'picked' as const },
           ],
           startListPublished: { ALO: true, AVO: true },
-        }
+        } satisfies DayFixture
         expect(isStartListAvailableForRegistration(twoClasses, { class: 'AVO', group: { date: '2026-06-13' } })).toBe(
           true
         )
@@ -2495,7 +2429,7 @@ describe('publishing results', () => {
           classes: [{ ...oneDay.classes[0], date: '2026-06-14' }],
           endDate: '2026-06-14',
           startDate: '2026-06-14',
-        }
+        } satisfies DayFixture
         expect(isStartListAvailableForRegistration(today, { class: 'ALO', group: { date: '2026-06-14' } })).toBe(true)
       })
 
@@ -2509,7 +2443,7 @@ describe('publishing results', () => {
           ],
           endDate: '2026-06-15',
           startDate: '2026-06-13',
-        }
+        } satisfies DayFixture
         expect(isStartListAvailableForRegistration(tomorrow, { class: 'ALO', group: { date: '2026-06-15' } })).toBe(
           false
         )
@@ -2526,7 +2460,7 @@ describe('publishing results', () => {
           endDate: '2026-06-15',
           startDate: '2026-06-14',
           state: 'picked' as const,
-        }
+        } satisfies DayFixture
         expect(isStartListAvailableForRegistration(bothPicked, { class: 'ALO', group: { date: '2026-06-14' } })).toBe(
           true
         )
@@ -2552,7 +2486,7 @@ describe('publishing results', () => {
     })
 
     it('needs both a state that allows it and an explicit publish', () => {
-      const published = { resultsPublished: { ALO: true }, state: 'ended' as const }
+      const published = { resultsPublished: { ALO: true }, state: 'ended' as const } satisfies DayFixture
 
       expect(isResultsAvailableForClass(published, { class: 'ALO' })).toBe(true)
       // Published, but the class has not started.
@@ -2576,16 +2510,14 @@ describe('results published day by day', () => {
     ],
     endDate: '2026-09-13',
     startDate: '2026-09-12',
-  }
+  } satisfies DayFixture
 
   describe('isResultsPublishedForDay', () => {
-    it('reads a listed day, as a key or as a stray timestamp, and nothing else', () => {
-      for (const day of ['2026-09-12', '2026-09-11T21:00:00.000Z']) {
-        const event = { resultsPublished: { ALO: [day] } }
-        expect(isResultsPublishedForDay(event, 'ALO', '2026-09-12')).toBe(true)
-        expect(isResultsPublishedForDay(event, 'ALO', new Date('2026-09-13'))).toBe(false)
-        expect(isResultsPublishedForDay(event, 'AVO', '2026-09-12')).toBe(false)
-      }
+    it('reads a listed day, and nothing else', () => {
+      const event = { resultsPublished: { ALO: ['2026-09-12'] } }
+      expect(isResultsPublishedForDay(event, 'ALO', '2026-09-12')).toBe(true)
+      expect(isResultsPublishedForDay(event, 'ALO', '2026-09-13')).toBe(false)
+      expect(isResultsPublishedForDay(event, 'AVO', '2026-09-12')).toBe(false)
     })
 
     it('reads a plain true as every day and an absent flag as none', () => {
@@ -2603,25 +2535,31 @@ describe('results published day by day', () => {
 
   describe('isResultsPublished and hasAllResultsPublished', () => {
     it('count a class only once every one of its days is out', () => {
-      const firstDay = { ...twoDays, resultsPublished: { ALO: ['2026-09-12'], AVO: true } }
+      const firstDay = { ...twoDays, resultsPublished: { ALO: ['2026-09-12'], AVO: true } } satisfies DayFixture
       expect(isResultsPublished(firstDay, 'ALO')).toBe(false)
       expect(isResultsPublished(firstDay, 'AVO')).toBe(true)
       expect(hasAllResultsPublished(firstDay)).toBe(false)
 
-      const bothDays = { ...twoDays, resultsPublished: { ALO: ['2026-09-12', '2026-09-13'], AVO: true } }
+      const bothDays = {
+        ...twoDays,
+        resultsPublished: { ALO: ['2026-09-12', '2026-09-13'], AVO: true },
+      } satisfies DayFixture
       expect(hasAllResultsPublished(bothDays)).toBe(true)
       expect(hasAllResultsPublished({ ...twoDays, resultsPublished: { ALO: true, AVO: true } })).toBe(true)
     })
 
     it('count a two-day classless event only once both its days are out', () => {
-      const classless = { classes: [], endDate: '2026-09-27', startDate: '2026-09-26' }
+      const classless = { classes: [], endDate: '2026-09-27', startDate: '2026-09-26' } satisfies DayFixture
       expect(hasAllResultsPublished({ ...classless, resultsPublished: ['2026-09-26'] })).toBe(false)
       expect(hasAllResultsPublished({ ...classless, resultsPublished: ['2026-09-26', '2026-09-27'] })).toBe(true)
     })
   })
 
   describe('withResultsDay', () => {
-    const event = { ...twoDays, classes: twoDays.classes.map((item) => ({ ...item, state: undefined })) }
+    const event = {
+      ...twoDays,
+      classes: twoDays.classes.map((item) => ({ ...item, state: undefined })),
+    } satisfies DayFixture
 
     it('publishes only the day it names, whatever the clock says', () => {
       expect(withResultsDay({ ...event, resultsPublished: undefined }, 'ALO', '2026-09-12', true)).toEqual({
@@ -2631,7 +2569,7 @@ describe('results published day by day', () => {
     })
 
     it('lists every day it publishes, never folding them into a plain true, and empties to false', () => {
-      const firstDay = { ...event, resultsPublished: { ALO: ['2026-09-12'] } }
+      const firstDay = { ...event, resultsPublished: { ALO: ['2026-09-12'] } } satisfies DayFixture
       expect(withResultsDay(firstDay, 'ALO', '2026-09-13', true)).toEqual({
         ALO: ['2026-09-12', '2026-09-13'],
         AVO: false,
@@ -2654,12 +2592,12 @@ describe('results published day by day', () => {
     })
 
     it('keeps a stored true as it is, its meaning included, and publishing a day on it changes nothing', () => {
-      const everyDay = { ...event, resultsPublished: { ALO: true, AVO: true } }
+      const everyDay = { ...event, resultsPublished: { ALO: true, AVO: true } } satisfies DayFixture
       expect(withResultsDay(everyDay, 'ALO', '2026-09-13', true)).toEqual({ ALO: true, AVO: true })
     })
 
     it('hides one day of a class published as a whole and keeps the other', () => {
-      const everyDay = { ...event, resultsPublished: { ALO: true, AVO: true } }
+      const everyDay = { ...event, resultsPublished: { ALO: true, AVO: true } } satisfies DayFixture
       expect(withResultsDay(everyDay, 'ALO', '2026-09-12', false)).toEqual({ ALO: ['2026-09-13'], AVO: true })
     })
 
@@ -2670,14 +2608,13 @@ describe('results published day by day', () => {
       })
     })
 
-    it('stores the days as day keys, even where a stray timestamp found its way into the flag', () => {
-      // A timestamp stands where a browser's copy of 3.9.-28.9.2026 put one; the stored list holds keys only.
-      const stray = { ...event, resultsPublished: { ALO: ['2026-09-12T09:00:00.000Z'] } }
-      expect(withResultsDay(stray, 'AVO', '2026-09-12', true)).toEqual({ ALO: ['2026-09-12'], AVO: ['2026-09-12'] })
-    })
-
     it('publishes a classless event day by day as its one scope', () => {
-      const classless = { classes: [], endDate: '2026-09-27', resultsPublished: undefined, startDate: '2026-09-26' }
+      const classless = {
+        classes: [],
+        endDate: '2026-09-27',
+        resultsPublished: undefined,
+        startDate: '2026-09-26',
+      } satisfies DayFixture
       expect(withResultsDay(classless, undefined, '2026-09-26', true)).toEqual(['2026-09-26'])
       expect(withResultsDay({ ...classless, resultsPublished: ['2026-09-26'] }, undefined, '2026-09-27', true)).toEqual(
         ['2026-09-26', '2026-09-27']
@@ -2705,14 +2642,15 @@ describe('results published day by day', () => {
   })
 
   describe('isSameResultsPublished', () => {
-    const event = { ...twoDays, classes: twoDays.classes.map((item) => ({ ...item, state: undefined })) }
+    const event = {
+      ...twoDays,
+      classes: twoDays.classes.map((item) => ({ ...item, state: undefined })),
+    } satisfies DayFixture
 
-    it('reads the same days the same way, however they are written', () => {
-      const stored = { ...event, resultsPublished: { ALO: ['2026-09-12'], AVO: true } }
+    it('reads the same days the same way, listed or as every day', () => {
+      const stored = { ...event, resultsPublished: { ALO: ['2026-09-12'], AVO: true } } satisfies DayFixture
 
-      // A stray timestamp entry names the same day as its key.
-      expect(isSameResultsPublished(stored, { ALO: ['2026-09-11T21:00:00.000Z'], AVO: ['2026-09-12'] })).toBe(true)
-      expect(isSameResultsPublished(stored, { ALO: ['2026-09-11T21:00:00.000Z'], AVO: true })).toBe(true)
+      expect(isSameResultsPublished(stored, { ALO: ['2026-09-12'], AVO: ['2026-09-12'] })).toBe(true)
       // Every day listed is every day.
       expect(
         isSameResultsPublished({ ...event, resultsPublished: true }, { ALO: ['2026-09-13', '2026-09-12'], AVO: true })
@@ -2720,7 +2658,7 @@ describe('results published day by day', () => {
     })
 
     it('tells a different day, a hide or a missing class apart', () => {
-      const stored = { ...event, resultsPublished: { ALO: ['2026-09-12'], AVO: true } }
+      const stored = { ...event, resultsPublished: { ALO: ['2026-09-12'], AVO: true } } satisfies DayFixture
 
       expect(isSameResultsPublished(stored, { ALO: ['2026-09-13'], AVO: true })).toBe(false)
       expect(isSameResultsPublished(stored, { ALO: false, AVO: true })).toBe(false)
@@ -2730,8 +2668,8 @@ describe('results published day by day', () => {
     })
 
     it('reads a classless event by its one scope, and a class map sent for it as publishing nothing', () => {
-      const classless = { classes: [], endDate: '2026-09-27', startDate: '2026-09-26' }
-      const firstDay = { ...classless, resultsPublished: ['2026-09-26'] }
+      const classless = { classes: [], endDate: '2026-09-27', startDate: '2026-09-26' } satisfies DayFixture
+      const firstDay = { ...classless, resultsPublished: ['2026-09-26'] } satisfies DayFixture
 
       expect(isSameResultsPublished(firstDay, ['2026-09-26'])).toBe(true)
       expect(isSameResultsPublished(firstDay, ['2026-09-27'])).toBe(false)
@@ -2745,7 +2683,6 @@ describe('results published day by day', () => {
     it('opens a day at its midnight in Finnish time', () => {
       expect(hasDayStarted('2026-09-13', new Date('2026-09-12T23:59:00+03:00'))).toBe(false)
       expect(hasDayStarted('2026-09-13', new Date('2026-09-13T00:00:00+03:00'))).toBe(true)
-      expect(hasDayStarted(new Date('2026-09-12'), new Date('2026-09-12T08:00:00+03:00'))).toBe(true)
     })
   })
 
@@ -2767,13 +2704,6 @@ describe('results published day by day', () => {
       expect(new Date(2026, 8, 13).toISOString()).toBe('2026-09-12T15:00:00.000Z')
     })
 
-    it('reads a stray timestamp as the Finnish day it names', () => {
-      const firstDay = { resultsPublished: { ALO: [dayStart('2026-09-12', TIME_ZONE).toISOString()] } }
-
-      expect(isResultsPublishedForDay(firstDay, 'ALO', '2026-09-12')).toBe(true)
-      expect(isResultsPublishedForDay(firstDay, 'ALO', '2026-09-13')).toBe(false)
-    })
-
     it('opens a bare day key at its midnight in Finnish time', () => {
       expect(hasDayStarted('2026-09-13', new Date('2026-09-12T23:30:00+03:00'))).toBe(false)
       expect(hasDayStarted('2026-09-13', new Date('2026-09-13T00:00:00+03:00'))).toBe(true)
@@ -2790,7 +2720,7 @@ describe('results published day by day', () => {
       startDate: '2026-09-26',
       startListPublished: true,
       state: 'invited' as const,
-    }
+    } satisfies DayFixture
 
     it('shows the dog of the published day only', () => {
       expect(isResultsAvailableForRegistration(classless, { group: { date: '2026-09-26' } })).toBe(true)
@@ -2798,7 +2728,7 @@ describe('results published day by day', () => {
     })
 
     it('reads a dog without a day of its own as running on the first day', () => {
-      const noDay = { group: {} }
+      const noDay = { group: {} } satisfies DayFixture
 
       expect(isResultsAvailableForRegistration(classless, noDay)).toBe(true)
       expect(isResultsAvailableForRegistration({ ...classless, resultsPublished: ['2026-09-27'] }, noDay)).toBe(false)
@@ -2919,7 +2849,7 @@ describe('the Kennelliitto hand-over step in the progress (KOE-1579)', () => {
         before,
         {
           handedOver: false,
-        }
+        } satisfies DayFixture
       ).kennelliittoActionable
     ).toBe(false)
   })
@@ -2955,19 +2885,19 @@ describe('isResultsAvailableForRegistration', () => {
     endDate: '2026-09-12',
     startDate: '2026-09-12',
     state: 'ended' as const,
-  }
-  const dog = (eventClass: string) => ({ class: eventClass, group: { date: '2026-09-12' } })
+  } satisfies DayFixture
+  const dog = (eventClass: string) => ({ class: eventClass, group: { date: '2026-09-12' as const } })
 
   it('does not let a published start list carry an unpublished result out with it', () => {
     // The two gates are independent: a start list is public long before any result is.
-    const published = { ...event, startListPublished: true }
+    const published = { ...event, startListPublished: true } satisfies DayFixture
 
     expect(isStartListAvailableForRegistration(published, dog('ALO'))).toBe(true)
     expect(isResultsAvailableForRegistration(published, dog('ALO'))).toBe(false)
   })
 
   it('shows a result only for the class that was published', () => {
-    const partly = { ...event, resultsPublished: { ALO: true } }
+    const partly = { ...event, resultsPublished: { ALO: true } } satisfies DayFixture
 
     expect(isResultsAvailableForRegistration(partly, dog('ALO'))).toBe(true)
     expect(isResultsAvailableForRegistration(partly, dog('AVO'))).toBe(false)
@@ -2987,7 +2917,7 @@ describe('isResultsAvailableForRegistration', () => {
       startDate: '2026-09-12',
       startListPublished: { ALO: true },
       state: 'picked' as const,
-    }
+    } satisfies DayFixture
 
     it('shows each day by its own publish', () => {
       expect(isResultsAvailableForRegistration(picked, { class: 'ALO', group: { date: '2026-09-12' } })).toBe(true)
@@ -3009,27 +2939,20 @@ describe('isResultsAvailableForRegistration', () => {
       startDate: '2026-09-12',
       startListPublished: true,
       state: 'invited' as const,
-    }
-    const firstDayDog = { class: 'ALO', group: { date: '2026-09-12' } }
-    const secondDayDog = { class: 'ALO', group: { date: '2026-09-13' } }
+    } satisfies DayFixture
+    const firstDayDog = { class: 'ALO', group: { date: '2026-09-12' } } satisfies DayFixture
+    const secondDayDog = { class: 'ALO', group: { date: '2026-09-13' } } satisfies DayFixture
 
     it('shows the first day only once that day is published', () => {
-      const firstDay = { ...twoDays, resultsPublished: { ALO: ['2026-09-12'] } }
+      const firstDay = { ...twoDays, resultsPublished: { ALO: ['2026-09-12'] } } satisfies DayFixture
 
       expect(isResultsAvailableForRegistration(firstDay, firstDayDog)).toBe(true)
       // The second day is being scored now; its results wait for their own publish.
       expect(isResultsAvailableForRegistration(firstDay, secondDayDog)).toBe(false)
     })
 
-    it('reads a stray timestamp entry as its day', () => {
-      const stray = { ...twoDays, resultsPublished: { ALO: ['2026-09-12T00:00:00.000Z'] } }
-
-      expect(isResultsAvailableForRegistration(stray, firstDayDog)).toBe(true)
-      expect(isResultsAvailableForRegistration(stray, secondDayDog)).toBe(false)
-    })
-
     it('still reads a plain true as every day, so stored events keep their meaning', () => {
-      const everyDay = { ...twoDays, resultsPublished: { ALO: true } }
+      const everyDay = { ...twoDays, resultsPublished: { ALO: true } } satisfies DayFixture
 
       expect(isResultsAvailableForRegistration(everyDay, firstDayDog)).toBe(true)
       expect(isResultsAvailableForRegistration(everyDay, secondDayDog)).toBe(true)
@@ -3044,8 +2967,8 @@ describe('isResultsAvailableForRegistration', () => {
       startDate: '2026-09-26',
       startListPublished: true,
       state: 'ended' as const,
-    }
-    const noClassDog = { group: { date: '2026-09-26' } }
+    } satisfies DayFixture
+    const noClassDog = { group: { date: '2026-09-26' } } satisfies DayFixture
 
     expect(isResultsAvailableForRegistration({ ...classless, resultsPublished: true }, noClassDog)).toBe(true)
     expect(isResultsAvailableForRegistration(classless, noClassDog)).toBe(false)
@@ -3087,7 +3010,7 @@ describe('isEventLive', () => {
       endDate: '2026-09-13',
       resultsPublished: { ALO: ['2026-09-12'] },
       startDate: '2026-09-12',
-    }
+    } satisfies DayFixture
 
     it('goes quiet once the day is published, though the next day is still to come', () => {
       const evening = new Date('2026-09-12T18:00:00+03:00')
@@ -3102,14 +3025,17 @@ describe('isEventLive', () => {
 
     it('stays live while another class of the day is unpublished', () => {
       // AVO runs on Saturday too: ALO's day being out does not end the day.
-      const withAvo = { ...twoDays, classes: [...twoDays.classes, { class: 'AVO' as const, date: '2026-09-12' }] }
+      const withAvo = {
+        ...twoDays,
+        classes: [...twoDays.classes, { class: 'AVO' as const, date: '2026-09-12' }],
+      } satisfies DayFixture
       const evening = new Date('2026-09-12T18:00:00+03:00')
 
       expect(isEventLive({ ...withAvo, liveTurns: running }, evening)).toBe(true)
     })
 
     it('reads a classless event by its own day', () => {
-      const classless = { classes: [], endDate: '2026-09-13', startDate: '2026-09-12' }
+      const classless = { classes: [], endDate: '2026-09-13', startDate: '2026-09-12' } satisfies DayFixture
       expect(isEventLive({ ...classless, liveTurns: running, resultsPublished: ['2026-09-12'] }, now)).toBe(false)
       expect(isEventLive({ ...classless, liveTurns: running, resultsPublished: ['2026-09-13'] }, now)).toBe(true)
     })
@@ -3146,8 +3072,8 @@ describe('getParticipantsPhase', () => {
 })
 
 describe('isEntryEditingClosed', () => {
-  const past = { endDate: '2020-01-02', startDate: '2020-01-01' }
-  const future = { endDate: '2100-01-02', startDate: '2100-01-01' }
+  const past = { endDate: '2020-01-02', startDate: '2020-01-01' } satisfies DayFixture
+  const future = { endDate: '2100-01-02', startDate: '2100-01-01' } satisfies DayFixture
 
   it('closes once the trial day has gone', () => {
     expect(isEntryEditingClosed(past)).toBe(true)
@@ -3178,7 +3104,7 @@ describe('haveInvitationsLapsed (KOE-1638)', () => {
     ],
     endDate: '2026-10-26',
     startDate: '2026-10-25',
-  }
+  } satisfies DayFixture
 
   it.each([
     { case: "today's class", eventClass: 'ALO', expected: true },
@@ -3196,7 +3122,7 @@ describe('haveInvitationsLapsed (KOE-1638)', () => {
   })
 
   it('lapses ahead of the trial once the class is judged, and never without a day', () => {
-    const ahead = { endDate: '2026-11-01', startDate: '2026-11-01' }
+    const ahead = { endDate: '2026-11-01', startDate: '2026-11-01' } satisfies DayFixture
     expect(haveInvitationsLapsed(ahead, undefined, 'ended')).toBe(true)
     expect(haveInvitationsLapsed(ahead, undefined, 'invited')).toBe(false)
     expect(haveInvitationsLapsed({}, undefined, 'invited')).toBe(false)

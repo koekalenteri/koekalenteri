@@ -27,8 +27,25 @@ export const endOfFinnishDay = (value: Date | DayKey): Date =>
 /**
  * A value a day field held, or a request sent, before KOE-1547 made every stored day a key: an instant,
  * a Kennelliitto stamp, an unreadable value. It is not a key; it is typed as the `DayKey` the field now
- * claims, so a fixture of an unmigrated row or an older browser's request can hold it, for the tests of
- * the migrations and of the readers and request boundaries that still accept those forms. The value is
- * returned as it is (a JSON round trip, which a stored row also goes through, gives it the type).
+ * claims, so a fixture can hold it: a row before its migration, a draft a browser stored, or a value the
+ * readers take for no day and the request boundaries refuse. The value is returned as it is (a JSON
+ * round trip, which a stored row also goes through, gives it the type).
  */
 export const legacyDayValue = (value: string): DayKey => JSON.parse(JSON.stringify(value))
+
+/** The days in a part of a fixture: a class, a group, an entry's day. */
+type DatedFixture = { date?: DayKey; [key: string]: unknown }
+
+/**
+ * What a fixture object is held to with `satisfies`, so that the days written in it keep the `DayKey`
+ * type a plain object literal would widen to `string`.
+ */
+export type DayFixture = {
+  classes?: DatedFixture[]
+  endDate?: DayKey
+  entryEndDate?: DayKey
+  entryStartDate?: DayKey
+  group?: DatedFixture
+  startDate?: DayKey
+  [key: string]: unknown
+}

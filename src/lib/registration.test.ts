@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import type { DayFixture } from '../test-utils/finnishDays'
 import type {
   ClassKey,
   DeepPartial,
@@ -205,10 +206,10 @@ describe('lib/registration', () => {
       eventType: 'NOME-B',
       startDate: '2021-02-10',
       state: 'started' as const,
-    }
-    const avo = { class: 'AVO', eventType: 'NOME-B' }
+    } satisfies DayFixture
+    const avo = { class: 'AVO', eventType: 'NOME-B' } satisfies DayFixture
 
-    const alo = { class: 'ALO', eventType: 'NOME-B' }
+    const alo = { class: 'ALO', eventType: 'NOME-B' } satisfies DayFixture
     const at = (stamp: string) => new Date(`${stamp}+02:00`)
 
     it.each([
@@ -240,18 +241,8 @@ describe('lib/registration', () => {
       expect(isRegistrationCancelClosed(event, avo, at(stamp))).toBe(cancelClosed)
     })
 
-    // A row stored before KOE-1547 holds the trial's start as the Finnish midnight instant; it names
-    // the same day as the key.
-    it.each([
-      ['2021-02-08T23:59:59', false],
-      ['2021-02-09T00:00:00', true],
-    ])('reads a start stored as an instant at %s', (stamp, cancelClosed) => {
-      const stored = { ...event, startDate: '2021-02-09T22:00:00.000Z' }
-      expect(isRegistrationCancelClosed(stored, avo, at(stamp))).toBe(cancelClosed)
-    })
-
     it('closes the cancellation once editing has closed, also without a start day', () => {
-      const undated = { ...event, startDate: undefined }
+      const undated = { ...event, startDate: undefined } satisfies DayFixture
       expect(isRegistrationCancelClosed(undated, avo, at('2021-02-09T12:00:00'))).toBe(false)
       expect(
         isRegistrationCancelClosed({ ...undated, state: 'ended' }, { eventType: 'NOU' }, at('2021-02-09T12:00:00'))
@@ -273,7 +264,7 @@ describe('lib/registration', () => {
     })
 
     it('reads the event state for an entry with no class of its own', () => {
-      const ended = { ...event, state: 'ended' as const }
+      const ended = { ...event, state: 'ended' as const } satisfies DayFixture
       expect(isRegistrationEditingClosed(ended, { eventType: 'NOU' }, at('2021-02-10T12:00:00'))).toBe(true)
       expect(isRegistrationEditingClosed(event, { eventType: 'NOU' }, at('2021-02-10T12:00:00'))).toBe(false)
     })
@@ -416,13 +407,10 @@ describe('lib/registration', () => {
       })
 
       // The ranking period of a trial that names none starts on 18.8.2023, for the priority as for the
-      // ranking (`rules_ch.ts`): a KVA won before that day is an old one (KOE-1548). The day of a stored
-      // KVA is read from any form it was stored in.
+      // ranking (`rules_ch.ts`): a KVA won before that day is an old one (KOE-1548).
       it.each([
         { date: '2023-08-17' as const, expected: true },
         { date: '2023-08-18' as const, expected: false },
-        { date: legacyDayValue('2023-08-16T21:00:00.000Z'), expected: true },
-        { date: legacyDayValue('2023-08-17T21:00:00.000Z'), expected: false },
       ])('reads a FI KVA-B of $date as won before the period: $expected', ({ date, expected }) => {
         const qualifyingResults: JsonQualifyingResult[] = JSON.parse(
           JSON.stringify([NOME_B_VOI1, NOME_B_VOI1, { ...NOME_B_KVA_NEW, date }])
@@ -433,8 +421,7 @@ describe('lib/registration', () => {
       })
 
       it.each([
-        { expected: '2025-02-01', qualificationStartDate: '2025-02-01' },
-        { expected: '2025-02-01', qualificationStartDate: legacyDayValue('2025-01-31T22:00:00.000Z') },
+        { expected: '2025-02-01', qualificationStartDate: '2025-02-01' as const },
         { expected: '2023-08-18', qualificationStartDate: undefined },
       ])('starts the period on $expected', ({ expected, qualificationStartDate }) => {
         expect(nomeBChQualificationStartDay(qualificationStartDate)).toBe(expected)
@@ -669,47 +656,18 @@ describe('lib/registration', () => {
       ])
     })
 
-    // KOE-1547: an event's rows may hold one day in two forms until the migration has run: the key,
-    // and the instant its Finnish day starts at. The day decides, then the class, time and number.
-    it('sorts one day held as a key and as an instant as the same day', () => {
-      const regs: Array<SortableRegistration & { id: string }> = [
-        {
-          class: 'AVO',
-          group: { key: 'g', number: 1, time: 'ap' },
-          id: 'avo-instant',
-          startGroup: { date: legacyDayValue('2026-05-31T21:00:00.000Z'), key: 'g', number: 1, time: 'ap' },
-        },
-        {
-          class: 'ALO',
-          group: { key: 'g', number: 2, time: 'ap' },
-          id: 'alo-key',
-          startGroup: { date: '2026-06-01', key: 'g', number: 2, time: 'ap' },
-        },
-        {
-          class: 'ALO',
-          group: { key: 'g', number: 3, time: 'ap' },
-          id: 'alo-next-day',
-          startGroup: { date: legacyDayValue('2026-06-01T21:00:00.000Z'), key: 'g', number: 3, time: 'ap' },
-        },
-      ]
-
-      regs.sort(byDayClassTimeAndNumber)
-
-      expect(regs.map(({ id }) => id)).toEqual(['alo-key', 'avo-instant', 'alo-next-day'])
-    })
-
     it('uses the whole-day group when time is missing', () => {
       expect(getRegistrationGroupTime({ group: { key: 'reserve', number: 1 } })).toBe('kp')
     })
 
     it('should sort registrations properly', () => {
       const regs: SortableRegistration[] = [
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 19, time: 'ip' } },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 20, time: 'ip' } },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 23.5, time: 'ip' } },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 22, time: 'ip' } },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 23, time: 'ip' } },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 24, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 19, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 20, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 23.5, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 22, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 23, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 24, time: 'ip' } },
       ]
       regs.sort(byDayClassTimeAndNumber)
       expect(regs.map((r) => r.group?.number)).toEqual([19, 20, 22, 23, 23.5, 24])
@@ -717,18 +675,18 @@ describe('lib/registration', () => {
 
     it('should value null and undefined class the same as missing class', () => {
       const regs2: SortableRegistration[] = [
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 19, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 19, time: 'ip' } },
         {
           class: undefined,
-          group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 20, time: 'ip' },
+          group: { date: '2024-08-03', key: '2024-08-02-ip', number: 20, time: 'ip' },
         },
         {
           class: null,
-          group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 23.5, time: 'ip' },
+          group: { date: '2024-08-03', key: '2024-08-02-ip', number: 23.5, time: 'ip' },
         },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 22, time: 'ip' } },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 23, time: 'ip' } },
-        { group: { date: legacyDayValue('2024-08-02T21:00:00.000Z'), key: '2024-08-02-ip', number: 24, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 22, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 23, time: 'ip' } },
+        { group: { date: '2024-08-03', key: '2024-08-02-ip', number: 24, time: 'ip' } },
       ]
       regs2.sort(byDayClassTimeAndNumber)
       expect(regs2.map((r) => r.group?.number)).toEqual([19, 20, 22, 23, 23.5, 24])
@@ -798,38 +756,28 @@ describe('lib/registration', () => {
     })
 
     describe('a start stored with another spelling of its day (KOE-1541)', () => {
-      const midnight = legacyDayValue('2026-08-14T21:00:00.000Z') // 15.8. 00:00 in Helsinki
+      const day = '2026-08-15' as const
 
-      it.each([
-        ['an ISO string', midnight],
-        ['a bare day', '2026-08-15' as const],
-      ])('names the group by the Helsinki day when the date is %s', (_name, date) => {
-        expect(getRegistrationGroupKey({ group: { date, key: '2026-08-14-ap', time: 'ap' } })).toEqual('2026-08-15-ap')
+      it('names the group by its day', () => {
+        expect(getRegistrationGroupKey({ group: { date: day, key: '2026-08-14-ap', time: 'ap' } })).toEqual(
+          '2026-08-15-ap'
+        )
       })
 
       it.each([
-        ['winter time', '2026-12-14T22:00:00.000Z', '2026-12-15-ap'],
-        ['the turn of the year', '2026-12-31T22:00:00.000Z', '2027-01-01-ap'],
-      ])('names the group by the Helsinki day in %s', (_name, date, expected) => {
-        expect(
-          getRegistrationGroupKey({ group: { date: legacyDayValue(date), key: 'utc-spelling', time: 'ap' } })
-        ).toEqual(expected)
-      })
-
-      it.each([
-        ['no time', { date: midnight, key: 'stored' }],
+        ['no time', { date: day, key: 'stored' }],
         ['no date', { key: 'stored', time: 'ap' as const }],
         ['an unreadable date', { date: legacyDayValue('not a date'), key: 'stored', time: 'ap' as const }],
         ['an empty date', { date: legacyDayValue(''), key: 'stored', time: 'ap' as const }],
-        ['the reserve key', { date: midnight, key: GROUP_KEY_RESERVE, time: 'ap' as const }],
-        ['the cancelled key', { date: midnight, key: GROUP_KEY_CANCELLED, time: 'ap' as const }],
+        ['the reserve key', { date: day, key: GROUP_KEY_RESERVE, time: 'ap' as const }],
+        ['the cancelled key', { date: day, key: GROUP_KEY_CANCELLED, time: 'ap' as const }],
       ])('keeps the stored key with %s', (_name, group) => {
         expect(getRegistrationGroupKey({ group })).toEqual(group.key)
       })
 
       it('puts a cancelled entry in the cancelled group whatever its key says', () => {
         expect(
-          getRegistrationGroupKey({ cancelled: true, group: { date: midnight, key: '2026-08-14-ap', time: 'ap' } })
+          getRegistrationGroupKey({ cancelled: true, group: { date: day, key: '2026-08-14-ap', time: 'ap' } })
         ).toEqual(GROUP_KEY_CANCELLED)
       })
     })
@@ -849,20 +797,20 @@ describe('lib/registration', () => {
 
   describe('isKeyRespelling', () => {
     const utc = {
-      date: legacyDayValue('2026-08-14T21:00:00.000Z'),
+      date: '2026-08-15' as const,
       key: '2026-08-14-ap',
       number: 2,
       time: 'ap' as const,
     }
 
-    it('is true for the same day, time and number under the Helsinki key', () => {
+    it('is true for the same day, time and number under the key of its day', () => {
       expect(isKeyRespelling(utc, { ...utc, key: '2026-08-15-ap' })).toBe(true)
     })
 
     it.each([
       ['another number', { ...utc, key: '2026-08-15-ap', number: 3 }],
       ['another time', { ...utc, key: '2026-08-15-ip', time: 'ip' as const }],
-      ['another day', { ...utc, date: legacyDayValue('2026-08-15T21:00:00.000Z'), key: '2026-08-16-ap' }],
+      ['another day', { ...utc, date: '2026-08-16' as const, key: '2026-08-16-ap' }],
       ['the same key', utc],
       ['the reserve list', { key: GROUP_KEY_RESERVE, number: 2 }],
     ])('is false for %s', (_name, group) => {

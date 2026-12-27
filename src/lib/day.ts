@@ -1,6 +1,5 @@
 import type { DayKey } from '../types'
 import { TZDate, tz } from '@date-fns/tz'
-import { addDays as addDaysInZone } from 'date-fns/addDays'
 import { parseISO } from 'date-fns/parseISO'
 
 /**
@@ -15,7 +14,7 @@ const MS_PER_DAY = 86_400_000
  * The day arithmetic below runs on the UTC calendar: a day key is placed at its UTC midnight, moved,
  * and read back with the UTC getters. UTC has no change of time, so a step of a day is always
  * 24 hours there, and the host's zone never enters. Only the functions that take a zone deal in
- * zones: `dayOf`, `dayStart`, `dayEnd` and the readers built on them, and `shiftDays`.
+ * zones: `dayOf`, `dayStart`, `dayEnd` and the readers built on them.
  */
 
 /**
@@ -244,17 +243,13 @@ export const monthDays = (month: string): { first: DayKey; last: DayKey } | unde
 }
 
 /**
- * The instant moved by whole calendar days of `zone`, keeping its wall-clock time there: midnight
- * stays midnight and 23:59:59.999 stays so across a change of time, where 24-hour steps would land
- * an hour off. For a day that is known to start or end the result, prefer `dayStart`/`dayEnd` of
- * `addDays`; this is for stored instants whose time of day is to be kept as it is.
- *
- * One limit: a wall-clock time that the target day has twice (03:xx on the autumn change) is
- * resolved by date-fns through the host's zone, so the hour, never the day, can differ between
- * machines there. Stored instants are midnights or 23:59:59.999, which no change of time repeats.
+ * The day a Kennelliitto timestamp names (`2026-09-26T00:00:00`, Finnish local time without a zone).
+ * Undefined for none, and for its empty date 0001-01-01.
  */
-export const shiftDays = (instant: Date, days: number, zone: string): Date =>
-  new Date(addDaysInZone(instant, days, { in: tz(zone) }))
+export const klDay = (local: string | null | undefined): DayKey | undefined => {
+  const day = local?.slice(0, 10)
+  return isDayKey(day) ? day : undefined
+}
 
 /*
  * The browser's day. MUI's date pickers (AdapterDateFns) read and write a Date in the browser's zone
@@ -292,9 +287,9 @@ export const pickedDayOf = (date: Date): DayKey | undefined => {
 }
 
 /*
- * A dog's birth date and a result's date are calendar days, stored in the forms they have had
- * (KOE-1548): a key, Kennelliitto's stamp without a zone (`2021-01-01T00:00:00`), or an instant a
- * browser or a lambda wrote (`2020-12-31T22:00:00.000Z`). These two read any of them as a day.
+ * The forms a calendar day was stored in before every stored day was a key: a key, Kennelliitto's stamp
+ * without a zone (`2021-01-01T00:00:00`), or an instant a browser or a lambda wrote
+ * (`2020-12-31T22:00:00.000Z`). The migrations read them, and a browser its own old drafts.
  */
 
 /** A time of day without a zone: the time part of Kennelliitto's stamps. */
@@ -317,20 +312,8 @@ const storedDay = (value: unknown, instantDay: (instant: Date) => DayKey | undef
 }
 
 /**
- * The day of a stored date as every reader reads it: the day written on a key or a zone-less stamp, and
- * the day an instant falls on in `zone`. Undefined for anything with no day there, Kennelliitto's empty
- * 0001-01-01 in every form included, and for a value that is no text at all (none, a null): never a
- * throw, since a list reads every row and a save reads every result.
- *
- * Today this is the rule the migrations read a dog's date by, written once in `legacyStoredDay`. When
- * the readers stop accepting the old forms, this function gets a narrower body of its own; the
- * migrations' rule stays as it is.
- */
-export const calendarDayOf = (value: unknown, zone: string): DayKey | undefined => legacyStoredDay(value, zone)
-
-/**
- * As `calendarDayOf`, but an instant is read as the day it shows in the browser's zone: for what this
- * browser itself stored, a picker's local midnight (a draft, the dog cache), which is the day it showed.
+ * The day of a dog's date this browser itself stored (a draft, the dog cache): an instant there is a
+ * picker's local midnight, read as the day it shows in the browser's zone, which is the day it showed.
  */
 export const localCalendarDayOf = (value: unknown): DayKey | undefined => storedDay(value, pickedDayOf)
 
@@ -344,8 +327,7 @@ export const localCalendarDayOf = (value: unknown): DayKey | undefined => stored
  * must keep reading every one of those forms: a migration's hash covers its own text and not the
  * helpers it calls ("Data Migrations" in AGENTS.md), so a narrower rule here would turn the
  * migrations into silent no-ops where they run again, on an environment restored from a copy, say.
- * The readers' tolerance of the old forms (`calendarDayOf`, `storedDayKey`) goes once every
- * environment has been migrated; this function stays as it is.
+ * The readers take keys alone (KOE-1587); this function stays as it is.
  */
 export const legacyStoredDay = (value: unknown, zone: string): DayKey | undefined =>
   storedDay(value, (instant) => (hasCalendarDay(instant, zone) ? dayOf(instant, zone) : undefined))
@@ -378,7 +360,7 @@ const nearMidnightDay = (ms: number, zone: string): DayKey | undefined => {
  * on. Check `hasCalendarDay` first, as for `dayOf`.
  *
  * Only for a stored day of an event or an entry. A dog's birth date and a result's date carry real
- * times of day and are read as the day they fall on (`calendarDayOf`), and a moment such as now is read
+ * times of day and are read as the day they fall on (`legacyStoredDay`), and a moment such as now is read
  * with `dayOf`.
  */
 export const storedEventDayOf = (instant: Date | number, zone: string): DayKey => {
@@ -394,7 +376,7 @@ export const storedEventDayOf = (instant: Date | number, zone: string): DayKey =
  * The day of a stored event or entry day in any form it was stored in before KOE-1547: a key, a stamp
  * without a zone (the day it names), or an instant (`storedEventDayOf`). Undefined for anything with no
  * day, Kennelliitto's empty date included. Like `legacyStoredDay`, this is the migrations' reading and
- * must keep reading every one of those forms; the readers' tolerance goes, this stays.
+ * must keep reading every one of those forms.
  */
 export const legacyStoredEventDay = (value: unknown, zone: string): DayKey | undefined =>
   storedDay(value, (instant) => (hasCalendarDay(instant, zone) ? storedEventDayOf(instant, zone) : undefined))

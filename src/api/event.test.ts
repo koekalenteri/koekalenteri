@@ -165,21 +165,20 @@ test('getAdminEvent reads the published-days lists as the day keys they are (KOE
   })
 })
 
-// KOE-1547: the event a secretary opens and saves goes back with its days as keys, the day the migration
-// writes for each, also for a row not yet migrated that holds them an hour off.
+// KOE-1547: the event a secretary opens and saves goes back with each day the key it came as.
 for (const zone of ['Europe/Helsinki', 'America/New_York']) {
   describeInTimeZone(zone, () => {
     test('putEvent sends back the days of an event it read as day keys', async () => {
       fetchMock.mockResponseOnce(
         JSON.stringify({
           ...emptyEvent,
-          classes: [{ class: 'ALO', date: '2026-11-06T21:00:00.000Z' }],
+          classes: [{ class: 'ALO', date: '2026-11-07' }],
           dates: [{ date: '2026-11-07', time: 'ap' }],
           endDate: '2026-11-08',
-          entryEndDate: '2026-09-27T21:59:59.999Z',
+          entryEndDate: '2026-09-27',
           entryStartDate: '2026-09-01',
           id: 'TestEventID',
-          startDate: '2026-11-06T21:00:00.000Z',
+          startDate: '2026-11-07',
         })
       )
       const event = await getAdminEvent('TestEventID', 'token')
@@ -248,7 +247,7 @@ test('putEvent sends back the confirmation of the scores the change drops (KOE-1
   )
 })
 
-// East of Finland, so Kennelliitto's zone-less stamps read as local time would name the day before.
+// East of Finland, where a day read through the browser's clock would name another day.
 describeInTimeZone('Asia/Tokyo', () => {
   test('searchEventKcIdChoices', async () => {
     fetchMock.mockResponse((req) =>
@@ -261,11 +260,11 @@ describeInTimeZone('Asia/Tokyo', () => {
                   contactInfo: { secretary: { email: 'nome.maija@gmail.com', name: 'Parviainen Niina' } },
                   cost: 55,
                   description: 'Osallistumismaksu sisältää keittolounaan.',
-                  endDate: '0001-01-01T00:00:00',
-                  entryEndDate: '2026-06-07T00:00:00',
-                  entryStartDate: '2026-05-17T00:00:00',
+                  endDate: '2026-06-28',
+                  entryEndDate: '2026-06-07',
+                  entryStartDate: '2026-05-17',
                   kcGuid: null,
-                  startDate: '2026-06-28T00:00:00',
+                  startDate: '2026-06-28',
                 },
               ],
             })

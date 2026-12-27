@@ -1,7 +1,7 @@
 import type { DayKey, JsonDogEvent } from '../../types'
 import type { KLIntegraatioResult, KLIntHenkilö, KLIntKoe, KLIntKoeListassa } from '../types/KLIntegraatio'
 import type KLIntegraatio from './KLIntegraatio'
-import { addDays, isDayKey } from '../../lib/day'
+import { addDays, klDay } from '../../lib/day'
 import { compareRegistrationClasses, OFFICIAL_EVENT_TYPES } from '../../lib/event'
 import { kcFormatOfEventType } from '../../lib/results'
 import { mapWithConcurrency } from '../../lib/utils'
@@ -34,12 +34,6 @@ const UNSUPPORTED_KOEMUOTO = 'Virheellinen koemuoto'
  * have no right to (Testi2, 25.12.2026: NOTO, NOTO-M, NOVA, and NKM, which v1.01 had listed).
  */
 const NO_RIGHT_TO_KOEMUOTO = 'Ei käyttöoikeutta koemuotoon'
-
-/** The day a Kennel Club timestamp ('2026-09-26T00:00:00', Finnish local time with no zone) names. */
-const klDay = (local: string | undefined) => {
-  const day = local?.slice(0, 10)
-  return isDayKey(day) ? day : undefined
-}
 
 const normalize = (value?: string) =>
   (value ?? '')

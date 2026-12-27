@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import type useAdminEventRegistrationInfo from '@/hooks/useAdminEventRegistrationsInfo'
 import type { PublishedStartNumbersSlot, StartNumbersTime } from '@/lib/event'
-import type { ClassKey, ConfirmedEvent } from '@/types'
+import type { ClassKey, ConfirmedEvent, DayKey } from '@/types'
 import FormatListNumberedOutlined from '@mui/icons-material/FormatListNumberedOutlined'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -49,7 +49,7 @@ const startNumbersMessage = (t: TFunction, eventClass: ClassKey | undefined, pub
 
 interface ClassDay {
   date: Date
-  key: string
+  key: DayKey
 }
 
 /** The days a class runs, one per class entry — or the event's own days where it has no classes. */
@@ -266,10 +266,10 @@ const StartNumbersPublishing = ({
                   let scopePublished = numbersPublished
                   if (day && time) {
                     scopePublished =
-                      startListPublished && isStartNumbersPublishedForSlot(event, startListEventClass, day.date, time)
+                      startListPublished && isStartNumbersPublishedForSlot(event, startListEventClass, day.key, time)
                   } else if (day) {
                     scopePublished =
-                      startListPublished && isStartNumbersPublishedForDay(event, startListEventClass, day.date)
+                      startListPublished && isStartNumbersPublishedForDay(event, startListEventClass, day.key)
                   }
                   // A publish waits on the list and everything it waits on; hiding is always allowed,
                   // as the server holds it (KOE-1646).

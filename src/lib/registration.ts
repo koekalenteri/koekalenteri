@@ -32,7 +32,7 @@ import type { AuditActor } from './audit'
 import type { EventVitals, FormatOwner } from './event'
 import { nanoid } from 'nanoid'
 import { emptyBreeder, emptyDog, emptyPerson } from './data'
-import { addDays, calendarDayOf, dayOf, TIME_ZONE } from './day'
+import { addDays, dayOf, TIME_ZONE } from './day'
 import {
   classLabel,
   formatTypeOf,
@@ -371,11 +371,10 @@ export const hasInvalidRegistrationArrayFields = (registration: unknown, require
 const NOME_B_CH_QUALIFICATION_START_DAY_2023: DayKey = '2023-08-18'
 
 /**
- * The first Finnish day of the NOME-B SM ranking period: the trial's `qualificationStartDate`, a Date in
- * the browser and its stored instant in a lambda, or 18.8.2023 for a trial that names none or one with
- * no day. The ranking (`rules_ch.ts`) and the entry's priority read it from here alike.
+ * The first day of the NOME-B SM ranking period: the trial's `qualificationStartDate`, or 18.8.2023 for a
+ * trial that names none. The ranking (`rules_ch.ts`) and the entry's priority read it from here alike.
  */
-export const nomeBChQualificationStartDay = (qualificationStartDate: Date | string | undefined): DayKey =>
+export const nomeBChQualificationStartDay = (qualificationStartDate: DayKey | undefined): DayKey =>
   storedDayKey(qualificationStartDate) ?? NOME_B_CH_QUALIFICATION_START_DAY_2023
 
 export const REG_CLASSES = new Set<RegistrationClass>(['ALO', 'AVO', 'VOI'])
@@ -632,9 +631,7 @@ const hasNomeBSMPriority: PriorityCheckFn<false | 'b-sm.2' | 'b-sm.3'> = (event,
     const count = registration.qualifyingResults?.reduce((acc, r) => acc + (r.result === 'VOI1' ? 1 : 0), 0) ?? 0
     if (count >= 3) return 'b-sm.3'
 
-    // The KVA's day: a key, or the older stored forms of a registration written before keys (KOE-1548).
-    const kvaDate = registration.qualifyingResults?.find((r) => r.result === 'FI KVA-B')?.date
-    const kvaDay = kvaDate ? calendarDayOf(kvaDate, TIME_ZONE) : undefined
+    const kvaDay = storedDayKey(registration.qualifyingResults?.find((r) => r.result === 'FI KVA-B')?.date)
     if (kvaDay && count === 2 && kvaDay < nomeBChQualificationStartDay(event.qualificationStartDate)) {
       return 'b-sm.2'
     }
@@ -712,9 +709,8 @@ const placementOf = (registration: SortableRegistration): SortablePlacement | un
   getRegistrationPlacement(registration)
 
 /**
- * A placement's day as it sorts: the trial's calendar day, the one rule `getRegistrationGroupDay` reads
- * (a stored key, the instant a row stored before KOE-1547 holds, the browser's Date of the same day),
- * and after every day for none.
+ * A placement's day as it sorts: the trial's calendar day, by the one rule `getRegistrationGroupDay`
+ * reads, and after every day for none.
  */
 const sortableDate = (date: GroupDate | undefined): string => getRegistrationGroupDay(date) || '\uffff'
 
@@ -1129,9 +1125,9 @@ export const getRegistrationEmailTemplateData = (
   const accessPath = editToken ? `/access/${encodeURIComponent(editToken)}` : ''
   const link = `${origin}/r/${registration.eventId}/${registration.id}${accessPath}`
   const paymentLink = `${origin}/p/${registration.eventId}/${registration.id}${accessPath}`
-  // A result's day from any form it was stored in; none for one without a day (KOE-1548).
+  // A result without a day is stored with an empty date (KOE-1548).
   const qualifyingResults = registration.qualifyingResults.map((r) => {
-    const day = calendarDayOf(r.date, TIME_ZONE)
+    const day = storedDayKey(r.date)
     return { ...r, date: day ? t('dateFormat.date', { date: day }) : '' }
   })
   const delayedPayment = confirmedEvent.paymentTime === 'confirmation'

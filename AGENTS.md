@@ -156,14 +156,16 @@ and say which part of the aim the change serves when it adds something new.
   (`src/types/Day.ts`): `yyyy-MM-dd`, no zone. `isDayKey` (`src/lib/day.ts`) narrows what comes from
   storage or a URL, `toDayKey(year, month, day)` builds one. Days compare and sort as text.
 - A day becomes a moment, and a moment a day, only in `src/lib/day.ts`: `dayOf(instant, zone)`,
-  `dayStart(day, zone)`, `dayEnd(day, zone)`, `shiftDays(instant, days, zone)`, and the readers of an
-  instant built on them: `dayStartOf(instant, zone, days = 0)` (the start of the day the instant falls
-  on, or of one `days` from it), `dayEndOf`, `sameDay`, `yearOf`, plus `yearStart`, `yearEnd` and
-  `currentYear`. `monthKeyOf(day)` is a day's `yyyy-MM`. `monthDays(month)` is the first and last day
-  of a `yyyy-MM`, or undefined for text that names no month. `localStampToInstant(stamp, zone)` reads a
-  stamp without a zone (Kennelliitto writes those) as the wall-clock time it is in the zone. The zone is
-  a required parameter, never a default; the trials' zone is `TIME_ZONE` from the same module. Day arithmetic (`addDays`, `addMonths`, `daysBetween`, `eachDay`,
-  `dayOfWeek`, `monthsBetween`, `latestDayMonthsBefore`) needs no zone at all. `monthsBetween` counts
+  `dayStart(day, zone)`, `dayEnd(day, zone)`, and the readers of an instant built on them:
+  `dayStartOf(instant, zone, days = 0)` (the start of the day the instant falls on, or of one `days`
+  from it), `dayEndOf`, `sameDay`, `yearOf`, plus `yearStart`, `yearEnd` and `currentYear`.
+  `monthKeyOf(day)` is a day's `yyyy-MM`. `monthDays(month)` is the first and last day of a `yyyy-MM`,
+  or undefined for text that names no month. Kennelliitto writes its stamps without a zone:
+  `localStampToInstant(stamp, zone)` reads one as the wall-clock time it is in the zone, and
+  `klDay(stamp)`, the one decoder of a day Kennelliitto sends, as the day written in it. The zone is a
+  required parameter, never a default; the trials' zone is `TIME_ZONE` from the same module.
+  Day arithmetic (`addDays`, `addMonths`, `daysBetween`, `eachDay`, `dayOfWeek`, `monthsBetween`,
+  `latestDayMonthsBefore`) needs no zone at all. `monthsBetween` counts
   whole calendar months as `addMonths` steps them: a month is reached on the day of the month it
   started on, or on the last day of a shorter month (31.7. to 30.4. is nine months), which is not how
   date-fns `differenceInMonths` counts at month ends. `latestDayMonthsBefore(day, n)` is the last day
@@ -177,29 +179,32 @@ and say which part of the aim the change serves when it adds something new.
 - Every calendar day a row stores is a `DayKey` (KOE-1547): an event's days (its own, the entry's, the
   classes', the dates', the posts', the Kennelliitto trial's, the published-day lists), a
   registration's days and groups' days, and a dog's birth date and results' days. An organizer stats
-  row's key holds its day too, as the rebuild writes it. Rows stored before held instants (a Finnish midnight, the end of a Finnish day, a
-  browser's local midnight or noon of a dog's date) or Kennelliitto's stamps; the `store...DaysAsKeys`
-  migrations rewrite them. An event's or an entry's day stored an hour off (a winter midnight worked
-  out in summer time is 23:00 the evening before) is the day it was stored for (`storedEventDayOf` in
-  `src/lib/day.ts`); a dog's date is the day its instant falls on. The migrations, and the import of a
-  copy from an environment that may not have run them, decode by that rule (`legacyEventDay`,
-  `legacyRegistrationDays` in `src/lib/storedDays.ts`).
+  row's key holds its day too, as the rebuild writes it. Rows stored before held instants (a Finnish
+  midnight, the end of a Finnish day, a browser's local midnight or noon of a dog's date) or
+  Kennelliitto's stamps; the `store...DaysAsKeys` migrations rewrote them. An event's or an entry's day
+  stored an hour off (a winter midnight worked out in summer time is 23:00 the evening before) is the
+  day it was stored for (`storedEventDayOf` in `src/lib/day.ts`); a dog's date is the day its instant
+  falls on. The migrations, and the import of a copy from an environment that may not have run them,
+  decode by that rule (`legacyEventDay`, `legacyRegistrationDays` in `src/lib/storedDays.ts`).
 - A request sends day keys and nothing else (KOE-1587). Anything else is a 400, and a 422 from
   `PutResultsPublishedFunction` and `PutStartNumbersFunction`, as their other refusals are. An event's
   days are held to it by `eventBodySchema` and a registration's by `assertRegistrationDays`, which reads
   the request merged over the stored row, before the official results are filled in. A new day field goes
   in that schema or in the walk of `src/lib/storedDays.ts`. The handlers read their stored rows as keys.
-- The display readers, `storedDayKey` and `eventDayKey` (`src/lib/event.ts`) and `calendarDayOf`, read
-  the day an instant falls on and the day a stamp without a zone names; a dog's date is decoded by
-  that rule too (`legacyStoredDay`, the one body both use). The migrations run right after
-  `sam deploy`; until they finish, a few minutes, an hour-off row may show or compare by its old day,
-  which is accepted. A no-day result date is stored as `''`, a no-day birth date not at all. The
-  browser model holds the same keys (KOE-1547), and so the bodies it sends are keys. The wire reads an
-  event's or an entry's day by the migrations' rule (`eventDay` in `lib/wire.ts`, `legacyStoredEventDay`),
-  so an unmigrated row's instant, or one a cache or a draft of the bundle before held, comes into the
-  model as the key the migration writes. The model compares days as keys and today as
-  `dayOf(new Date(), TIME_ZONE)`; a moment is made of a day only where one is needed, such as the
-  countdown to the end of the entry's last day (`dayEnd`).
+- The readers take day keys and nothing else (KOE-1587). `storedDayKey` (`src/lib/event.ts`) answers
+  undefined for any other value, so a row that holds one shows and counts as having no day, and the
+  wire (`src/lib/wire.ts`) passes an event's and an entry's days on as they came. A no-day result date
+  is stored as `''`, a no-day birth date not at all. The browser model holds the same keys, and so the
+  bodies it sends are keys.
+- What the browser stored itself is not migrated: an event or registration draft, or the dog cache,
+  may lie there from before the keys. `toStoredDogEvent`, `toStoredRegistration`, `toStoredDog` and
+  `toStoredManualTestResult` (`src/lib/wire.ts`) put its days into keys as it is read, an event's and an
+  entry's by the migrations' rule and a dog's date as the browser's own day (`localCalendarDayOf`). A
+  new atom that stores such a draft revives it with these, never with the server's converters. The
+  event lists' caches need none: the next fetch replaces the public list, and the admin list in
+  sessionStorage is read only under a scope that code already holding keys wrote.
+- The model compares days as keys and today as `dayOf(new Date(), TIME_ZONE)`; a moment is made of a
+  day only where one is needed, such as the countdown to the end of the entry's last day (`dayEnd`).
 - The day key indexes (`gsiSeasonStartDate`, `gsiEventTypeEntryEndDateV2`) are queried with day keys,
   which sort by day as text; the organizer stats rows' upper bound is padded past the event id
   (`yyyy-MM-dd#id`).
@@ -221,12 +226,8 @@ and say which part of the aim the change serves when it adds something new.
   `src/pages/components/dayPicker.ts` holds what they share. The search filter's `start` and `end` are
   the day keys of the URL, and the event form stores the picked keys as they are (KOE-1547).
 - A dog's birth date (`Dog.dob`) and a result's date (`TestResult.date`, and so the qualifying and the
-  hand-entered results) are day keys in the browser and are written as keys. Rows stored before hold
-  older forms: Kennelliitto's stamp without a zone, a bare day, an instant a browser or a lambda wrote.
-  `calendarDayOf(value, zone)` reads any of them as a day (an instant as its day in the zone), and
-  `localCalendarDayOf` reads an instant as the browser's day, for what the same browser stored (a draft,
-  the dog cache: `toStoredRegistration`, `toStoredDog` in `lib/wire.ts`). Both answer undefined for
-  Kennelliitto's empty date in every form. `GetDogFunction` stores Kennelliitto's days as keys.
+  hand-entered results) are day keys in the tables and in the browser. `GetDogFunction` stores
+  Kennelliitto's days as keys (`klDay`).
 - Tests run in the machine's zone (Helsinki on a laptop, UTC in CI). A fixture is a Finnish day:
   `startOfFinnishDay('2026-10-17')` from `src/test-utils/finnishDays.ts`, never `new Date(2026, 9, 17)`.
   A test of zone handling runs under `describeInTimeZone` (`src/test-utils/timeZone.ts`).
@@ -252,6 +253,8 @@ and say which part of the aim the change serves when it adds something new.
 - A migration that decodes the old stored days does it with `legacyDecoder` (`legacyStoredEventDay`
   and `legacyStoredDay` in `src/lib/day.ts`), which never narrows: the hash below covers the
   migration's own text, not a helper's.
+- A migration that reads a day (`fixSeasonFromStartDate`) comes after `storeEventDaysAsKeys` in its
+  list: its readers take day keys alone, and a row is migrated through the list in order.
 - The event migrations read the deleted rows too, so one that gives a row an index key (`season`,
   `organizerId`) returns false for a row with `deletedAt`: a deleted event stays out of the indexes it
   was never in (KOE-1585).

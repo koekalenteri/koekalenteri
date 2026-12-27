@@ -1,7 +1,9 @@
+import type { DayKey } from '../../../types'
 import type { EventStatsEvent } from '../repositories/eventRepository'
 import type * as eventStatsRepository from '../repositories/eventStatsRepository'
 import type * as registrationRepository from '../repositories/registrationRepository'
 import { vi } from 'vitest'
+import { toDayKey } from '../../../lib/day'
 import { legacyDayValue } from '../../../test-utils/finnishDays'
 import { loggedLines } from '../../test-utils/logs'
 
@@ -35,14 +37,14 @@ const {
 } = await import('./rebuild')
 const { default: scheduledHandler } = await import('../../RebuildStatsFunction/handler')
 
-const event = (id: string, start: string, eventType = 'NOU'): EventStatsEvent => ({
+const event = (id: string, start: DayKey, eventType = 'NOU'): EventStatsEvent => ({
   classes: [],
-  endDate: legacyDayValue(start),
+  endDate: start,
   eventType,
   id,
   organizer: { id: `organizer-${id}` },
   places: 0,
-  startDate: legacyDayValue(start),
+  startDate: start,
   state: 'confirmed',
 })
 
@@ -73,7 +75,7 @@ describe('stats/rebuild', () => {
   it.each([
     [{ PK: 'ORG#organizer', SK: '2025-05-01#event' }, 2025],
     [{ PK: 'ORG#organizer', SK: '2025-05-01#event#copy' }, 2025],
-    [{ PK: 'ORG#organizer', SK: '2025-12-31T23:30:00Z#event' }, 2026],
+    [{ PK: 'ORG#organizer', SK: '2026-01-01#event' }, 2026],
     [{ PK: 'YEARS', SK: '2025' }, 2025],
     [{ PK: 'STAT#2025#dog#handler', SK: 'id' }, 2025],
     [{ PK: 'TOTALS#2025', SK: 'dog' }, 2025],
@@ -82,6 +84,8 @@ describe('stats/rebuild', () => {
     [{ PK: 'OTHER#2025', SK: 'id' }, undefined],
     [{ PK: 'YEARS', SK: 'not-a-year' }, undefined],
     [{ PK: 'ORG#organizer', SK: 'not-a-date#event' }, undefined],
+    // A key counted before KOE-1547 names no day, so the rebuild deletes it as stale.
+    [{ PK: 'ORG#organizer', SK: '2025-12-31T22:00:00.000Z#event' }, undefined],
     [{ PK: 'CAPACITY#NOME-B', SK: '2025-06#ALO' }, 2025],
     [{ PK: 'CAPACITY#NOU', SK: 'not-a-month#NOU' }, undefined],
     [{ PK: 'JUDGE#2025', SK: '1' }, 2025],
@@ -659,16 +663,15 @@ describe('stats/rebuild', () => {
     )
   })
 
-  it('buckets capacity by the event timezone, not the stored UTC instant', () => {
-    // 2025-06-01 00:00 Europe/Helsinki is stored as the previous day in UTC.
+  it('buckets capacity by the month of the class day', () => {
     const juneFirst: EventStatsEvent = {
-      classes: [{ class: 'ALO', date: legacyDayValue('2025-05-31T21:00:00.000Z'), places: 6 }],
-      endDate: legacyDayValue('2025-05-31T21:00:00.000Z'),
+      classes: [{ class: 'ALO', date: '2025-06-01', places: 6 }],
+      endDate: '2025-06-01',
       eventType: 'NOME-B',
       id: 'june-first-event',
       organizer: { id: 'organizer-1' },
       places: 0,
-      startDate: legacyDayValue('2025-05-31T21:00:00.000Z'),
+      startDate: '2025-06-01',
       state: 'confirmed',
     }
     const registrations = [
@@ -1350,7 +1353,7 @@ describe('stats/rebuild', () => {
   })
 
   it('skips registrations whose events are missing or have invalid start dates', async () => {
-    const invalidEvent = event('invalid-event', 'not-a-date')
+    const invalidEvent = event('invalid-event', legacyDayValue('not-a-date'))
     mockReadEventsForStats.mockResolvedValueOnce([invalidEvent])
     mockReadRegistrationsForStats.mockResolvedValueOnce([
       registration('missing-registration', 'missing-event'),
@@ -1634,7 +1637,7 @@ describe('stats/rebuild', () => {
   describe('retention', () => {
     const pair = (regNo: string, email: string) => ({ dog: { regNo }, handler: { email } })
     const build = (years: { year: number; pairs: { dog: { regNo: string }; handler: { email: string } }[] }[]) => {
-      const events = years.map(({ year }) => event(`e${year}`, `${year}-05-01`))
+      const events = years.map(({ year }) => event(`e${year}`, toDayKey(year, 5, 1)))
       const registrations = years.flatMap(({ year, pairs }) =>
         pairs.map((p, i) => start(`r${year}-${i}`, `e${year}`, p))
       )

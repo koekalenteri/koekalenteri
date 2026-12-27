@@ -77,7 +77,7 @@ export interface JsonEventStatsItem extends Partial<OrganizerEventStats> {
   count?: number
 }
 
-// Frontend domain shape: `date` is the event's start, made a `Date` at the typed boundary (`lib/wire.ts`)
+// Frontend domain shape: `date` is the event's start, a day key as stored
 export type EventStatsItem = JsonEventStatsItem
 
 /**

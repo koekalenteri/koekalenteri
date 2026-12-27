@@ -14,7 +14,6 @@ import type {
 } from '../types'
 import { formatDate } from '../i18n/dates'
 import { dayStart, isDayKey, TIME_ZONE } from './day'
-import { eventDayKey } from './event'
 import { EMAIL_REFUND_PROVIDER, getProviderName, localizedProviderName } from './payment'
 import { GROUP_KEY_CANCELLED, GROUP_KEY_RESERVE, isKeyRespelling, isPredefinedReason } from './registration'
 
@@ -76,9 +75,9 @@ type DayParamPart = 'Date' | 'Time' | 'TimeKey'
 const dayParamName = (prefix: DayParamPrefix, part: DayParamPart) =>
   prefix ? `${prefix}${part}` : `${part.charAt(0).toLowerCase()}${part.slice(1)}`
 
-/** A day and a time as parameters: the day as yyyy-MM-dd in Finnish time, the time by its `audit.time.*` key. */
+/** A day and a time as parameters: the day as yyyy-MM-dd, the time by its `audit.time.*` key. */
 const dayParams = (prefix: DayParamPrefix, date?: string, time?: string): AuditMessageParams => ({
-  ...(date ? { [dayParamName(prefix, 'Date')]: eventDayKey(date) } : {}),
+  ...(date ? { [dayParamName(prefix, 'Date')]: date } : {}),
   ...(time ? { [dayParamName(prefix, 'TimeKey')]: `audit.time.${time}` } : {}),
 })
 
@@ -532,9 +531,9 @@ export const formatAuditMessage = (
 }
 
 /**
- * A change label's parameters as its translation reads them. `eventDate` is an instant, the class
- * day's midnight in Finnish time (`getClassPlaceChanges`) as the ISO text it was written, and is
- * formatted as that instant.
+ * A change label's parameters as its translation reads them. `eventDate` is the class day
+ * (`getClassPlaceChanges`): a day key, or in a record from before KOE-1547, which no migration
+ * rewrites, the instant of its midnight in Finnish time. `formatDate` reads both as the Finnish day.
  */
 export const auditLabelParams = (params?: AuditReadParams) => {
   const eventDate = params?.eventDate

@@ -4,7 +4,7 @@ import { atom } from 'jotai'
 import { atomFamily } from 'jotai-family'
 import { uniqueClasses } from '@/lib/event'
 import { mapMaybe } from '@/lib/maybePromise'
-import { toDogEvent } from '@/lib/wire'
+import { toStoredDogEvent } from '@/lib/wire'
 import { atomWithSessionStorage } from '@/pages/state'
 import { adminCurrentEventAtom, adminEventAtom } from './derivedAtoms'
 
@@ -30,7 +30,7 @@ export const adminEditableEventByIdAndFormAtom = atomFamily(
     const storedAtom = atomWithSessionStorage<DogEvent | undefined, JsonDogEvent>(
       `adminEditableEvent/${form}/Id__${eventId}`,
       undefined,
-      { revive: toDogEvent }
+      { revive: toStoredDogEvent }
     )
     return atom(
       // Only await the initial hydration from adminEventAtom. Once storedAtom holds a value,

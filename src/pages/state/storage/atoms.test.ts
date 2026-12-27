@@ -17,7 +17,7 @@ describe('storage atoms', () => {
   })
 
   it('revives a stored value through its converter, without writing the storage back', () => {
-    const stored = [{ description: '2024-05-01', id: 'e1', startDate: '2026-05-01T21:00:00.000Z' }]
+    const stored = [{ description: '2024-05-01', id: 'e1', startDate: '2026-05-02' }]
     localStorage.setItem('revived-test', JSON.stringify(stored))
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const onRefined = vi.fn()

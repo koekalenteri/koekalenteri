@@ -173,26 +173,14 @@ describe('getEventsLambda', () => {
     vi.useRealTimers()
   })
 
-  // KOE-1547: the season is read up to the range's last Finnish day as a key, and a row not yet
-  // migrated, whose start is the instant its Finnish day starts at, is judged by the same day.
-  it('reads a range by its Finnish days, rows stored as keys and as instants alike', async () => {
+  // KOE-1547: the season is read up to the range's last Finnish day as a key, and the
+  // rows are judged by the same day.
+  it('reads a range by its Finnish days', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-12T00:00:00.000Z'))
     const allEvents = [
       { endDate: '2026-06-01', id: 'key-in', startDate: '2026-06-01', state: 'confirmed' },
-      {
-        endDate: '2026-05-31T21:00:00.000Z',
-        id: 'instant-in',
-        startDate: '2026-05-31T21:00:00.000Z',
-        state: 'confirmed',
-      },
       { endDate: '2026-06-02', id: 'key-out', startDate: '2026-06-02', state: 'confirmed' },
-      {
-        endDate: '2026-06-01T21:00:00.000Z',
-        id: 'instant-out',
-        startDate: '2026-06-01T21:00:00.000Z',
-        state: 'confirmed',
-      },
     ]
     mockReadPublicSeasonEvents.mockResolvedValueOnce(allEvents)
     mockSanitizeDogEvent.mockImplementation((e: unknown) => e)
@@ -202,7 +190,7 @@ describe('getEventsLambda', () => {
     await getEventsLambda(rangeEvent)
 
     expect(mockReadPublicSeasonEvents).toHaveBeenCalledWith('2026', '2026-06-01')
-    expect(mockResponse).toHaveBeenCalledWith(200, [allEvents[0], allEvents[1]], rangeEvent)
+    expect(mockResponse).toHaveBeenCalledWith(200, [allEvents[0]], rangeEvent)
   })
 
   it('accepts ISO string start date query params', async () => {

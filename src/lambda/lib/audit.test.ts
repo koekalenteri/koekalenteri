@@ -181,12 +181,12 @@ describe('audit', () => {
     it('records class place changes without derived or no-op fields', () => {
       const existing = {
         ...event,
-        classes: [{ class: 'VOI' as const, date: legacyDayValue('2026-09-18T21:00:00.000Z'), places: 5 }],
+        classes: [{ class: 'VOI' as const, date: '2026-09-19' as const, places: 5 }],
         places: 5,
       }
 
       const messages = getEventAuditMessages(existing, {
-        classes: [{ class: 'VOI', date: legacyDayValue('2026-09-18T21:00:00.000Z'), places: 6 }],
+        classes: [{ class: 'VOI', date: '2026-09-19', places: 6 }],
         id: event.id,
         places: 6,
         placesPerDay: null,
@@ -200,7 +200,7 @@ describe('audit', () => {
               labelKey: 'audit.fields.classPlaces',
               labelParams: {
                 eventClass: 'VOI',
-                eventDate: '2026-09-18T21:00:00.000Z',
+                eventDate: '2026-09-19',
               },
               next: { text: '6' },
               previous: { text: '5' },

@@ -1,3 +1,4 @@
+import type { DayFixture } from '../test-utils/finnishDays'
 import type {
   DayKey,
   EventState,
@@ -44,13 +45,13 @@ import { patchMerge } from './utils'
 describe('payment', () => {
   // The rule the event form locks its payment fields by, and PutEvent refuses a change by (KOE-1568).
   describe('payment terms lock', () => {
-    const earlyBird = { earlyBird: { cost: 30, days: 7 }, normal: 40 }
+    const earlyBird = { earlyBird: { cost: 30, days: 7 }, normal: 40 } satisfies DayFixture
     const terms = {
       cost: { normal: 40 },
       costMember: { normal: 35 },
-      entryStartDate: '2025-04-01T00:00:00.000+03:00',
+      entryStartDate: '2025-04-01' as const,
       paymentTime: 'registration' as const,
-    }
+    } satisfies DayFixture
 
     it.each([
       ['no registrations', false, []],
@@ -77,26 +78,15 @@ describe('payment', () => {
       ['the same terms in new objects', { ...terms, cost: { normal: 40 } }],
       ['a legacy number price as its object', { ...terms }, { ...terms, cost: 40, costMember: 35 }],
       ['no payment time as paid at registration', { ...terms, paymentTime: undefined }],
-      ['a moved entry start without an early-bird rate', { ...terms, entryStartDate: '2025-04-03T00:00:00.000+03:00' }],
-      [
-        'the entry start as a Date of the same moment',
-        { ...terms, cost: earlyBird, entryStartDate: new Date('2025-03-31T21:00:00.000Z') },
-        { ...terms, cost: earlyBird },
-      ],
+      ['a moved entry start without an early-bird rate', { ...terms, entryStartDate: '2025-04-03' }],
       [
         'a moved entry start when the early-bird rate counts no days',
         {
           ...terms,
           cost: { earlyBird: { cost: 30, days: 0 }, normal: 40 },
-          entryStartDate: '2025-04-03T00:00:00.000+03:00',
+          entryStartDate: '2025-04-03',
         },
         { ...terms, cost: { earlyBird: { cost: 30, days: 0 }, normal: 40 } },
-      ],
-      // KOE-1547: a row not yet migrated holds the instant its Finnish day starts at; a save sends the key.
-      [
-        'the key of an entry start stored as the instant of its day',
-        { ...terms, cost: earlyBird, entryStartDate: '2026-03-01' },
-        { ...terms, cost: earlyBird, entryStartDate: '2026-02-28T22:00:00.000Z' },
       ],
       [
         'an early-bird event without an entry start on either side',
@@ -122,11 +112,11 @@ describe('payment', () => {
       expect(paymentTermsDiffer(terms, after)).toBe(true)
     })
 
-    it.each([
-      ['moved', '2025-04-03T00:00:00.000+03:00'],
+    it.each<[string, DayKey | undefined]>([
+      ['moved', '2025-04-03'],
       ['removed', undefined],
     ])('sees the entry start %s as a change when an early-bird rate is set on either side', (_name, entryStartDate) => {
-      const withEarlyBird = { ...terms, cost: earlyBird }
+      const withEarlyBird = { ...terms, cost: earlyBird } satisfies DayFixture
       expect(paymentTermsDiffer(withEarlyBird, { ...withEarlyBird, entryStartDate })).toBe(true)
       expect(paymentTermsDiffer({ ...terms, entryStartDate }, withEarlyBird)).toBe(true)
     })

@@ -11,10 +11,12 @@ import { isParticipantGroup } from './registration'
  * functions below put each day field of a row into a key in place, reading the old value with the
  * decoders they are given.
  *
- * Two callers put days into keys: the migrations, and the import of a copy, whose rows come from an
- * environment that may not have run them. An event's or an entry's day was stored as the start or the
+ * Three callers put days into keys: the migrations, the import of a copy, whose rows come from an
+ * environment that may not have run them, and the browser, for a draft it stored itself
+ * (`toStoredDogEvent`, `toStoredRegistration` in `wire.ts`). An event's or an entry's day was stored as the start or the
  * end of the day, some of them an hour off, and is the day it was stored for (`storedEventDayOf`); a
- * dog's birth date and a result's date carry a real time of day and are the day the instant falls on.
+ * dog's birth date and a result's date carry a real time of day and are the day the instant falls on, in
+ * Finland for a row and in the browser's own zone for a draft (`localCalendarDayOf`).
  *
  * A request sends keys and nothing else (KOE-1587). A registration's save is held to it by the same
  * walk over the day fields (`holdsOnlyDayKeys`), an event's by its schema (`eventBodySchema`).
@@ -36,7 +38,7 @@ export const legacyEventDay: DayDecode = (value) => legacyStoredEventDay(value, 
 
 /**
  * The reading of a dog's stored date that is to be written as a key, for good (`legacyStoredDay`): the
- * day the instant falls on, the rule the readers use too (`calendarDayOf`).
+ * day the instant falls on.
  */
 export const legacyDogDay: DayDecode = (value) => legacyStoredDay(value, TIME_ZONE)
 

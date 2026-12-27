@@ -9,7 +9,7 @@ import type {
   Patch,
   PublicJudge,
 } from '../types'
-import { dayOf, isDayKey, TIME_ZONE } from './day'
+import { dayOf, isDayKey, klDay, TIME_ZONE } from './day'
 import { isMicrochip } from './dog'
 import { isMockTrialClass, requiresRetrieveType } from './event'
 import { makeArray } from './judge'
@@ -525,12 +525,12 @@ interface KcDogAnswer {
 }
 
 export const kcKnownDogOf = (answer: KcDogAnswer, foundBy: KcFoundBy): KcKnownDog => {
-  const dob = answer.syntymäaika?.slice(0, 10)
+  const dob = klDay(answer.syntymäaika)
   const gender = dogGenderOfKc(answer.id_Sukupuoli)
   const breedCode = answer.rotukoodi.trim()
   return {
     ...(breedCode ? { breedCode } : {}),
-    ...(isDayKey(dob) ? { dob } : {}),
+    ...(dob ? { dob } : {}),
     foundBy,
     ...(gender ? { gender } : {}),
     name: answer.nimi.trim(),

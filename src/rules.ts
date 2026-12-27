@@ -6,7 +6,7 @@ import type {
   EventResultRequirementsByDate,
   Registration,
 } from './types'
-import { calendarDayOf, TIME_ZONE } from './lib/day'
+import { storedDayKey } from './lib/event'
 import { isRegistrationClass } from './lib/registration'
 import { keysOf } from './lib/typeGuards'
 import { isModernFinnishRegNo } from './lib/validation'
@@ -26,11 +26,11 @@ const RULE_DATES = [
 export type RuleDate = (typeof RULE_DATES)[number]
 
 /**
- * The rules in force on a trial's day: the latest rule date on or before it. A day is a key; a stored
- * row's instant is read as its Finnish day, and a value with no day gets the latest rules.
+ * The rules in force on a trial's day: the latest rule date on or before it. A value that is no day gets
+ * the latest rules.
  */
 export function getRuleDate(date: string, available: Readonly<RuleDate[]> = RULE_DATES): RuleDate {
-  const day = calendarDayOf(date, TIME_ZONE)
+  const day = storedDayKey(date)
   for (let i = 1; day && i < available.length; i++) {
     if (available[i] > day) {
       return available[i - 1]
