@@ -1,6 +1,6 @@
 # Payments
 
-This folder is the Lambda-side payment layer: the Paytrail client, the steps the payment and refund callbacks share, what the pages are told of a payment, and the payment and settlement reports. The tables are read and written through `../repositories/` (`transactionRepository.ts`, `registrationRepository.ts`, `settlementRepository.ts`). The pure rules (the payment picture, a report's rows, a settlement's sums) are in `src/lib/payment.ts`, `src/lib/paymentReport.ts` and `src/lib/settlement.ts`, which the browser shares.
+This folder is the Lambda-side payment layer: the Paytrail client, the steps the payment and refund callbacks share, what the pages are told of a payment, and the payment and settlement reports. The tables are read and written through `../repositories/` (`transactionRepository.ts`, `registrationRepository.ts` and `settlementRepository.ts`, and for the reports `eventRepository.ts` and `organizerRepository.ts`). The pure rules (the payment picture, a report's rows, a settlement's sums) are in `src/lib/payment.ts`, `src/lib/paymentReport.ts` and `src/lib/settlement.ts`, which the browser shares.
 
 ## Public interface
 
@@ -29,7 +29,7 @@ Code outside this folder imports only these:
 | `ReceiveSettlementReportFunction`                                                                 | `settlement.ts`    | `receiveSettlementReport`                                                                                                                                                           |
 | `ReceiveSettlementReportFunction`                                                                 | `paytrail.ts`      | `paytrail`                                                                                                                                                                          |
 
-The other exports are internal to the folder or there for the tests. The handlers' tests import the type `CancelledRegistration` (`payment.ts`) and `PaytrailError`, and `src/lambda/template.test.ts` `createSettlementCallbackUrl` (`paytrail.ts`), whose path it compares with the route.
+The other exports are internal to the folder or there for the tests. The handlers' tests import the type `CancelledRegistration` (`payment.ts`) and `PaytrailError` (`paytrail.ts`), `PaymentVerifyFunction`'s test `paytrail`, to spy on its signature check, and `src/lambda/template.test.ts` `createSettlementCallbackUrl`, whose path it compares with the route.
 
 ## Module responsibilities
 

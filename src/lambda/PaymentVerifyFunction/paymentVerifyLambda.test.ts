@@ -29,7 +29,7 @@ vi.doMock('../lib/event', () => ({
   getEvent: mockGetEvent,
 }))
 
-// The settle is the shared step every other failure writer uses too, tested in lib/payment; this
+// The settle is the shared step every other failure writer uses too, tested in lib/payments/payment.test.ts; this
 // handler only has to hand it the row and send on whatever it answers with (KOE-1526, KOE-1529).
 vi.doMock('../lib/payments/payment', async () => ({
   // The real class: the handler tells a refusal from a failure by it (KOE-1484).
