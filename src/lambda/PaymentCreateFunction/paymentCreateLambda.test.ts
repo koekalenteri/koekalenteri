@@ -1,9 +1,11 @@
+import type { Mock } from 'vitest'
 import type { CreatePaymentResponse, JsonConfirmedEvent, JsonDogEvent, JsonRegistration, Organizer } from '../../types'
 import { vi } from 'vitest'
 import { freezeClockAt } from '../../test-utils/freezeClock'
 import { CONFIG } from '../config'
 import { LambdaError } from '../lib/lambda'
 import { constructAPIGwEvent, deletedEvent, eventNotFound } from '../test-utils/helpers'
+import { loggedLines } from '../test-utils/logs'
 
 // The fixture trial runs 1.-2.1.2025; whether paying is still open is read off today (KOE-1589).
 freezeClockAt('2025-01-01')
@@ -1144,6 +1146,241 @@ describe('paymentCreateLambda', () => {
 
       expect(result.statusCode).toEqual(200)
       expect(mockReadEventRegistrations).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the order of its steps', () => {
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000).toISOString()
+    const unfinished = (status: 'new' | 'pending', minutes: number, transactionId: string = status) => ({
+      createdAt: minutesAgo(minutes),
+      paymentResponse: status === 'new' ? createMockPaymentResponse({ transactionId }) : undefined,
+      reference: 'event123:reg456',
+      status,
+      transactionId,
+      type: 'payment',
+    })
+    /** The organizer read answers after the registration's, from the same queue. */
+    const reads = (registration: Partial<JsonRegistration> = {}, organizer: Partial<Organizer> = {}) => {
+      mockRead.mockReset()
+      mockRead
+        .mockResolvedValueOnce(createMockRegistration(registration))
+        .mockResolvedValueOnce(createMockOrganizer(organizer))
+    }
+
+    describe('what it reads, claims, asks and writes', () => {
+      /** Names each step once it has finished, so a step started without waiting shows out of its place. */
+      const recordSteps = () => {
+        const steps: string[] = []
+        const record = <A extends unknown[], R>(step: string, mock: Mock<(...args: A) => Promise<R>>) => {
+          const answer = mock.getMockImplementation()
+          mock.mockImplementation(async (...args) => {
+            try {
+              await Promise.resolve()
+              if (!answer) throw new Error(`${step} has no answer`)
+              return await answer(...args)
+            } finally {
+              steps.push(step)
+            }
+          })
+        }
+        mockGetRegistration.mockImplementation(async () => createMockRegistration({ state: 'creating' }))
+        mockRead.mockReset()
+        mockRead.mockImplementation(async () => createMockOrganizer())
+        record('read registration', mockGetRegistration)
+        record('read event', mockGetLiveEvent)
+        record("read the dog's rows", mockReadEventRegistrations)
+        record('read organizer', mockRead)
+        record('read transactions', mockReadTransactionsByReference)
+        record('fail stale transaction', mockFailUnfinishedTransaction)
+        record('drop stale transaction', mockDropOpenTransaction)
+        record('claim', mockClaimTransactionCreation)
+        record('ask Paytrail', mockCreatePayment)
+        record('release claim', mockReleaseTransactionCreation)
+        record('read user', mockAuthorize)
+        record('write transaction', mockCreatePaymentTransaction)
+        return steps
+      }
+      const untilClaimed = [
+        'read registration',
+        'read event',
+        "read the dog's rows",
+        'read organizer',
+        'read transactions',
+        'claim',
+        'ask Paytrail',
+      ]
+      const readRegistration = mockGetRegistration.getMockImplementation()
+      const claim = mockClaimTransactionCreation.getMockImplementation()
+      const release = mockReleaseTransactionCreation.getMockImplementation()
+
+      beforeEach(() => {
+        mockCreatePaymentTransaction.mockResolvedValue(undefined)
+      })
+      // These answer for the whole file; the recording ones must not outlive their test.
+      afterEach(() => {
+        if (readRegistration) mockGetRegistration.mockImplementation(readRegistration)
+        if (claim) mockClaimTransactionCreation.mockImplementation(claim)
+        if (release) mockReleaseTransactionCreation.mockImplementation(release)
+      })
+
+      it('claims the creation before Paytrail is asked, and names the user only after it', async () => {
+        const steps = recordSteps()
+
+        const result = await paymentCreateLambda(event)
+
+        expect(result.statusCode).toBe(200)
+        expect(steps).toEqual([...untilClaimed, 'read user', 'write transaction'])
+      })
+
+      it('settles a stale transaction before it claims the new one', async () => {
+        mockReadTransactionsByReference.mockResolvedValue([unfinished('new', 60)])
+        const steps = recordSteps()
+
+        const result = await paymentCreateLambda(event)
+
+        expect(result.statusCode).toBe(200)
+        expect(steps).toEqual([
+          ...untilClaimed.slice(0, -2),
+          'fail stale transaction',
+          'drop stale transaction',
+          'claim',
+          'ask Paytrail',
+          'read user',
+          'write transaction',
+        ])
+      })
+
+      it('settles a stale transaction also when it hands back a fresh one', async () => {
+        mockReadTransactionsByReference.mockResolvedValue([unfinished('new', 60, 'stale'), unfinished('new', 1)])
+        const steps = recordSteps()
+
+        const result = await paymentCreateLambda(event)
+
+        expect(JSON.parse(result.body)).toMatchObject({ transactionId: 'new' })
+        expect(steps).toEqual([...untilClaimed.slice(0, -2), 'fail stale transaction', 'drop stale transaction'])
+      })
+
+      it.each([
+        ['Paytrail refuses', () => mockCreatePayment.mockRejectedValue(new MockPaytrailError(400, 'no')), 400, []],
+        ['Paytrail answers nothing', () => mockCreatePayment.mockResolvedValue(null), 500, []],
+        [
+          'the request fails otherwise',
+          () => mockCreatePayment.mockRejectedValue(new Error('socket hang up')),
+          500,
+          [expect.objectContaining({ message: 'unhandled error' })],
+        ],
+      ])('releases the claim and writes nothing when %s', async (_case, arrange, status, logged) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        arrange()
+        const steps = recordSteps()
+
+        const result = await paymentCreateLambda(event)
+
+        expect(result.statusCode).toBe(status)
+        expect(steps).toEqual([...untilClaimed, 'release claim'])
+        expect(loggedLines(errorSpy)).toEqual(logged)
+        // The mark released is the one claimed.
+        const mark = ['payment', 'event123', 'reg456', expect.any(String)]
+        expect(mockReleaseTransactionCreation).toHaveBeenCalledWith(...mark)
+        expect(mockClaimTransactionCreation).toHaveBeenCalledWith(
+          ...(mockReleaseTransactionCreation.mock.lastCall ?? []),
+          expect.any(Number)
+        )
+      })
+    })
+
+    describe('which answer a request that several apply to gets', () => {
+      interface Situation {
+        event?: Partial<JsonDogEvent>
+        eventMissing?: boolean
+        claimed?: boolean
+        now?: string
+        organizer?: Partial<Organizer>
+        registration?: Partial<JsonRegistration>
+        rows?: JsonRegistration[]
+        tokenRefused?: boolean
+        transactions?: ReturnType<typeof unfinished>[]
+      }
+      type Answer = [status: number, body: unknown]
+
+      const answerTo = async (...situations: Situation[]): Promise<Answer> => {
+        const all: Situation = Object.assign({}, ...situations)
+        const merged = <T extends object>(pick: (situation: Situation) => T | undefined): T =>
+          Object.assign({}, ...situations.map(pick))
+        vi.setSystemTime(new Date(all.now ?? '2025-01-01'))
+        reads(
+          merged((situation) => situation.registration),
+          merged((situation) => situation.organizer)
+        )
+        mockGetLiveEvent.mockResolvedValue({ ...createMockConfirmedEvent(), ...merged((situation) => situation.event) })
+        if (all.eventMissing) mockGetLiveEvent.mockRejectedValue(eventNotFound('event123'))
+        mockReadEventRegistrations.mockResolvedValue(all.rows ?? [])
+        mockReadTransactionsByReference.mockResolvedValue(all.transactions ?? [])
+        mockAuthorizeRegistrationAccess.mockImplementation(() => {
+          if (all.tokenRefused) throw new LambdaError(404, 'no access')
+          return 'test-edit-token'
+        })
+        mockClaimTransactionCreation.mockResolvedValue(!all.claimed)
+
+        const result = await paymentCreateLambda(event)
+        return [result.statusCode, JSON.parse(result.body)]
+      }
+      afterEach(() => {
+        vi.setSystemTime(new Date('2025-01-01'))
+        mockAuthorizeRegistrationAccess.mockImplementation(() => 'test-edit-token')
+        mockClaimTransactionCreation.mockResolvedValue(true)
+      })
+
+      const noMerchant: Situation = { organizer: { paytrailMerchantId: undefined } }
+      const noMerchantAnswer: Answer = [412, 'Organizer org789 does not have MerchantId!']
+      const paid: Situation = { registration: { paidAmount: 40 } }
+
+      // In the order they are checked. No two neighbours answer alike.
+      const situations: [name: string, situation: Situation, answer: Answer][] = [
+        ['the edit token', { tokenRefused: true }, [404, { error: 'no access' }]],
+        ['a missing event', { eventMissing: true }, [404, { error: "Event with id 'event123' was not found" }]],
+        ['a cancelled entry', { registration: { cancelled: true } }, [404, 'Registration not found']],
+        ['a cancelled trial', { event: { state: 'cancelled' } }, [404, 'Event is not open for payment']],
+        ['the time to pay gone', { now: '2025-02-01' }, [404, 'Event is closed for payment']],
+        [
+          'a payment charged twice',
+          { registration: { paymentStatus: 'DUPLICATE' } },
+          [409, 'A payment charged twice cannot be paid again'],
+        ],
+        [
+          'another entry of the dog',
+          { registration: { state: 'creating' }, rows: [createMockRegistration({ id: 'reg789' })] },
+          [410, { message: 'Gone: the dog already has another registration to this event' }],
+        ],
+        [
+          'no place yet',
+          { event: { paymentTime: 'confirmation' } },
+          [403, 'Payment not allowed - registration must be picked first'],
+        ],
+        ['no merchant id', noMerchant, noMerchantAnswer],
+        ['a payment in progress', { transactions: [unfinished('pending', 1)] }, [409, 'Payment already in progress']],
+        ['a fee already paid', paid, [204, 'Already paid']],
+        ['another creation under way', { claimed: true }, [409, 'Payment already in progress']],
+      ]
+      const neighbours = situations.slice(1).map((second, index) => {
+        const first = situations[index]
+        return { first, name: `${first[0]} before ${second[0]}`, second }
+      })
+
+      it.each(neighbours)('answers $name', async ({ first, second }) => {
+        expect(await answerTo(second[1])).toEqual(second[2])
+        expect(await answerTo(first[1], second[1])).toEqual(first[2])
+      })
+
+      it.each([
+        ['after the merchant id is found', noMerchant, noMerchantAnswer],
+        ['before the fee is looked at', paid, [200, createMockPaymentResponse()]],
+      ])('hands back the link of an unfinished payment %s', async (_name, other, answer) => {
+        const link = { transactions: [unfinished('new', 1, 'tx123')] }
+
+        expect(await answerTo(link)).toEqual([200, createMockPaymentResponse()])
+        expect(await answerTo(link, other)).toEqual(answer)
+      })
     })
   })
 })
