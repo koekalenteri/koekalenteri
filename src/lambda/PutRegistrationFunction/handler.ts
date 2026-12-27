@@ -188,7 +188,7 @@ const assertCancellationOpen = (
  * form locks its sections by (`getParticipantFieldLocks`, KOE-1588): the class and the days once
  * picked or once the entry has closed, the dog once picked or paid, the people and the manual results
  * once picked, the memberships and the costs once paid. It compares before the server writes its own
- * fields (the official results, the days as keys, the qualification), and with the addresses
+ * fields (the official results, the qualification), and with the addresses
  * normalized on both sides, so a resend of what is stored passes. The notes and the payer stay open.
  */
 const assertParticipantFieldsUnlocked = (

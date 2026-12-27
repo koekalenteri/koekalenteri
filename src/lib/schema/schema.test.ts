@@ -94,7 +94,7 @@ describe('eventBodySchema', () => {
     ])
   })
 
-  // KOE-1587: every day field of an event is held to day keys, the ones `rekeyEventDays` walks.
+  // KOE-1587: the day fields of an event `rekeyEventDays` walks are held to day keys.
   const eventWithDay = (day: string) => ({
     classes: [{ class: 'ALO', date: day }],
     dates: [{ date: day, time: 'ap' }],

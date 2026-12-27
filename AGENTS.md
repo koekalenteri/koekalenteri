@@ -161,9 +161,8 @@ and say which part of the aim the change serves when it adds something new.
   on, or of one `days` from it), `dayEndOf`, `sameDay`, `yearOf`, plus `yearStart`, `yearEnd` and
   `currentYear`. `monthKeyOf(day)` is a day's `yyyy-MM`. `monthDays(month)` is the first and last day
   of a `yyyy-MM`, or undefined for text that names no month. `localStampToInstant(stamp, zone)` reads a
-  stamp without a zone (Kennelliitto writes those) as the wall-clock time it is in the zone, and
-  `isInstantString` accepts only an ISO instant with an explicit zone on a day there is. The zone is a required parameter, never a default; the trials' zone is
-  `TIME_ZONE` from the same module. Day arithmetic (`addDays`, `addMonths`, `daysBetween`, `eachDay`,
+  stamp without a zone (Kennelliitto writes those) as the wall-clock time it is in the zone. The zone is
+  a required parameter, never a default; the trials' zone is `TIME_ZONE` from the same module. Day arithmetic (`addDays`, `addMonths`, `daysBetween`, `eachDay`,
   `dayOfWeek`, `monthsBetween`, `latestDayMonthsBefore`) needs no zone at all. `monthsBetween` counts
   whole calendar months as `addMonths` steps them: a month is reached on the day of the month it
   started on, or on the last day of a shorter month (31.7. to 30.4. is nine months), which is not how
@@ -185,10 +184,11 @@ and say which part of the aim the change serves when it adds something new.
   `src/lib/day.ts`); a dog's date is the day its instant falls on. The migrations, and the import of a
   copy from an environment that may not have run them, decode by that rule (`legacyEventDay`,
   `legacyRegistrationDays` in `src/lib/storedDays.ts`).
-- A request sends day keys and nothing else, and anything else is a 400 (KOE-1587): an event's days are
-  held to it by `eventBodySchema` and a registration's by `assertRegistrationDays`, which reads the row
-  about to be saved. A new day field goes in that schema or in the walk of `src/lib/storedDays.ts`. The
-  handlers read their stored rows as keys.
+- A request sends day keys and nothing else (KOE-1587). Anything else is a 400, and a 422 from
+  `PutResultsPublishedFunction` and `PutStartNumbersFunction`, as their other refusals are. An event's
+  days are held to it by `eventBodySchema` and a registration's by `assertRegistrationDays`, which reads
+  the request merged over the stored row, before the official results are filled in. A new day field goes
+  in that schema or in the walk of `src/lib/storedDays.ts`. The handlers read their stored rows as keys.
 - The display readers, `storedDayKey` and `eventDayKey` (`src/lib/event.ts`) and `calendarDayOf`, read
   the day an instant falls on and the day a stamp without a zone names; a dog's date is decoded by
   that rule too (`legacyStoredDay`, the one body both use). The migrations run right after

@@ -107,7 +107,7 @@ const ownClass = objectOf({
  * The semantic checks stay in the handler, where the stored event is known — that `startDate` falls in
  * a season, that the caller may touch this organizer's events, that a deletion is allowed. This says
  * only that a field the client did send is the kind of thing it claims to be. A day is a day key, in
- * every day field an event has: the ones `rekeyEventDays` walks (KOE-1587).
+ * the day fields `rekeyEventDays` walks (KOE-1587); the days that key `placesPerDay` are not checked.
  */
 export const eventBodySchema = objectOf({
   classes: maybe(arrayOf(objectOf({ class: maybe(str), date: maybe(dayKey) }))),

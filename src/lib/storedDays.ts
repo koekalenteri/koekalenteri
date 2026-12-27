@@ -63,21 +63,21 @@ export interface DayRekeying {
   unreadable: boolean
 }
 
-/** A field as a stored row, a request or a patch may hold it: a patch deletes a field with null. */
+/** A field as a row may hold it: null for no value. */
 type OrNull<T> = T | null
 
-/** An element of a list a patch holds, or an argument, which may also be absent. */
+/** An element of a list, or an argument, which may also be absent. */
 type Nullable<T> = OrNull<T> | undefined
 
-/** A row part holding one day, as a stored row, a request or a patch has it. */
+/** A row part holding one day. */
 type DatedPart = Nullable<{ date?: OrNull<DayKey> }>
 
-/** A published-days list as stored, or as a patch holds it. */
+/** A published-days list as stored. */
 type DayList = Array<Nullable<string>>
 
 type DayScope = OrNull<boolean | DayList | Partial<Record<string, OrNull<boolean | DayList>>>>
 
-/** The day fields of an event, as a stored row, a request body or a patch holds them. */
+/** The day fields of an event, as a stored row holds them. */
 interface EventDays {
   startDate?: OrNull<DayKey>
   endDate?: OrNull<DayKey>
@@ -103,7 +103,7 @@ interface DogDays {
   results?: OrNull<DatedResult[]>
 }
 
-/** The day fields of a registration, as a stored row or a request body holds them. */
+/** The day fields of a registration, as a stored row or one about to be saved holds them. */
 interface RegistrationDays {
   dates?: OrNull<DatedPart[]>
   group?: DatedGroup
@@ -172,7 +172,7 @@ const rekeyScope = (scope: DayScope, decode: DayDecode, state: DayRekeying): Day
   return perClass
 }
 
-/** Puts every day of an event (a stored row, a request or a patch) into a key, in place. */
+/** Puts every day of a stored event into a key, in place. */
 export const rekeyEventDays = (event: EventDays, decode: DayDecode): DayRekeying => {
   const state = newRekeying()
   for (const field of EVENT_DAY_FIELDS) {

@@ -57,7 +57,7 @@ const TIME_WITH_ZONE_RE = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?
  * does not have (`2026-02-30T...`) is none, and neither is a zone-less stamp, which reads differently
  * on every host (`localStampToInstant` reads one in a named zone).
  */
-export const isInstantString = (value: unknown): value is string => {
+const isInstantString = (value: unknown): value is string => {
   if (typeof value !== 'string') return false
   const [date, time, ...rest] = value.split('T')
   return rest.length === 0 && isDayKey(date) && time !== undefined && TIME_WITH_ZONE_RE.test(time)

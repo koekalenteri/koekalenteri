@@ -1843,6 +1843,23 @@ describe('putEventLambda', () => {
     expect(patchEventMock).not.toHaveBeenCalled()
   })
 
+  // A row may lack a day, which no migration counts: a change that does not touch its days goes through.
+  it.each(['startDate', 'endDate'] as const)(
+    'takes a change without dates to a row that lacks its %s',
+    async (field) => {
+      signIn(mockSecretary)
+      const row: JsonDogEvent = JSON.parse(JSON.stringify({ ...mockEvent, [field]: undefined }))
+      getEventMock.mockResolvedValueOnce(row)
+
+      const res = await putEventLambda(
+        constructAPIGwEvent<Partial<JsonDogEvent>>({ id: 'existing', name: 'Uusi nimi' }, { method: 'PATCH' })
+      )
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith('existing', row, expect.objectContaining({ name: 'Uusi nimi' }))
+    }
+  )
+
   it.each(['startDate', 'endDate'] as const)('refuses an update that takes %s away', async (field) => {
     signIn(mockSecretary)
     getEventMock.mockResolvedValueOnce(mockEvent)

@@ -187,22 +187,6 @@ describe('rekeyEventDays', () => {
     expect(rekeyEventDays(event, legacyEventDay)).toEqual({ changed: false, unreadable: true })
     expect(event.endDate).toBe('0001-01-01T00:00:00')
   })
-
-  it('takes a patch, whose deleted fields are null and whose lists may hold null', () => {
-    const patch: Patch<JsonDogEvent> = {
-      classes: [null, { class: 'ALO', date: legacyDayValue(SUMMER_MIDNIGHT) }],
-      entryEndDate: null,
-      startNumbersPublished: { ALO: [null, SUMMER_MIDNIGHT], AVO: null },
-    }
-
-    rekeyEventDays(patch, legacyEventDay)
-
-    expect(patch).toEqual({
-      classes: [null, { class: 'ALO', date: '2026-06-01' }],
-      entryEndDate: null,
-      startNumbersPublished: { ALO: [null, '2026-06-01'], AVO: null },
-    })
-  })
 })
 
 describe('rekeyRegistrationDays', () => {

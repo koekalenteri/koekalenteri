@@ -206,8 +206,9 @@ const initializeNewEvent = (item: Patch<JsonConfirmedEvent>, timestamp: string, 
 }
 
 /**
- * The first of the days every event has that the merged event lacks. The schema has refused a day in
- * another form; a new event must give both days, and an update may not take one away.
+ * The first of the days every event has that the save would leave without a day. The schema has refused a
+ * day in another form. A new event must give both days; of an update only the days it carries are checked,
+ * so it may not take one away, and a stored row that lacks one still takes a change of something else.
  */
 const invalidEventDateField = (data: JsonConfirmedEvent, item: Patch<JsonConfirmedEvent>, isUpdate: boolean) =>
   (['startDate', 'endDate'] as const).find(
