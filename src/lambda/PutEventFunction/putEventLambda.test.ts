@@ -18,8 +18,9 @@ import { copyDogEvent } from '../../lib/event'
 import { getChanges } from '../../lib/utils'
 import { legacyDayValue } from '../../test-utils/finnishDays'
 import koemuotoNOWT from '../lib/KLIntegraatio-fixtures/koemuoto-NOWT.json'
-import { constructAPIGwEvent } from '../test-utils/helpers'
+import { asJsonConfirmedEvent, constructAPIGwEvent } from '../test-utils/helpers'
 import { conditionalCheckFailure, registrationStore } from '../test-utils/registrationStore'
+import { recordFinishedSteps } from '../test-utils/steps'
 // Loaded before the clock is faked: @date-fns/tz's TZDate extends the Date it finds at load, and on a
 // fake Date it formats in the host zone, so a CI runner in UTC read Finnish midnight as the day before.
 import '../../i18n/dates'
@@ -4052,6 +4053,411 @@ describe('putEventLambda', () => {
         // The class does one exercise at each post again: two exercises, so the third one's score goes.
         expect(res.statusCode).toEqual(409)
         expect(JSON.parse(res.body)).toMatchObject({ dogs: [{ id: 'dog-a', tasks: 1 }], error: 'resultTasksDropped' })
+      })
+    })
+  })
+
+  describe('the order of its steps', () => {
+    const day = '2025-06-01'
+    const judge = { id: 1000001, name: 'Pääty Tuomari' }
+    const alo = (...ids: string[]): EventRotationGroup => ({
+      class: 'ALO',
+      exercises: ids.map((stationId) => ({ stationId })),
+    })
+    /** An unofficial trial that follows NOWT: every check has something to refuse in it. */
+    const trial: JsonDogEvent = {
+      ...mockEvent,
+      classes: [{ class: 'ALO', date: day }],
+      eventType: 'WT-harjoitus',
+      judges: [judge],
+      officialFormat: 'NOWT',
+      rotations: [alo('post-1', 'post-2')],
+      startListPublished: false,
+      state: 'confirmed',
+      stations: [
+        { date: day, id: 'post-1', judges: [judge], number: 1 },
+        { date: day, id: 'post-2', judges: [judge], number: 2 },
+      ],
+    }
+    const [participant] = jsonRegistrationsToEventWithParticipantsInvited
+    const dog: JsonRegistration = {
+      ...participant,
+      cancelled: false,
+      class: 'ALO',
+      eventId: 'existing',
+      eventType: 'WT-harjoitus',
+      group: { date: day, key: `${day}-ap`, number: 1 },
+      id: 'dog-a',
+      messagesSent: { invitation: true },
+      state: 'ready',
+    }
+    const savedAt = { updatedAt: '2025-03-22T10:00:00.000Z', updatedBy: 'Sihteeri' }
+    const resultOf = (...points: number[]): JsonEventResult => ({
+      tasks: points.map((score, index) => ({ exercise: index + 1, judge, part: 0, points: score, ...savedAt })),
+      ...savedAt,
+    })
+    const hold = (...registrations: JsonRegistration[]) => {
+      storedRegistrations.clear()
+      for (const registration of registrations) storedRegistrations.set(registration.id, registration)
+      mockReadEventRegistrations.mockImplementation(async () => [...storedRegistrations.values()])
+    }
+
+    afterEach(() => {
+      for (const mock of [auditMock, mockWriteEventResult, updateRegistrationsMock]) mock.mockReset()
+      mockWriteEventResult.mockImplementation(results.writeEventResult)
+      repairReadyRegistrationGroupsMock.mockReset().mockResolvedValue([])
+      for (const mock of [
+        findEventWithKcIdMock,
+        findEventWithKcGuidMock,
+        findQualificationStartDateMock,
+        mockPublishEventChange,
+        mockPublishEventCounts,
+        mockPublishPublicStartList,
+        mockPublishRegistrationPatches,
+        patchEventMock,
+        saveEventMock,
+      ])
+        mock.mockReset()
+    })
+
+    /** Everything a save writes or sends. */
+    const recordSteps = () => {
+      const { finish, steps } = recordFinishedSteps()
+      auditMock.mockImplementation(({ auditKey }) => finish(`audit ${auditKey}`))
+      findQualificationStartDateMock.mockImplementation(async () => {
+        await finish('find qualification period')
+        return undefined
+      })
+      mockWriteEventResult.mockImplementation(async (...args) => {
+        await finish('write result')
+        return results.writeEventResult(...args)
+      })
+      patchEventMock.mockImplementation(async (id, _existing, next) => {
+        await finish('write event')
+        return { change: { audience: 'public', organizerId: 'org-id', patch: { eventId: id } }, event: next }
+      })
+      saveEventMock.mockImplementation(async (saved) => {
+        await finish('write event')
+        return { audience: 'public', organizerId: 'org-id', patch: { eventId: saved.id } }
+      })
+      updateRegistrationsMock.mockImplementation(async () => {
+        await finish('recount')
+        return asJsonConfirmedEvent({ id: 'existing' })
+      })
+      repairReadyRegistrationGroupsMock.mockImplementation(async () => {
+        await finish('number reserves')
+        return [{ eventId: 'existing', id: 'dog-a' }]
+      })
+      mockPublishEventChange.mockImplementation(() => finish('publish change'))
+      mockPublishEventCounts.mockImplementation(() => finish('publish counts'))
+      mockPublishPublicStartList.mockImplementation(() => finish('publish start list'))
+      mockPublishRegistrationPatches.mockImplementation(() => finish('publish registrations'))
+      return steps
+    }
+    const patch = (stored: JsonDogEvent, change: object, user = mockSecretary) => {
+      authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: ['org-id', 'gone'], user })
+      getEventMock.mockResolvedValue(stored)
+      return putEventLambda(constructAPIGwEvent({ id: 'existing', ...change }, { method: 'PATCH' }))
+    }
+
+    it('writes the results before the event, sends the event before what follows from it, and logs it last', async () => {
+      hold({ ...dog, eventResult: resultOf(15) })
+      const steps = recordSteps()
+
+      const res = await patch(
+        { ...trial, rotations: [alo('post-1')] },
+        { entries: 5, rotations: [alo('post-1', 'post-2')] }
+      )
+
+      expect(res.statusCode).toEqual(200)
+      expect(steps).toEqual([
+        'write result',
+        'audit existing:dog-a',
+        'write event',
+        'publish change',
+        'recount',
+        'publish counts',
+        'publish registrations',
+        'publish start list',
+        'audit event:existing',
+      ])
+    })
+
+    it('numbers the reserves anew after the event and its start list', async () => {
+      hold(dog)
+      const steps = recordSteps()
+
+      const res = await patch(
+        { ...trial, officialFormat: undefined },
+        { officialFormat: 'NOWT', teams: [{ registrationIds: ['dog-a'] }] }
+      )
+
+      expect(res.statusCode).toEqual(200)
+      expect(steps).toEqual([
+        'write event',
+        'publish change',
+        'publish start list',
+        'number reserves',
+        'publish registrations',
+        'audit event:existing',
+      ])
+    })
+
+    it('finds the qualification period before a new event is written', async () => {
+      authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: ['org-id'], user: mockSecretary })
+      const steps = recordSteps()
+
+      const res = await putEventLambda(
+        constructAPIGwEvent<Partial<JsonDogEvent>>({
+          ...confirmedDates,
+          entryEndDate: '2025-05-01',
+          eventType: 'NOME-B SM',
+          organizer: mockEvent.organizer,
+        })
+      )
+
+      expect(res.statusCode).toEqual(200)
+      expect(steps).toEqual(['find qualification period', 'write event', 'publish change', 'audit event:new-id'])
+    })
+
+    it('looks for no qualification period for a save it refuses', async () => {
+      hold({ ...dog, messagesSent: {} })
+      const steps = recordSteps()
+
+      const res = await patch(
+        { ...mockEvent, eventType: 'NOME-B SM', startListPublished: false, state: 'invited' },
+        { startListPublished: true }
+      )
+
+      expect(res.statusCode).toEqual(422)
+      expect(steps).toEqual([])
+    })
+
+    describe('which refusal a save that several apply to gets', () => {
+      interface Situation {
+        /** What the save carries. */
+        change?: Record<string, unknown>
+        /** The event as stored, where it is not the trial above. */
+        stored?: Partial<JsonDogEvent>
+        /** The entry of the trial, where it has one. */
+        entry?: Partial<JsonRegistration>
+        /** Which links to a Kennelliitto trial another event has. */
+        linked?: { guid?: boolean; id?: boolean }
+        /** The later ones it cannot be told from: one of the two does not apply where the other does. */
+        apart?: string[]
+      }
+      type Refusal = [status: number, error: string]
+
+      const other = asJsonConfirmedEvent({ id: 'other-event' })
+      const turn = {
+        dogs: [],
+        id: 'turn-1',
+        registrationIds: ['dog-a'],
+        startedAt: '2025-06-01T09:00:00.000Z',
+        stationId: 'post-1',
+      }
+
+      // In the order they are checked. No two neighbours answer alike.
+      const situations: [name: string, situation: Situation, refusal: Refusal][] = [
+        ["another club's event", { stored: { organizer: { id: 'other-club', name: 'Toinen' } } }, [403, 'Forbidden']],
+        [
+          'an event changed meanwhile',
+          { change: { modifiedAt: '2025-03-01T08:00:00.000Z' }, stored: { modifiedAt: '2025-03-01T09:00:00.000Z' } },
+          [409, 'staleData'],
+        ],
+        ['an event that may not be deleted', { change: { deletedAt: '2025-03-22T10:00:00.000Z' } }, [403, 'Forbidden']],
+        ['the results flag changed', { change: { resultsPublished: true } }, [409, 'staleData']],
+        [
+          'a Kennelliitto link that is locked',
+          {
+            change: { kcGuid: 'another-guid' },
+            stored: { kcGuid: 'guid', kcState: { code: 1253, name: 'Luettu', readAt: '2025-03-01T09:00:00.000Z' } },
+          },
+          [409, 'kcGuidLocked'],
+        ],
+        ['a Kennelliitto id in use', { change: { kcId: 12345 }, linked: { id: true } }, [409, 'kcIdConflict']],
+        [
+          'a Kennelliitto trial in use',
+          { change: { kcGuid: 'another-guid' }, linked: { guid: true } },
+          [409, 'kcGuidConflict'],
+        ],
+        [
+          'the day of a post that has run',
+          { change: { startDate: '2025-06-02' }, stored: { turns: [turn] } },
+          [409, 'stationDaysLocked'],
+        ],
+        [
+          'no organizer',
+          { apart: ['an organizer not in the table'], change: { organizer: null } },
+          [400, 'organizerRequired'],
+        ],
+        ['no last day', { change: { endDate: null } }, [400, 'Bad request: endDate must be a valid date']],
+        [
+          'a followed type on an official one',
+          { change: { eventType: 'NOWT' } },
+          [400, 'officialFormatOnOfficialType'],
+        ],
+        [
+          'running orders that do not fit',
+          {
+            // Nothing reads a running order in another format, and one of a class taken away goes with it.
+            apart: [
+              'a class an entry holds',
+              'the followed type once there is a result',
+              'the followed type once there are entries',
+              'scores that would be lost',
+            ],
+            change: { rotations: [alo('gone')] },
+          },
+          [400, 'invalidRotation'],
+        ],
+        [
+          'team series that do not fit',
+          {
+            change: {
+              teamCompetition: {
+                series: [
+                  { id: 'open', name: { fi: 'Avoin' } },
+                  { id: 'open', name: { fi: 'Toinen' } },
+                ],
+              },
+            },
+          },
+          [400, 'invalidTeamCompetition'],
+        ],
+        [
+          'a dog in two teams',
+          {
+            apart: ['a dog that may not join a team'],
+            change: { teams: [{ registrationIds: ['dog-b'] }, { registrationIds: ['dog-b'] }] },
+          },
+          [400, 'invalidTeams'],
+        ],
+        [
+          'own classes that do not fit',
+          { apart: ['a class an entry holds'], change: { ownClasses: [{ code: 'DERBY', name: { fi: 'Derby' } }] } },
+          [400, 'invalidOwnClasses'],
+        ],
+        [
+          'a scoring that does not fit',
+          { apart: ['the scoring once there is a result'], change: { exerciseScoring: { maxPoints: 25 } } },
+          [400, 'invalidExerciseScoring'],
+        ],
+        [
+          'an organizer not in the table',
+          { change: { organizer: { id: 'gone', name: 'Poissa' } } },
+          [400, 'unknownOrganizer'],
+        ],
+        [
+          'a dog that may not join a team',
+          { change: { teams: [{ registrationIds: ['nobody'] }] } },
+          [400, 'invalidTeams'],
+        ],
+        [
+          'a class an entry holds',
+          {
+            // The dog has no running order in its new class, and no result to lose.
+            apart: ['scores that would be lost'],
+            change: {
+              classes: [{ class: 'VET', date: day }],
+              ownClasses: [{ code: 'VET', name: { fi: 'Veteraanit' } }],
+            },
+            entry: { class: 'DERBY' },
+            stored: {
+              classes: [{ class: 'DERBY', date: day }],
+              ownClasses: [{ code: 'DERBY', name: { fi: 'Derby' } }],
+              rotations: undefined,
+            },
+          },
+          [400, 'invalidOwnClasses'],
+        ],
+        [
+          'payment terms once there are entries',
+          { change: { cost: { normal: 45 } }, entry: {} },
+          [409, 'paymentLocked'],
+        ],
+        [
+          'the followed type once there is a result',
+          {
+            // Another format takes no scoring of its own; the two are told apart below.
+            apart: ['the scoring once there is a result'],
+            change: { officialFormat: 'NOU' },
+            entry: { eventResult: resultOf(15, 15) },
+          },
+          [409, 'officialFormatLocked'],
+        ],
+        [
+          'the followed type once there are entries',
+          {
+            // A result locks the type before its classes are looked at.
+            apart: ['the scoring once there is a result', 'scores that would be lost'],
+            change: { officialFormat: 'NOU' },
+            entry: {},
+            stored: { entries: 1 },
+          },
+          [409, 'officialFormatClassShape'],
+        ],
+        [
+          'the scoring once there is a result',
+          { change: { exerciseScoring: { maxPoints: 24 } }, entry: { eventResult: resultOf(15, 15) } },
+          [409, 'exerciseScoringLocked'],
+        ],
+        [
+          'a start list without the invitations',
+          { change: { startListPublished: true }, entry: { messagesSent: {} } },
+          [422, 'publishBlocked'],
+        ],
+        [
+          'scores that would be lost',
+          { change: { rotations: [alo('post-1')] }, entry: { eventResult: resultOf(15, 15) } },
+          [409, 'resultTasksDropped'],
+        ],
+      ]
+
+      const refusalOf = async (...met: Situation[]) => {
+        const merged = <T extends object>(pick: (situation: Situation) => T | undefined): T =>
+          Object.assign({}, ...met.map(pick))
+        const linked = merged((situation) => situation.linked)
+        hold(...(met.some(({ entry }) => entry) ? [{ ...dog, ...merged((situation) => situation.entry) }] : []))
+        mockReadOrganizer.mockResolvedValue(undefined)
+        findEventWithKcIdMock.mockResolvedValue(linked.id ? other : undefined)
+        findEventWithKcGuidMock.mockResolvedValue(linked.guid ? other : undefined)
+        const steps = recordSteps()
+
+        const res = await patch(
+          { ...trial, ...merged((situation) => situation.stored) },
+          merged((situation) => situation.change)
+        )
+        const body = JSON.parse(res.body)
+        return { refusal: [res.statusCode, typeof body === 'string' ? body : (body.error ?? body.message)], steps }
+      }
+
+      it.each(situations)('refuses %s, and writes nothing', async (_name, situation, refusal) => {
+        expect(await refusalOf(situation)).toEqual({ refusal, steps: [] })
+      })
+
+      it.each(situations)('answers %s before what is checked after it', async (name, situation, refusal) => {
+        const after = situations.slice(situations.findIndex(([other]) => other === name) + 1)
+        const met = after.filter(([later]) => !situation.apart?.includes(later))
+        expect(after.length - met.length).toBe(situation.apart?.length ?? 0)
+
+        for (const [later, laterSituation] of met) {
+          // What both give is taken from the first, which is the one to answer.
+          const answer = await refusalOf(laterSituation, situation)
+          expect({ later, ...answer }).toEqual({ later, refusal, steps: [] })
+        }
+      })
+
+      it('answers the locked type before the locked scoring, which leaving the format would drop', async () => {
+        const stored: Situation = {
+          entry: { eventResult: resultOf(15, 15) },
+          stored: { exerciseScoring: { maxPoints: 30 } },
+        }
+
+        expect(await refusalOf(stored, { change: { officialFormat: 'NOU' } })).toEqual({
+          refusal: [409, 'officialFormatLocked'],
+          steps: [],
+        })
       })
     })
   })
