@@ -1,4 +1,4 @@
-import type { ConfirmedEvent, DayKey } from '@/types'
+import type { DayKey } from '@/types'
 import { ThemeProvider } from '@mui/material'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
@@ -6,7 +6,7 @@ import { screen, within } from '@testing-library/react'
 import { Provider } from 'jotai'
 import { Suspense } from 'react'
 import { MemoryRouter } from 'react-router'
-import { eventWithStaticDates, eventWithStaticDatesAnd3Classes } from '@/__mockData__/events'
+import { eventWithStaticDates } from '@/__mockData__/events'
 import theme from '@/assets/Theme'
 import { locales } from '@/i18n'
 import { TIME_ZONE } from '@/lib/day'
@@ -142,91 +142,6 @@ describe('EntrySection', () => {
     await flushPromises()
 
     expect(screen.getByText('event.entryInPastDevOnly')).toBeInTheDocument()
-  })
-
-  it('shows a missing NOWT day error only on the affected class group', async () => {
-    const testEvent: ConfirmedEvent = {
-      ...eventWithStaticDatesAnd3Classes,
-      classes: eventWithStaticDatesAnd3Classes.classes.map((eventClass) => ({ ...eventClass, groups: ['kp'] })),
-      eventType: 'NOWT',
-    }
-
-    renderWithUserEvents(
-      <ThemeProvider theme={theme}>
-        <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
-          <Provider>
-            <MemoryRouter>
-              <Suspense fallback={<div>loading...</div>}>
-                <AppSnackbarProvider>
-                  <EntrySection
-                    event={testEvent}
-                    errors={[
-                      {
-                        key: 'classesGroups',
-                        opts: { field: 'classes', length: 1, list: ['VOI'] },
-                      },
-                    ]}
-                    open
-                  />
-                </AppSnackbarProvider>
-              </Suspense>
-            </MemoryRouter>
-          </Provider>
-        </LocalizationProvider>
-      </ThemeProvider>
-    )
-    await flushPromises()
-
-    const groupSelectors = screen.getAllByRole('combobox', { name: 'registration.dates' })
-    expect(groupSelectors).toHaveLength(3)
-    expect(groupSelectors[0]).toHaveAttribute('aria-invalid', 'false')
-    expect(groupSelectors[1]).toHaveAttribute('aria-invalid', 'false')
-    expect(groupSelectors[2]).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getAllByText('validation.event.classesGroups field, length, list')).toHaveLength(1)
-  })
-
-  // KOE-808: a class dated outside the trial's days moves to its nearest day, and the secretary is told.
-  // The days are keys (KOE-1547), clamped as text.
-  it('moves a class dated before the start or after the end onto the trial, and says so', async () => {
-    const onChange = vi.fn()
-    const testEvent: ConfirmedEvent = {
-      ...eventWithStaticDatesAnd3Classes,
-      classes: [
-        { class: 'ALO', date: '2021-02-09' },
-        { class: 'AVO', date: '2021-02-10' },
-        { class: 'VOI', date: '2021-02-12' },
-      ],
-      endDate: '2021-02-11',
-      startDate: '2021-02-10',
-    }
-    renderWithUserEvents(
-      <ThemeProvider theme={theme}>
-        <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
-          <Provider>
-            <MemoryRouter>
-              <Suspense fallback={<div>loading...</div>}>
-                <AppSnackbarProvider>
-                  <EntrySection event={testEvent} onChange={onChange} open />
-                </AppSnackbarProvider>
-              </Suspense>
-            </MemoryRouter>
-          </Provider>
-        </LocalizationProvider>
-      </ThemeProvider>,
-      undefined,
-      { advanceTimers: vi.advanceTimersByTime }
-    )
-    await flushPromises()
-
-    expect(onChange).toHaveBeenCalledWith({
-      classes: [
-        { class: 'ALO', date: '2021-02-10' },
-        { class: 'AVO', date: '2021-02-10' },
-        { class: 'VOI', date: '2021-02-11' },
-      ],
-    })
-    // The snackbar shows the same text once, however many classes moved.
-    expect(await screen.findByText('event.classMoved from, to')).toBeInTheDocument()
   })
 
   it('lets the secretary restrict the entry to members and named breeds (KOE-524)', async () => {

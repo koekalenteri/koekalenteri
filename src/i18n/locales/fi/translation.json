@@ -309,6 +309,7 @@
     "classDaysMissing_one": "Päivälle {{list}} ei ole valittu luokkaa, joten sille ei voi ilmoittautua.",
     "classDaysMissing_other": "Päiville {{list}} ei ole valittu luokkia, joten niille ei voi ilmoittautua.",
     "classes": "Luokat",
+    "classesSectionTitle": "Luokat ja koepaikat",
     "classMoved": "Korjaus: {{from}} siirretty {{to}}",
     "classPlaces": "Paikat",
     "classPlacesHeader": {
@@ -450,6 +451,7 @@
       "title": "Koepaikkojen määrä",
       "total": "Yhteensä"
     },
+    "placesSectionTitle": "Koepaikat",
     "priority": "Etusijat",
     "restrictions": "Rajoitukset",
     "resultMoveRefused": {

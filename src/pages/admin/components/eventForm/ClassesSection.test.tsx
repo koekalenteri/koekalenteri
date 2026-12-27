@@ -3,8 +3,10 @@ import type { DayKey, EventType } from '@/types'
 import type { PartialEvent } from './types'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
+import { eventWithStaticDatesAnd3Classes } from '@/__mockData__/events'
 import { addDays } from '@/lib/day'
 import { EVENT_TYPE_CLASSES } from '@/lib/event'
+import AppSnackbarProvider from '@/pages/components/AppSnackbarProvider'
 import { renderWithUserEvents } from '@/test-utils/utils'
 import ClassesSection from './ClassesSection'
 
@@ -33,8 +35,9 @@ const harjoitus: EventType = {
 }
 
 describe('ClassesSection', () => {
-  describe('is shown', () => {
-    const section = () => screen.queryByRole('button', { name: 'event.classes' })
+  describe('offers classes', () => {
+    const picker = () => screen.queryByRole('combobox', { name: 'event.classes' })
+    const places = () => screen.getByRole('textbox', { name: 'event.placesEditor.title' })
     const noClasses: PartialEvent = { ...unofficial, classes: [] }
 
     it.each<[string, PartialEvent, EventType | undefined]>([
@@ -42,24 +45,153 @@ describe('ClassesSection', () => {
       ['an unofficial trial', noClasses, harjoitus],
       ['an unofficial trial following a type without classes', { ...noClasses, officialFormat: 'NOU' }, harjoitus],
       ['a type without classes that holds some', { ...unofficial, eventType: 'NOU' }, undefined],
-    ])('for %s', (_name, event, selectedEventType) => {
+    ])('to %s', (_name, event, selectedEventType) => {
       renderComponent({ event, eventTypeClasses: EVENT_TYPE_CLASSES, open: true, selectedEventType })
-      expect(section()).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'event.classesSectionTitle' })).toBeInTheDocument()
+      expect(picker()).toBeInTheDocument()
+      expect(places()).toBeInTheDocument()
     })
 
     it.each<[string, PartialEvent]>([
       ['a type without classes', { ...noClasses, eventType: 'NOU' }],
       ['a trial without a type yet', { ...noClasses, eventType: undefined }],
-    ])('not for %s', (_name, event) => {
+    ])('not to %s, whose section is titled by the places (KOE-1788)', (_name, event) => {
       renderComponent({ event, eventTypeClasses: EVENT_TYPE_CLASSES, open: true })
-      expect(section()).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'event.placesSectionTitle' })).toBeInTheDocument()
+      expect(picker()).not.toBeInTheDocument()
+      expect(places()).toBeInTheDocument()
     })
   })
 
-  it.each([{ classes: true }, { ownClasses: true }])('tells in its header of an error: %o', (errorStates) => {
-    renderComponent({ errorStates, event: unofficial, open: false, selectedEventType: harjoitus })
+  it.each([{ classes: true }, { ownClasses: true }, { places: true }])(
+    'tells in its header of an error: %o',
+    (errorStates) => {
+      renderComponent({ errorStates, event: unofficial, open: false, selectedEventType: harjoitus })
+      expect(screen.getByText('validation.event.errors')).toBeInTheDocument()
+    }
+  )
+
+  it('shows a missing NOWT day error only on the affected class group', () => {
+    renderComponent({
+      errors: [{ key: 'classesGroups', opts: { field: 'classes', length: 1, list: ['VOI'] } }],
+      event: {
+        ...eventWithStaticDatesAnd3Classes,
+        classes: eventWithStaticDatesAnd3Classes.classes.map((eventClass) => ({ ...eventClass, groups: ['kp'] })),
+        eventType: 'NOWT',
+      },
+      eventTypeClasses: EVENT_TYPE_CLASSES,
+      open: true,
+    })
+
+    const groupSelectors = screen.getAllByRole('combobox', { name: 'registration.dates' })
+    expect(groupSelectors).toHaveLength(3)
+    expect(groupSelectors[0]).toHaveAttribute('aria-invalid', 'false')
+    expect(groupSelectors[1]).toHaveAttribute('aria-invalid', 'false')
+    expect(groupSelectors[2]).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getAllByText('validation.event.classesGroups field, length, list')).toHaveLength(1)
     expect(screen.getByText('validation.event.errors')).toBeInTheDocument()
   })
+
+  // KOE-1788: the groups and the places are edited here, and what is chosen reaches the form.
+  describe('the groups', () => {
+    const date = newEventStartDate
+    const nomeB: PartialEvent = {
+      ...unofficial,
+      classes: [
+        { class: 'ALO', date, groups: ['ap', 'ip'] },
+        { class: 'AVO', date, groups: ['ap', 'ip'] },
+      ],
+      eventType: 'NOME-B',
+    }
+    const nou: PartialEvent = {
+      ...unofficial,
+      classes: [],
+      dates: [
+        { date, time: 'ap' },
+        { date, time: 'ip' },
+      ],
+      eventType: 'NOU',
+    }
+    const pickers = () => screen.getAllByRole('combobox', { name: 'registration.dates' })
+    const renderGroups = (event: PartialEvent, disabled?: boolean) => {
+      const onChange = vi.fn()
+      const { user } = renderComponent({ disabled, event, eventTypeClasses: EVENT_TYPE_CLASSES, onChange, open: true })
+      return { onChange, user }
+    }
+
+    it('taken from a class are gone from that class alone', async () => {
+      const { onChange, user } = renderGroups(nomeB)
+
+      await user.click(pickers()[1])
+      await user.click(screen.getByRole('option', { name: /registration\.timeLong\.ip/ }))
+
+      expect(onChange).toHaveBeenLastCalledWith({
+        classes: [
+          { class: 'ALO', date, groups: ['ap', 'ip'] },
+          { class: 'AVO', date, groups: ['ap'] },
+        ],
+      })
+    })
+
+    it('taken from a day of a trial without classes are gone from the day', async () => {
+      const { onChange, user } = renderGroups(nou)
+
+      await user.click(pickers()[0])
+      await user.click(screen.getByRole('option', { name: /registration\.timeLong\.ip/ }))
+
+      expect(onChange).toHaveBeenLastCalledWith({ classes: [], dates: [{ date, time: 'ap' }] })
+    })
+
+    it.each([
+      ['with classes', nomeB, 2],
+      ['without classes', nou, 1],
+    ])('and the places cannot be edited on a disabled form of a trial %s', (_name, event, count) => {
+      renderGroups(event, true)
+
+      expect(pickers()).toHaveLength(count)
+      for (const picker of pickers()) expect(picker).toBeDisabled()
+      expect(screen.getByRole('textbox', { name: 'event.placesEditor.title' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'event.placesEditor.total' })).toBeDisabled()
+    })
+  })
+
+  // KOE-808: a class dated outside the trial's days moves to its nearest day, and the secretary is told,
+  // whether or not the section is open. The days are keys (KOE-1547), clamped as text.
+  it.each([true, false])(
+    'moves a class dated before the start or after the end onto the trial, and says so (open: %s)',
+    async (open) => {
+      const onChange = vi.fn()
+      renderWithUserEvents(
+        <AppSnackbarProvider>
+          <ClassesSection
+            event={{
+              ...eventWithStaticDatesAnd3Classes,
+              classes: [
+                { class: 'ALO', date: '2021-02-09' },
+                { class: 'AVO', date: '2021-02-10' },
+                { class: 'VOI', date: '2021-02-12' },
+              ],
+              endDate: '2021-02-11',
+              startDate: '2021-02-10',
+            }}
+            eventTypeClasses={EVENT_TYPE_CLASSES}
+            onChange={onChange}
+            open={open}
+          />
+        </AppSnackbarProvider>
+      )
+
+      expect(onChange).toHaveBeenCalledWith({
+        classes: [
+          { class: 'ALO', date: '2021-02-10' },
+          { class: 'AVO', date: '2021-02-10' },
+          { class: 'VOI', date: '2021-02-11' },
+        ],
+      })
+      // The snackbar shows the same text once, however many classes moved.
+      expect(await screen.findByText('event.classMoved from, to')).toBeInTheDocument()
+    }
+  )
 
   // KOE-674: the secretary lists the trial's own classes, their codes, names and order, and picks
   // their days on their rows; what the save refuses shows on the row (`ownClassErrors`).
@@ -240,9 +372,9 @@ describe('ClassesSection', () => {
       await user.click(screen.getAllByRole('option')[1])
 
       const field = codeField(2)
-      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await user.click(screen.getByRole('button', { name: 'event.classesSectionTitle' }))
       await waitFor(() => expect(field).not.toBeVisible())
-      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await user.click(screen.getByRole('button', { name: 'event.classesSectionTitle' }))
       await waitFor(() => expect(field).toBeVisible())
 
       expect(codeField(2)).toHaveValue('DERB')

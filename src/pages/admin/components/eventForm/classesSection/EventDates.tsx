@@ -1,5 +1,5 @@
 import type { RegistrationClass } from '@/types'
-import type { EntryEvent, SectionProps } from '../types'
+import type { SectionProps, TrialClassesEvent } from '../types'
 import Stack from '@mui/material/Stack'
 import { useMemo } from 'react'
 import { formatTypeOf, getUniqueEventClasses, OFFICIAL_EVENT_TYPES } from '@/lib/event'
@@ -7,7 +7,7 @@ import { ClassGroups } from './eventDates/ClassGroups'
 import { EventGroups } from './eventDates/EventGroups'
 
 interface Props extends Pick<SectionProps, 'disabled' | 'onChange'> {
-  readonly event: EntryEvent
+  readonly event: TrialClassesEvent
   readonly eventTypeClasses?: readonly RegistrationClass[]
   readonly invalidClasses?: string[]
   readonly invalidClassesHelperText?: string

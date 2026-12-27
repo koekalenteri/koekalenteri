@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/eventViewPage/RefundDialog.tsx
   - src/pages/admin/eventViewPage/RegistrationDialogBase.tsx
   - src/pages/admin/eventViewPage/RegistrationEditDialog.tsx
-sourceHash: 100b1b
+sourceHash: 016edf
 ---
 
 While entry is open the calendar does most of the work by itself: entries accumulate, payments
@@ -47,7 +47,8 @@ participants, how many are on the reserve list and what the calendar expects nex
 
 Keeping an eye on things needs no action of its own. If entries come in such numbers that another
 judge is engaged, the trial's details are edited with the event list's **{t:edit}** button: the judge
-is added in the Judges section and the number of places raised in the Entry section.
+is added in the Judges section, and the number of places is raised in the **{t:event.classesSectionTitle}**
+section, called **{t:event.placesSectionTitle}** on a trial without classes.
 
 ## Recording a cancellation
 

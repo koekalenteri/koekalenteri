@@ -141,6 +141,16 @@ describe('event form on a phone (KOE-271)', () => {
     await expect(screen.getByTestId('visual-root')).toMatchScreenshot('event-form-phone-basic')
   })
 
+  it('fits the classes, their groups and the places (KOE-1788)', async () => {
+    const screen = await renderAt(PHONE)
+    await expect.element(screen.getByLabelText('Nimi (Suomeksi)')).toBeVisible()
+
+    await screen.getByText('Luokat ja koepaikat', { exact: true }).click()
+
+    await expect.element(screen.getByLabelText('Nimi (Suomeksi)')).not.toBeVisible()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot('event-form-phone-classes')
+  })
+
   it('shows one section at a time: opening the entry section folds the basic details', async () => {
     const screen = await renderAt(PHONE)
     await expect.element(screen.getByLabelText('Nimi (Suomeksi)')).toBeVisible()

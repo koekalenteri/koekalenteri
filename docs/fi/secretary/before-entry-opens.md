@@ -35,9 +35,11 @@ vain, kun kokeen tila on *{t:event.states.draft}*, *{t:event.states.tentative}* 
 ## 1. Tarkasta kokeen tiedot
 
 Valitse koe listasta ja paina **{t:edit}**. Lomake on jaettu osioihin — tapahtuman tiedot,
-luokat, Kennelliiton koetunnus, tuomarit, ilmoittautuminen, maksutiedot, keskuspaikan tiedot,
-yhteystiedot ja lisätiedot — ja kunkin osion voi avata ja sulkea otsikostaan. Osio
-**{t:event.classes}** näkyy, kun koetyyppi on valittu ja kokeessa voi olla luokkia.
+luokat ja koepaikat, Kennelliiton koetunnus, tuomarit, ilmoittautuminen, maksutiedot,
+keskuspaikan tiedot, yhteystiedot ja lisätiedot — ja kunkin osion voi avata ja sulkea otsikostaan.
+Osiossa **{t:event.classesSectionTitle}** ovat luokat, ryhmät ja koepaikkojen määrä. Kun
+koetyyppiä ei ole vielä valittu tai kokeessa ei voi olla luokkia, osion nimi on
+**{t:event.placesSectionTitle}** eikä siinä ole luokkien valintaa.
 
 !shot[EventForm/event-form-desktop] Kokeen tiedot muokattavana
 
@@ -53,7 +55,8 @@ kun kaikki vaadittu on paikallaan. Käy osiot läpi ja tarkista erityisesti:
   on valittu luokka; lomake kertoo luokkien alla, miltä päivältä luokka puuttuu. Kun NOME-B:n tai
   sitä noudattelevan kokeen luokille on tallennettu paikat, paikat annetaan luokittain, ja lomake
   kertoo sen paikkojen kohdalla. Päivä, jolla ei ole luokkaa, ei saa paikkoja ennen kuin sille
-  valitaan luokat. Sekä viralliset että omat luokat ovat osiossa **{t:event.classes}**,
+  valitaan luokat. Luokkia ja paikkoja ei vaadita ennen kuin tilaksi vaihdetaan
+  *{t:event.states.confirmed}*,
 - **{t:event.officialFormat}**: epävirallinen koe voi noudatella virallista koetta (NOU, NOME-B,
   NOME-A tai NOWT). Silloin luokat, ilmoittautumisen ajat, koepaikat, varasijalista, suorituspaikat
   ja tulosten syöttö toimivat kuten siinä kokeessa, ja tulos kirjataan sen nimellä, esimerkiksi

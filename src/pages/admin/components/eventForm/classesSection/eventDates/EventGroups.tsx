@@ -1,7 +1,7 @@
 import type { AutocompleteChangeReason } from '@mui/material'
 import type { SyntheticEvent } from 'react'
 import type { RegistrationDate } from '@/types'
-import type { EntryEvent, SectionProps } from '../../types'
+import type { SectionProps, TrialClassesEvent } from '../../types'
 import Stack from '@mui/material/Stack'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo } from 'react'
@@ -12,7 +12,7 @@ import { applyNewGroupsToDogEventDates, formatTypeOf } from '@/lib/event'
 import { adminEventTypeGroupsAtom } from '@/pages/admin/state'
 import AutocompleteMulti from '@/pages/components/AutocompleteMulti'
 
-type Props = Pick<SectionProps, 'disabled' | 'onChange'> & { readonly event: EntryEvent }
+type Props = Pick<SectionProps, 'disabled' | 'onChange'> & { readonly event: TrialClassesEvent }
 
 export const EventGroups = ({ disabled, event, onChange }: Readonly<Props>) => {
   const { t } = useTranslation()

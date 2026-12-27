@@ -1,5 +1,5 @@
 import type { DayKey } from '@/types'
-import type { EntryEvent } from '../../types'
+import type { TrialClassesEvent } from '../../types'
 import TableCell from '@mui/material/TableCell'
 import TableRow from '@mui/material/TableRow'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +10,7 @@ import BasePlacesTable from './BasePlacesTable'
 import PlacesDisplay from './PlacesDisplay'
 
 interface DayPlacesTableProps {
-  event: EntryEvent
+  event: TrialClassesEvent
   disabled: boolean
   handleDayPlacesChange: (date: DayKey, value?: number) => void
 }

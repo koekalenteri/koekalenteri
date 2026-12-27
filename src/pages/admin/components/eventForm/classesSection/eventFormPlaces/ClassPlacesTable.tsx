@@ -1,5 +1,5 @@
 import type { ClassKey, DayKey, DeepPartial, EventClass } from '@/types'
-import type { EntryEvent } from '../../types'
+import type { TrialClassesEvent } from '../../types'
 import TableCell from '@mui/material/TableCell'
 import TableRow from '@mui/material/TableRow'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +10,7 @@ import BasePlacesTable from './BasePlacesTable'
 import PlacesDisplay from './PlacesDisplay'
 
 interface ClassPlacesTableProps {
-  readonly event: EntryEvent
+  readonly event: TrialClassesEvent
   readonly disabled: boolean
   readonly handleChange: (cls: DeepPartial<EventClass>, value?: number) => void
 }

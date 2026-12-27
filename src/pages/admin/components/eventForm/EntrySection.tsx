@@ -1,12 +1,10 @@
 import type { SyntheticEvent } from 'react'
 import type { Priority } from '@/lib/priority'
 import type { DayValue } from '@/pages/components/DateRange'
-import type { DayKey, EventClass, RegistrationClass } from '@/types'
 import type { EntryEvent, SectionProps } from './types'
 import FormHelperText from '@mui/material/FormHelperText'
 import Grid from '@mui/material/Grid'
-import { enqueueSnackbar } from 'notistack'
-import { memo, useCallback, useEffect, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { dayOf, TIME_ZONE } from '@/lib/day'
 import { isDevEnv } from '@/lib/env'
@@ -15,54 +13,20 @@ import { getPrioritySort, PRIORITY, priorityValuesToPriority, RESTRICTION } from
 import AutocompleteMulti from '@/pages/components/AutocompleteMulti'
 import CollapsibleSection from '@/pages/components/CollapsibleSection'
 import DateRange from '@/pages/components/DateRange'
-import { EventDates } from './entrySection/EventDates'
-import EventFormPlaces from './entrySection/EventFormPlaces'
 
-interface Props extends Readonly<Omit<SectionProps, 'changes' | 'event'>> {
+interface Props extends Readonly<Omit<SectionProps, 'changes' | 'errors' | 'event'>> {
   readonly event: EntryEvent
-  readonly eventTypeClasses?: readonly RegistrationClass[]
   readonly entryDatesChanged?: boolean
   /** The early-bird rate counts from the entry start, and the event has registrations (KOE-1568). */
   readonly entryStartLocked?: boolean
 }
 
-/** The day kept within the event's days: the first or the last one for a day outside them. */
-const clampDay = (day: DayKey, first: DayKey, last: DayKey): DayKey => {
-  if (day < first) return first
-  return day > last ? last : day
-}
-
 function EntrySection(props: Props) {
   const { t } = useTranslation(['translation', 'breed'])
-  const {
-    disabled,
-    entryDatesChanged,
-    entryStartLocked,
-    errors,
-    event,
-    eventTypeClasses,
-    fields,
-    helperTexts,
-    onChange,
-    onOpenChange,
-    open,
-  } = props
+  const { disabled, entryDatesChanged, entryStartLocked, event, fields, helperTexts, onChange, onOpenChange, open } =
+    props
   const prioritySort = getPrioritySort(t)
-  const classesGroupsError = errors?.find(
-    (validationError) => validationError && validationError.key === 'classesGroups'
-  )
-  // the message is not in helperTexts: it is only shown here, next to the class it belongs to
-  const classesGroupsHelperText = classesGroupsError
-    ? t(`validation.event.${classesGroupsError.key}`, classesGroupsError.opts)
-    : undefined
-  const error =
-    helperTexts?.entryStartDate ??
-    helperTexts?.entryEndDate ??
-    helperTexts?.classes ??
-    helperTexts?.places ??
-    classesGroupsHelperText
-  const invalidClasses = classesGroupsError ? classesGroupsError.opts.list : undefined
-  const helperText = error ? t('validation.event.errors') : ''
+  const datesError = helperTexts?.entryStartDate ?? helperTexts?.entryEndDate
   const eventPriority = useMemo(
     () => priorityValuesToPriority(event.priority).sort(prioritySort),
     [event.priority, prioritySort]
@@ -108,36 +72,13 @@ function EntrySection(props: Props) {
     [onChange]
   )
 
-  useEffect(() => {
-    // KOE-808 make sure classes are inside event dates
-    if (!event.classes.some((c) => c.date < event.startDate || c.date > event.endDate)) return
-
-    const newClasses: EventClass[] = []
-    for (const cls of event.classes) {
-      if (cls.date < event.startDate || cls.date > event.endDate) {
-        const date = clampDay(cls.date, event.startDate, event.endDate)
-        newClasses.push({ ...cls, date })
-        enqueueSnackbar(
-          t('event.classMoved', {
-            from: `${cls.class}/${t('dateFormat.wdshort', { date: cls.date })}`,
-            to: `${cls.class}/${t('dateFormat.wdshort', { date })}`,
-          }),
-          { variant: 'info' }
-        )
-      } else {
-        newClasses.push(cls)
-      }
-    }
-    onChange?.({ classes: newClasses })
-  }, [event.classes, event.endDate, event.startDate, onChange, t])
-
   return (
     <CollapsibleSection
       title={t('event.entrySectionTitle')}
       open={open}
       onOpenChange={onOpenChange}
-      error={!!error}
-      helperText={helperText}
+      error={!!datesError}
+      helperText={datesError ? t('validation.event.errors') : ''}
     >
       <Grid
         container
@@ -165,31 +106,10 @@ function EntrySection(props: Props) {
             required={fields?.required.entryStartDate ?? fields?.required.entryEndDate}
             onChange={handleDateChange}
           />
-          <FormHelperText error>{helperTexts?.entryStartDate ?? helperTexts?.entryEndDate}</FormHelperText>
+          <FormHelperText error>{datesError}</FormHelperText>
           {allowPastRegistrationDates && entryDatesChanged && hasPastRegistrationDate && (
             <FormHelperText>{t('event.entryInPastDevOnly')}</FormHelperText>
           )}
-        </Grid>
-        <Grid
-          sx={{
-            width: '100%',
-          }}
-        >
-          <EventDates
-            disabled={disabled}
-            event={event}
-            eventTypeClasses={eventTypeClasses}
-            invalidClasses={invalidClasses}
-            invalidClassesHelperText={classesGroupsHelperText}
-            onChange={onChange}
-          />
-        </Grid>
-        <Grid
-          sx={{
-            width: '100%',
-          }}
-        >
-          <EventFormPlaces disabled={disabled} {...props} />
         </Grid>
         <Grid
           sx={{

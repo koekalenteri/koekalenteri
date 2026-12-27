@@ -12,7 +12,14 @@ interface BasePlacesTableProps {
 
 export default function BasePlacesTable({ headers, children }: Readonly<BasePlacesTableProps>) {
   return (
-    <Table size="small" sx={{ '& .MuiTextField-root': { m: 0, width: '10ch' } }}>
+    <Table
+      size="small"
+      sx={{
+        // Three classes with their totals fit a phone's width: a count has three digits at most.
+        '& .MuiTableCell-root': { px: { sm: 2, xs: 0.5 } },
+        '& .MuiTextField-root': { m: 0, width: { sm: '10ch', xs: '6ch' } },
+      }}
+    >
       <TableHead>
         <TableRow>
           {headers.map((header, index) => (

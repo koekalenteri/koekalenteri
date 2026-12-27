@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react'
 import type { DayKey, DeepPartial, EventClass } from '@/types'
-import type { EntryEvent, SectionProps } from '../types'
+import type { SectionProps, TrialClassesEvent } from '../types'
 import Box from '@mui/material/Box'
 import FormHelperText from '@mui/material/FormHelperText'
 import Stack from '@mui/material/Stack'
@@ -28,14 +28,14 @@ import TotalPlacesField from './eventFormPlaces/TotalPlacesField'
 type PlacesMode = 'total' | 'perDay' | 'perClass'
 
 interface Props extends Pick<SectionProps, 'disabled' | 'helperTexts' | 'onChange'> {
-  readonly event: EntryEvent
+  readonly event: TrialClassesEvent
 }
 
 // "Per day" only makes sense as a distinct choice from "total" when the event spans more
 // than one day — for a single-day event the two are the same number, so it's hidden.
 function inferPlacesMode(
   classPlaces: number,
-  placesPerDay: EntryEvent['placesPerDay'],
+  placesPerDay: TrialClassesEvent['placesPerDay'],
   isMultiDay: boolean
 ): PlacesMode {
   if (classPlaces > 0) return 'perClass'
