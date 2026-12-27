@@ -308,13 +308,14 @@ export const saveParticipantRegistration = async ({
   assertCancellationOpen(existing, flags.cancel, confirmedEvent)
   const locks = existing ? getParticipantFieldLocks(confirmedEvent, existing) : NO_PARTICIPANT_FIELD_LOCKS
   assertParticipantFieldsUnlocked(existing, data, locks)
+  // Compared before the steps below write into the row (the team as its name alone, the owner as the
+  // handler or the payer): those are not the participant's changes.
+  const responseOnly = request.whole && existing !== undefined && !changesEntryContent(existing, data)
   assertEntryClass(data, existing, confirmedEvent)
   assertEntryTeam(data, existing, confirmedEvent)
   await assertTypedRegNo(data, existing)
   await assertTypedMicrochip(data, existing)
 
-  // Read before the owner overrides, which may write a handler or a payer the participant never sent.
-  const responseOnly = request.whole && existing !== undefined && !changesEntryContent(existing, data)
   applyOwnerOverrides(data)
   assertMeetsRestrictions(data, confirmedEvent, locks, responseOnly)
   // The official results come from the dog table, not from the request's copy of them: a client

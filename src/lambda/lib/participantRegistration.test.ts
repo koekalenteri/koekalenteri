@@ -2561,14 +2561,16 @@ describe('participantRegistration', () => {
         expectSaved(await sendOperations(stored, restrictions, operations), fields)
       })
 
-      // The save writes these two into the row by itself, and that is no edit of the participant's.
+      // The save writes over these fields of the row by itself, and that is no edit of the participant's.
       const unnormalized = { ...picked, owner: { ...picked.owner, email: ' Owner@Example.com' } }
       const handlerNotOwner = { ...picked, ownerHandles: true }
+      const teamFrom220 = { ...picked, teamEntry: { name: 'Team', primary: true } }
 
       describe.each([
         ['an entry that does not meet it', picked],
         ['such an entry whose stored addresses are not normalized', unnormalized],
         ['such an entry whose stored handler is not the owner who handles', handlerNotOwner],
+        ['such an entry whose stored team has more than its name (KOE-1759)', teamFrom220],
       ])('%s', (_label, stored) => {
         it.each<[string, object[], object]>([
           ['the cancellation', cancel, { cancelled: true, cancelReason: 'sick' }],
