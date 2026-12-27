@@ -1,6 +1,7 @@
 import type { ClassKey, JsonConfirmedEvent, JsonDogEvent, JsonUser, Patch } from '../../types'
 import type { EventChange } from '../lib/event'
 import { nanoid } from 'nanoid'
+import { isDayKey } from '../../lib/day'
 import { objectsDiffer } from '../../lib/diff'
 import {
   datesFollowingDays,
@@ -12,7 +13,6 @@ import {
   hasSharedReserveList,
   isClassShapeChange,
   isEntryOpen,
-  isEventDateString,
   isEventDeletable,
   isSameResultsPublished,
   isStartNumbersAvailable,
@@ -34,7 +34,6 @@ import { groupParticipantsByClass } from '../../lib/registration'
 import { isOfficialFormatLocked } from '../../lib/results'
 import { postsFollowingDays, pruneRotationClasses, rotationShapeErrors } from '../../lib/rotation'
 import { eventBodySchema } from '../../lib/schema/event'
-import { legacyEventDay, rekeyEventDays, requestDay } from '../../lib/storedDays'
 import {
   teamCompetitionDiffers,
   teamCompetitionErrors,
@@ -207,13 +206,12 @@ const initializeNewEvent = (item: Patch<JsonConfirmedEvent>, timestamp: string, 
 }
 
 /**
- * The first date field that is not a valid date. A new event's dates are all checked; an update checks
- * only the dates it carries, so a stored row from before this check (a zone-less stamp, say) still takes
- * a change that does not touch its dates.
+ * The first of the days every event has that the merged event lacks. The schema has refused a day in
+ * another form; a new event must give both days, and an update may not take one away.
  */
 const invalidEventDateField = (data: JsonConfirmedEvent, item: Patch<JsonConfirmedEvent>, isUpdate: boolean) =>
   (['startDate', 'endDate'] as const).find(
-    (field) => (!isUpdate || item[field] !== undefined) && !isEventDateString(data[field])
+    (field) => (!isUpdate || item[field] !== undefined) && !isDayKey(data[field])
   )
 
 /**
@@ -705,21 +703,12 @@ const putEventLambda = lambda('putEvent', async (event) => {
 
   const item: Patch<JsonConfirmedEvent> = parseJSONWithFallback(event.body)
   validateBody(eventBodySchema, item)
-  // Days are stored as keys (KOE-1547). A browser loaded before that sends instants, and a row not yet
-  // migrated holds them: both are read as keys before anything compares, merges or audits them, so
-  // the same day in the other form is no change.
-  rekeyEventDays(item, requestDay)
 
   const clientModifiedAt = item.modifiedAt
 
   checkPutEventRequestShape(patchRequest, item)
 
   const existing = item.id ? await getEvent<JsonConfirmedEvent>(item.id) : undefined
-  // The row as stored, whose days an unmigrated row holds as instants: the save writes it from this, so
-  // the days the save keeps are written as keys too, together with the organizer stats row's move to
-  // the key of the start. The checks, the merge and the audit read the days as keys.
-  const stored = existing && structuredClone(existing)
-  if (existing) rekeyEventDays(existing, legacyEventDay)
 
   checkPutEventAgainstExisting(user, memberOf, item, existing, clientModifiedAt)
   dropResultsPublished(item, existing)
@@ -748,7 +737,6 @@ const putEventLambda = lambda('putEvent', async (event) => {
   // The index key for the club's own list; a copy, because an index cannot key on a map's field (KOE-1341).
   data.organizerId = data.organizer?.id
   pruneGroupsOfClassesGone(data, item)
-  // After the days of `existing` are keys (rekeyEventDays above): the posts are compared and moved as days.
   settlePostsToDays(data, item, existing)
   settleDayData(data, item, existing)
   checkMergedEvent(data, item, !!existing)
@@ -787,7 +775,7 @@ const putEventLambda = lambda('putEvent', async (event) => {
   stampDeletion(data, existing, timestamp)
 
   // Update registrations in case the secretary version was out of date.
-  const result = await persistEventWithRegistrations(stored, data)
+  const result = await persistEventWithRegistrations(existing, data)
   if (resultPatches.length) await publishRegistrationPatches(data.id, resultPatches, data.organizer.id)
   // The public rows carry each dog's team, its series and its standing (KOE-1715, KOE-1717, KOE-1720), so
   // a teams change, a run-off won among them or a change of the days they count, reaches open pages as

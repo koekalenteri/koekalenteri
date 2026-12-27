@@ -182,14 +182,14 @@ and say which part of the aim the change serves when it adds something new.
   browser's local midnight or noon of a dog's date) or Kennelliitto's stamps; the `store...DaysAsKeys`
   migrations rewrite them. An event's or an entry's day stored an hour off (a winter midnight worked
   out in summer time is 23:00 the evening before) is the day it was stored for (`storedEventDayOf` in
-  `src/lib/day.ts`); a dog's date is the day its instant falls on. Until every environment has run
-  them and every browser sends keys, the readers accept both forms. Two rules read them. Everything
-  that decodes a day into a key uses the migrations' rule: the migrations, a copy, and a request
-  reading its stored row and what it receives (`legacyEventDay`, `requestDay`,
-  `legacyRegistrationDays` in `src/lib/storedDays.ts`), so a request writes the day the migration
-  would. A browser on the bundle before KOE-1547 sends back the Dates it read, and the rule reads each
-  as that day: an unmigrated row's instant, a key read as UTC midnight, a picker's Finnish midnight.
-  The display readers, `storedDayKey` and `eventDayKey` (`src/lib/event.ts`) and `calendarDayOf`, read
+  `src/lib/day.ts`); a dog's date is the day its instant falls on. The migrations, and the import of a
+  copy from an environment that may not have run them, decode by that rule (`legacyEventDay`,
+  `legacyRegistrationDays` in `src/lib/storedDays.ts`).
+- A request sends day keys and nothing else, and anything else is a 400 (KOE-1587): an event's days are
+  held to it by `eventBodySchema` and a registration's by `assertRegistrationDays`, which reads the row
+  about to be saved. A new day field goes in that schema or in the walk of `src/lib/storedDays.ts`. The
+  handlers read their stored rows as keys.
+- The display readers, `storedDayKey` and `eventDayKey` (`src/lib/event.ts`) and `calendarDayOf`, read
   the day an instant falls on and the day a stamp without a zone names; a dog's date is decoded by
   that rule too (`legacyStoredDay`, the one body both use). The migrations run right after
   `sam deploy`; until they finish, a few minutes, an hour-off row may show or compare by its old day,
@@ -226,8 +226,7 @@ and say which part of the aim the change serves when it adds something new.
   `calendarDayOf(value, zone)` reads any of them as a day (an instant as its day in the zone), and
   `localCalendarDayOf` reads an instant as the browser's day, for what the same browser stored (a draft,
   the dog cache: `toStoredRegistration`, `toStoredDog` in `lib/wire.ts`). Both answer undefined for
-  Kennelliitto's empty date in every form. `GetDogFunction` stores Kennelliitto's days as keys, and
-  `hasRegistrationChanges` compares the dog's dates by day, so an old row saved unchanged stays a 304.
+  Kennelliitto's empty date in every form. `GetDogFunction` stores Kennelliitto's days as keys.
 - Tests run in the machine's zone (Helsinki on a laptop, UTC in CI). A fixture is a Finnish day:
   `startOfFinnishDay('2026-10-17')` from `src/test-utils/finnishDays.ts`, never `new Date(2026, 9, 17)`.
   A test of zone handling runs under `describeInTimeZone` (`src/test-utils/timeZone.ts`).

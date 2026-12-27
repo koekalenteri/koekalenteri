@@ -3,11 +3,11 @@ import type { JsonConfirmedEvent, JsonRegistration, JsonRegistrationPatchRequest
 import { registrationAddedAudit } from '../../lib/audit'
 import { InvalidPatchError } from '../../lib/patch'
 import {
+  deriveParticipantGroupKey,
   hasInvalidRegistrationArrayFields,
   isAdminRegistrationOperationField,
   withoutRegistrationMoney,
 } from '../../lib/registration'
-import { legacyRegistrationDays, rekeyRegistrationDays } from '../../lib/storedDays'
 import { getFrontendOrigin } from '../lib/api-gw'
 import { authorizeWithMemberOf } from '../lib/auth'
 import {
@@ -31,6 +31,7 @@ import {
 import { persistRegistrationWithGroups } from '../lib/registrationPersistence'
 import {
   applyRegistrationPatchRequest,
+  assertRegistrationDays,
   assertTypedMicrochip,
   assertTypedRegNo,
   completeDuplicateRegistration,
@@ -83,12 +84,13 @@ const saveAdminRegistration = async (
   confirmedEvent: JsonConfirmedEvent,
   { timestamp, user }: AdminRegistrationRequest
 ) => {
+  assertRegistrationDays(data)
   await assertTypedRegNo(data, existing)
   await assertTypedMicrochip(data, existing)
   assertEntryClass(data, existing, confirmedEvent)
   assertEntryTeam(data, existing, confirmedEvent)
-  // Days are stored as keys (KOE-1547); a browser loaded before that sends instants.
-  rekeyRegistrationDays(data, legacyRegistrationDays)
+  // The save writes the group as it came, and a start's key is named by its day and time (KOE-1541).
+  if (data.group) data.group = { ...data.group, key: deriveParticipantGroupKey(data.group) }
   data.modifiedAt = timestamp
   data.modifiedBy = user.name
   data.updatedAt = timestamp

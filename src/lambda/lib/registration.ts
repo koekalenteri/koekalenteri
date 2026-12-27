@@ -34,7 +34,6 @@ import {
   PUBLIC_REGISTRATION_UPDATE_FIELDS,
   resolveOwnerPerson,
 } from '../../lib/registration'
-import { withRegistrationDayKeys } from '../../lib/storedDays'
 import { entryTeamError, storedTeamEntry } from '../../lib/team'
 import { isObject, mapWithConcurrency } from '../../lib/utils'
 import { CONFIG } from '../config'
@@ -620,12 +619,9 @@ const omitTechnicalRegistrationFields = (registration: JsonRegistration): Partia
   return comparable
 }
 
-/** Whether the save changes the row: every day compares by day, whatever form either side holds it in. */
+/** Whether the save changes the row. */
 export const hasRegistrationChanges = (existing: JsonRegistration, data: JsonRegistration) => {
-  return objectsDiffer(
-    withRegistrationDayKeys(omitTechnicalRegistrationFields(existing)),
-    withRegistrationDayKeys(omitTechnicalRegistrationFields(data))
-  )
+  return objectsDiffer(omitTechnicalRegistrationFields(existing), omitTechnicalRegistrationFields(data))
 }
 
 /**

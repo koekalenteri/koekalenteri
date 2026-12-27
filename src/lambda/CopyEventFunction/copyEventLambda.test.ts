@@ -90,7 +90,7 @@ describe('copyEventHandler', () => {
     expect(mockWriteRegistrations).not.toHaveBeenCalled()
   })
 
-  it.each(['not-a-date', '0001-01-01T00:00:00.000Z'])(
+  it.each(['not-a-date', '0001-01-01T00:00:00.000Z', '2026-05-15T21:00:00.000Z'])(
     'rejects an invalid copy start date %s before reading the source event',
     async (startDate) => {
       mockAuthorize.mockResolvedValueOnce({ name: 'Test User' })
@@ -191,7 +191,6 @@ describe('copyEventHandler', () => {
     vi.useRealTimers()
   })
 
-  // Finnish midnights as stored instants: 21:00Z in summer time, 22:00Z in winter time (KOE-1540).
   it.each([
     {
       expected: {
@@ -204,7 +203,7 @@ describe('copyEventHandler', () => {
         startDate: '2026-10-31',
       },
       name: 'summer time to winter time',
-      requested: '2026-10-30T22:00:00.000Z',
+      requested: '2026-10-31',
       source: {
         days: ['2026-05-15', '2026-05-16'],
         endDate: '2026-05-16',
@@ -226,7 +225,7 @@ describe('copyEventHandler', () => {
         startDate: '2026-05-16',
       },
       name: 'winter time to summer time',
-      requested: '2026-05-15T21:00:00.000Z',
+      requested: '2026-05-16',
       source: {
         days: ['2026-02-15', '2026-02-16'],
         endDate: '2026-02-16',
@@ -249,7 +248,7 @@ describe('copyEventHandler', () => {
         startDate: '2026-06-12',
       },
       name: 'a multi-day event across the change of time',
-      requested: '2026-06-11T21:00:00.000Z',
+      requested: '2026-06-12',
       source: {
         days: ['2026-03-27', '2026-03-30'],
         endDate: '2026-03-30',
@@ -271,7 +270,7 @@ describe('copyEventHandler', () => {
         startDate: '2026-03-27',
       },
       name: 'a copy to the same day',
-      requested: '2026-03-26T22:00:00.000Z',
+      requested: '2026-03-27',
       source: {
         days: ['2026-03-27', '2026-03-30'],
         endDate: '2026-03-30',
@@ -346,105 +345,6 @@ describe('copyEventHandler', () => {
         group: { date: expected.groupDate, key: expected.groupKey, number: 1, time: 'ip' },
         id: 'registration123',
       },
-    ])
-  })
-
-  // KOE-1547: a source row not yet migrated holds its days as the instants their Finnish days start
-  // at (the summer's 21:00 UTC the evening before); the copy is stored with keys.
-  it('copies a source row that holds its days as instants with day keys', async () => {
-    mockAuthorize.mockResolvedValueOnce({ name: 'Test User' })
-    setEventBody(event, { id: 'event123', startDate: '2026-08-01' })
-    mockGetEvent.mockResolvedValueOnce({
-      classes: [{ date: '2026-06-12T21:00:00.000Z' }],
-      dates: [{ date: '2026-06-12T21:00:00.000Z', time: 'ap' }],
-      endDate: '2026-06-13T21:00:00.000Z',
-      entryEndDate: '2026-05-31T20:59:59.999Z',
-      entryStartDate: '2026-04-30T21:00:00.000Z',
-      id: 'event123',
-      name: 'Original Event',
-      startDate: '2026-06-12T21:00:00.000Z',
-    })
-    mockNanoid.mockReturnValueOnce('newid123')
-    mockReadEventRegistrations.mockResolvedValueOnce([
-      {
-        dates: [{ date: '2026-06-12T21:00:00.000Z', time: 'ap' }],
-        eventId: 'event123',
-        group: { date: '2026-06-12T21:00:00.000Z', key: '2026-06-12-ap', number: 1, time: 'ap' },
-        id: 'registration123',
-      },
-    ])
-
-    await copyEventHandler(event)
-
-    expect(mockSaveEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        classes: [{ date: '2026-08-01' }],
-        dates: [{ date: '2026-08-01', time: 'ap' }],
-        endDate: '2026-08-02',
-        entryEndDate: '2026-07-19',
-        entryStartDate: '2026-06-19',
-        season: '2026',
-        startDate: '2026-08-01',
-      })
-    )
-    expect(mockWriteRegistrations).toHaveBeenCalledWith([
-      expect.objectContaining({
-        dates: [{ date: '2026-08-01', time: 'ap' }],
-        group: { date: '2026-08-01', key: '2026-08-01-ap', number: 1, time: 'ap' },
-      }),
-    ])
-  })
-
-  // A copy writes new rows from a stored one, so it decodes as the migrations do: an event's day by the
-  // day it was stored for, a Kennelliitto stamp included, and a dog's dates by the day they fall on.
-  it('decodes the source row as the migrations do: an event day by the day it was stored for, a dog date as it falls', async () => {
-    mockAuthorize.mockResolvedValueOnce({ name: 'Test User' })
-    setEventBody(event, { id: 'event123', startDate: '2026-08-01' })
-    mockGetEvent.mockResolvedValueOnce({
-      classes: [],
-      dates: [],
-      endDate: '2026-06-13T21:00:00.000Z',
-      // Kennelliitto's stamp without a zone, which no request sends.
-      entryEndDate: '2026-05-31T00:00:00',
-      id: 'event123',
-      name: 'Original Event',
-      // Fri 23:00 in Helsinki, stored for Sat 13.6.: the copy moves the trial by 49 days, not 50.
-      startDate: '2026-06-12T20:00:00.000Z',
-    })
-    mockNanoid.mockReturnValueOnce('newid123')
-    mockReadEventRegistrations.mockResolvedValueOnce([
-      {
-        dates: [],
-        dog: {
-          // A browser's local noon of the birth day (KOE-1131).
-          dob: '2021-01-01T10:00:00.000Z',
-          regNo: 'FI1/21',
-          results: [
-            { class: 'ALO', date: '2021-03-01T00:00:00', type: 'NOME-B' },
-            { class: 'AVO', date: '2026-06-12T20:00:00.000Z', type: 'NOME-B' },
-          ],
-        },
-        eventId: 'event123',
-        id: 'registration123',
-      },
-    ])
-
-    await copyEventHandler(event)
-
-    expect(mockSaveEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ endDate: '2026-08-02', entryEndDate: '2026-07-19', startDate: '2026-08-01' })
-    )
-    expect(mockWriteRegistrations).toHaveBeenCalledWith([
-      expect.objectContaining({
-        dog: {
-          dob: '2021-01-01',
-          regNo: 'FI1/21',
-          results: [
-            { class: 'ALO', date: '2021-03-01', type: 'NOME-B' },
-            { class: 'AVO', date: '2026-06-12', type: 'NOME-B' },
-          ],
-        },
-      }),
     ])
   })
 

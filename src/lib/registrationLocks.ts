@@ -5,7 +5,6 @@ import { objectsDiffer } from './diff'
 import { hasEntryEnded } from './event'
 import { PRIORITY_MEMBER, priorityValuesToPriority, RESTRICTION } from './priority'
 import { getHandlingPerson, getRegistrationOwners, isMember, ownerKeyAt, resolveOwnerSelection } from './registration'
-import { withRegistrationDayKeys } from './storedDays'
 
 /**
  * The parts of an entry that close for the participant one by one, by the section of the form that
@@ -313,23 +312,19 @@ const membershipChanges = (existing: LockableRegistration, data: LockableRegistr
 }
 
 /**
- * The first locked section `data` changes from `existing`, or undefined. Days compare by day whatever
- * form either side holds them in, as `hasRegistrationChanges` compares a save. PutRegistration refuses
- * such a change, and the participant's form puts a draft's locked sections back from the stored entry.
+ * The first locked section `data` changes from `existing`, or undefined. PutRegistration refuses such a change, and the participant's form puts a draft's locked sections back from the stored entry.
  */
 export const participantLockedChange = <R extends LockableRegistration>(
   locks: ParticipantFieldLocks,
   existing: R,
   data: R
 ): ParticipantLockSection | undefined => {
-  const before = withRegistrationDayKeys(existing)
-  const after = withRegistrationDayKeys(data)
   const changed = PROJECTED_SECTIONS.find(
     (section) =>
-      locks[section] && objectsDiffer(SECTION_PROJECTIONS[section](before), SECTION_PROJECTIONS[section](after))
+      locks[section] && objectsDiffer(SECTION_PROJECTIONS[section](existing), SECTION_PROJECTIONS[section](data))
   )
   if (changed) return changed
-  if (locks.membership && membershipChanges(before, after)) return 'membership'
+  if (locks.membership && membershipChanges(existing, data)) return 'membership'
   return undefined
 }
 

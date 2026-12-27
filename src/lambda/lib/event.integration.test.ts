@@ -75,15 +75,6 @@ describe('findQualificationStartDate against DynamoDB-local', () => {
     await expect(findQualificationStartDate(eventType, '2026-05-01')).resolves.toBeUndefined()
   })
 
-  // KOE-1547: the bound is the day key. A row stored before keeps the end of its Finnish day as an
-  // instant, which sorts after the key of that day and before the next day's key.
-  it("takes a row not yet migrated by its day, and not one that closed the bound's own day", async () => {
-    const eventType = uniqueId('type')
-    await client.batchWrite([seed(eventType, '2026-05-01T20:59:59.999Z'), seed(eventType, '2026-06-01T20:59:59.999Z')])
-
-    await expect(findQualificationStartDate(eventType, '2026-06-01')).resolves.toBe('2026-05-02')
-  })
-
   // PutEvent keeps the entry end before an extension in `entryOrigEndDate`; the qualification period
   // counts from that day, so the index the reader queries must project the field (KOE-1554).
   it('counts from the original entry end date when the entry was extended (KOE-1554)', async () => {

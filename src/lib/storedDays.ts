@@ -1,7 +1,7 @@
 import type { DayKey, RegistrationTime } from '../types'
-import { legacyStoredDay, legacyStoredEventDay, TIME_ZONE } from './day'
+import { isDayKey, legacyStoredDay, legacyStoredEventDay, TIME_ZONE } from './day'
 import { isNoDay } from './dog'
-import { groupKeyOf, isEventDateString } from './event'
+import { groupKeyOf } from './event'
 import { isParticipantGroup } from './registration'
 
 /**
@@ -11,29 +11,26 @@ import { isParticipantGroup } from './registration'
  * functions below put each day field of a row into a key in place, reading the old value with the
  * decoders they are given.
  *
- * Everything that puts a day into a key decodes by the migrations' rule, so a row written before its
- * migration has run holds the day the migration would write: the migrations, a copy, and a request
- * reading its stored row and what it receives. An event's or an entry's day was stored as the start or
- * the end of the day, some of them an hour off, and is the day it was stored for (`storedEventDayOf`);
- * a dog's birth date and a result's date carry a real time of day and are the day the instant falls on.
- * A browser on the bundle before KOE-1547 sends back the Dates it read: an unmigrated row's instant, a
- * key read as UTC midnight (02:00 or 03:00 in Finland) or a picker's Finnish midnight, and this rule
- * reads each as the day the migration writes. The readers that only show a day read the day an
- * instant falls on (`storedDayKey`), so an hour-off row shows its old day until its migration runs.
+ * Two callers put days into keys: the migrations, and the import of a copy, whose rows come from an
+ * environment that may not have run them. An event's or an entry's day was stored as the start or the
+ * end of the day, some of them an hour off, and is the day it was stored for (`storedEventDayOf`); a
+ * dog's birth date and a result's date carry a real time of day and are the day the instant falls on.
  *
- * A value with no day to read is left as it is and reported, so the migration can count it and a
- * request's own check can refuse it. Kennelliitto's empty date is no day rather than an unreadable
- * one: a birth date without a day is removed, and a result's date becomes '', which every reader
- * takes as none.
+ * A request sends keys and nothing else (KOE-1587). A registration's save is held to it by the same
+ * walk over the day fields (`holdsOnlyDayKeys`), an event's by its schema (`eventBodySchema`).
+ *
+ * A value with no day to read is left as it is and reported, so the migration can count it.
+ * Kennelliitto's empty date is no day rather than an unreadable one: a birth date without a day is
+ * removed, and a result's date becomes '', which every reader takes as none.
  */
 
-/** How a stored or received value is read as a day; undefined for a value with no day. */
+/** How a stored value is read as a day; undefined for a value with no day. */
 type DayDecode = (value: unknown) => DayKey | undefined
 
 /**
- * The reading of a stored or received event or entry day that is to be written as a key: every form
- * rows were ever stored in, for good (`legacyStoredEventDay`, which says why it never narrows). The
- * migrations, a copy and every request decode with it, so they write the same day.
+ * The reading of a stored event or entry day that is to be written as a key: every form rows were ever
+ * stored in, for good (`legacyStoredEventDay`, which says why it never narrows). The migrations and the
+ * import of a copy decode with it, so they write the same day.
  */
 export const legacyEventDay: DayDecode = (value) => legacyStoredEventDay(value, TIME_ZONE)
 
@@ -42,13 +39,6 @@ export const legacyEventDay: DayDecode = (value) => legacyStoredEventDay(value, 
  * day the instant falls on, the rule the readers use too (`calendarDayOf`).
  */
 export const legacyDogDay: DayDecode = (value) => legacyStoredDay(value, TIME_ZONE)
-
-/**
- * A day as a request may send it: a key, or, from a browser on the bundle before KOE-1547, the instant
- * of a Date it read, decoded as the migration decodes it (`legacyEventDay`). A stamp without a zone is
- * no day here, as a request's date never was.
- */
-export const requestDay: DayDecode = (value) => (isEventDateString(value) ? legacyEventDay(value) : undefined)
 
 /** How a registration's days are read: an entry's days and groups' days, and the dog's dates. */
 interface RegistrationDecoders {
@@ -62,7 +52,7 @@ interface RegistrationDecoders {
  */
 export const legacyDecoder = (kind: 'event' | 'dog'): DayDecode => (kind === 'event' ? legacyEventDay : legacyDogDay)
 
-/** The reading of a registration's stored or received days that are to be written as keys. */
+/** The reading of a registration's stored days that are to be written as keys. */
 export const legacyRegistrationDays: RegistrationDecoders = { dogDay: legacyDogDay, eventDay: legacyEventDay }
 
 /** What putting a row's days into keys came to. */
@@ -294,12 +284,17 @@ export const rekeyRegistrationDays = (
 }
 
 /**
- * A copy of the registration with its days as keys, decoded as a request decodes them: what a save is
- * compared by, so the same days in another form (a row stored before KOE-1547, an older browser's
- * instants) are no change, while a value with no day still differs from a day and from another one.
+ * Whether every day the registration holds is a day key, as a save may write it. A field without a value,
+ * and a result's '', hold no day; Kennelliitto's empty date is no key.
  */
-export const withRegistrationDayKeys = <R extends RegistrationDays>(registration: R): R => {
-  const copy = structuredClone(registration)
-  rekeyRegistrationDays(copy, legacyRegistrationDays)
-  return copy
+export const holdsOnlyDayKeys = (registration: RegistrationDays): boolean => {
+  let onlyKeys = true
+  const keyOnly: DayDecode = (value) => {
+    if (isDayKey(value)) return value
+    onlyKeys = false
+    return undefined
+  }
+  // The walk writes in place, so it goes over a copy.
+  rekeyRegistrationDays(structuredClone(registration), { dogDay: keyOnly, eventDay: keyOnly })
+  return onlyKeys
 }
