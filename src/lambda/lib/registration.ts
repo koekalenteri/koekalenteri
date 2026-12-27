@@ -242,7 +242,7 @@ export const refundRegistrationResponse = (registration: JsonRegistration): Json
  * than the public start list does (KOE-1515). The caller derives what it needs from them before this:
  * the payment picture reads the group, so it is worked out here from the same row (KOE-1526,
  * KOE-1530). The row is the stored one, with the open payments loaded by the caller
- * (`participantResponse` in `lib/payment.ts`); `openPayments`/`openRefunds` are excluded below,
+ * (`participantResponse` in `lib/payments/payment.ts`); `openPayments`/`openRefunds` are excluded below,
  * never sent as raw ids (KOE-1529).
  */
 export const participantRegistrationResponse = <T extends JsonRegistration>(

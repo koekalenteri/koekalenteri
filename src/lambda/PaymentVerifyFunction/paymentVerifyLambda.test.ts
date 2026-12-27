@@ -1,4 +1,4 @@
-import type { CancelledRegistration } from '../lib/payment'
+import type { CancelledRegistration } from '../lib/payments/payment'
 import { vi } from 'vitest'
 import { answerRejections, constructPartialAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
@@ -31,15 +31,16 @@ vi.doMock('../lib/event', () => ({
 
 // The settle is the shared step every other failure writer uses too, tested in lib/payment; this
 // handler only has to hand it the row and send on whatever it answers with (KOE-1526, KOE-1529).
-vi.doMock('../lib/payment', async () => ({
+vi.doMock('../lib/payments/payment', async () => ({
   // The real class: the handler tells a refusal from a failure by it (KOE-1484).
-  CallbackRefusedError: (await vi.importActual<typeof import('../lib/payment')>('../lib/payment')).CallbackRefusedError,
+  CallbackRefusedError: (await vi.importActual<typeof import('../lib/payments/payment')>('../lib/payments/payment'))
+    .CallbackRefusedError,
   // The real check: a refund's parameters never settle a payment (KOE-1608).
   parseParams: mockParseParams,
   publishCancelledRegistration: mockPublishCancelledRegistration,
   // The real read and check, over the mocked repository: a stored transaction of the wrong type is
   // refused before anything is written (KOE-1608).
-  readCallbackTransaction: (await vi.importActual<typeof import('../lib/payment')>('../lib/payment'))
+  readCallbackTransaction: (await vi.importActual<typeof import('../lib/payments/payment')>('../lib/payments/payment'))
     .readCallbackTransaction,
   settleFailedTransaction: mockSettleFailedTransaction,
   verifyParams: mockVerifyParams,
@@ -61,8 +62,8 @@ vi.doMock('../lib/repositories/transactionRepository', () => ({
 
 const { default: paymentVerifyLambda } = await import('./handler')
 const { CallbackRefusedError, verifyParams: realVerifyParams } =
-  await vi.importActual<typeof import('../lib/payment')>('../lib/payment')
-const { paytrail } = await import('../lib/paytrail')
+  await vi.importActual<typeof import('../lib/payments/payment')>('../lib/payments/payment')
+const { paytrail } = await import('../lib/payments/paytrail')
 
 describe('paymentVerifyLambda', () => {
   const now = new Date('2026-12-24T12:00:00.000Z')

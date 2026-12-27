@@ -1,4 +1,4 @@
-import type { AuditActor, AuditMessage } from '../../lib/audit'
+import type { AuditActor, AuditMessage } from '../../../lib/audit'
 import type {
   DogEvent,
   GetPaymentResponse,
@@ -9,37 +9,37 @@ import type {
   JsonRegistration,
   JsonTransaction,
   Language,
-} from '../../types'
-import type { PaytrailCallbackParams } from '../types/paytrail'
+} from '../../../types'
+import type { PaytrailCallbackParams } from '../../types/paytrail'
+import type { OpenSetField } from '../repositories/registrationRepository'
 import type { PaytrailError } from './paytrail'
-import type { OpenSetField } from './repositories/registrationRepository'
-import { getFixedT } from '../../i18n/lambda'
-import { auditUser, paymentAudit, refundPaytrailFailedAudit } from '../../lib/audit'
-import { localizedEventName } from '../../lib/event'
-import { formatMoney } from '../../lib/money'
+import { getFixedT } from '../../../i18n/lambda'
+import { auditUser, paymentAudit, refundPaytrailFailedAudit } from '../../../lib/audit'
+import { localizedEventName } from '../../../lib/event'
+import { formatMoney } from '../../../lib/money'
 import {
   EMAIL_REFUND_PROVIDER,
   getProviderName,
   hasMoneyMoved,
   paytrailErrorText,
   transactionActor,
-} from '../../lib/payment'
-import { audit, registrationAuditKey } from './audit'
-import { getEvent } from './event'
-import { LambdaError } from './lambda'
-import { logger } from './log'
-import { paytrail } from './paytrail'
-import { getRegistration, participantRegistrationResponse } from './registration'
-import { dropOpenTransactionId, readRegistration } from './repositories/registrationRepository'
+} from '../../../lib/payment'
+import { audit, registrationAuditKey } from '../audit'
+import { getEvent } from '../event'
+import { LambdaError } from '../lambda'
+import { logger } from '../log'
+import { getRegistration, participantRegistrationResponse } from '../registration'
+import { dropOpenTransactionId, readRegistration } from '../repositories/registrationRepository'
 import {
   failUnfinishedTransaction,
   readPaymentTransactions,
   readTransaction,
   updateUnresolvedTransaction,
-} from './repositories/transactionRepository'
-import { publishParticipantRegistrationPatches, publishRegistrationPatches } from './ws/actions'
-import { bestEffort } from './ws/livePush'
-import { buildParticipantPaymentPatch } from './ws/payloads'
+} from '../repositories/transactionRepository'
+import { publishParticipantRegistrationPatches, publishRegistrationPatches } from '../ws/actions'
+import { bestEffort } from '../ws/livePush'
+import { buildParticipantPaymentPatch } from '../ws/payloads'
+import { paytrail } from './paytrail'
 
 /** A refund Paytrail refused, for the registration's trail. */
 export const refundPaytrailErrorAudit = (error: PaytrailError) =>

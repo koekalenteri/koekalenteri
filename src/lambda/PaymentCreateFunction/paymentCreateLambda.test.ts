@@ -51,12 +51,12 @@ vi.doMock('../lib/event', () => ({
   getLiveEvent: mockGetLiveEvent,
 }))
 
-vi.doMock('../lib/paytrail', () => ({
+vi.doMock('../lib/payments/paytrail', () => ({
   PaytrailError: MockPaytrailError,
   paytrail: { createPayment: mockCreatePayment },
 }))
 
-vi.doMock('../lib/payment', () => ({
+vi.doMock('../lib/payments/payment', () => ({
   dropOpenTransaction: mockDropOpenTransaction,
   paymentDescription: vi.fn(() => 'Test Type 1.–2.1. Test Location Test Event'),
 }))

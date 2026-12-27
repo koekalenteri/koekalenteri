@@ -1,7 +1,7 @@
 import type { SettlementReport } from '../../types'
 import { getParam, lambda, response } from '../lib/lambda'
 import { authorizeOrganizer } from '../lib/organizerAuth'
-import { getSettlementReport } from '../lib/settlement'
+import { getSettlementReport } from '../lib/payments/settlement'
 
 /**
  * One settlement of a club, with its report once received (KOE-1527): ?organizerId=, for those who may

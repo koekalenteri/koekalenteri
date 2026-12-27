@@ -4,15 +4,15 @@ import type {
   JsonRefundTransaction,
   JsonRegistration,
   JsonTransaction,
-} from '../../types'
-import type { WebSocketConnection } from './ws/types'
+} from '../../../types'
+import type { WebSocketConnection } from '../ws/types'
 import { vi } from 'vitest'
-import { jsonEmptyEvent } from '../../__mockData__/emptyEvent'
-import { eventWithALOClassInvited, eventWithStaticDatesAnd3Classes } from '../../__mockData__/events'
-import { jsonRegistrationsToEventWithALOInvited } from '../../__mockData__/registrations'
-import { legacyDayValue } from '../../test-utils/finnishDays'
-import { everyEntrantWatching } from '../test-utils/entrantPages'
-import { loggedLines } from '../test-utils/logs'
+import { jsonEmptyEvent } from '../../../__mockData__/emptyEvent'
+import { eventWithALOClassInvited, eventWithStaticDatesAnd3Classes } from '../../../__mockData__/events'
+import { jsonRegistrationsToEventWithALOInvited } from '../../../__mockData__/registrations'
+import { legacyDayValue } from '../../../test-utils/finnishDays'
+import { everyEntrantWatching } from '../../test-utils/entrantPages'
+import { loggedLines } from '../../test-utils/logs'
 
 const mockAudit = vi.fn<() => Promise<void>>()
 const mockGetEvent = vi.fn<() => Promise<Partial<JsonConfirmedEvent>>>()
@@ -24,11 +24,11 @@ const mockUpdateUnresolvedTransaction = vi.fn<() => Promise<boolean>>()
 const mockDropOpenTransactionId = vi.fn<() => Promise<string[] | undefined>>()
 const mockReadPaymentTransactions = vi.fn<() => Promise<Partial<JsonPaymentTransaction>[]>>()
 
-vi.doMock('./audit', () => ({
+vi.doMock('../audit', () => ({
   audit: mockAudit,
   registrationAuditKey: (registration: { eventId: string; id: string }) => `${registration.eventId}:${registration.id}`,
 }))
-vi.doMock('./event', () => ({ getEvent: mockGetEvent }))
+vi.doMock('../event', () => ({ getEvent: mockGetEvent }))
 // The real publishers run, their failure handling included; the boundaries are the connection scans
 // and the broadcast. Every entrant named has the page open (KOE-1553), and the organizer has one
 // admin page open. Each payload sent reaches `mockToEntrant` or `mockToAdmins` by its scope.
@@ -41,11 +41,11 @@ interface SentPayload {
   registrationId?: string
   scope: string
 }
-vi.doMock('./ws/connectionSelectors', () => ({
+vi.doMock('../ws/connectionSelectors', () => ({
   organizerAudience: mockOrganizerAudience,
   registrationsAudience: everyEntrantWatching,
 }))
-vi.doMock('./ws/broadcast', () => ({
+vi.doMock('../ws/broadcast', () => ({
   broadcast: async ({
     audience,
     buildPayload,
@@ -62,20 +62,20 @@ vi.doMock('./ws/broadcast', () => ({
     return { attempted: recipients.length, failed: 0, gone: 0, sent: recipients.length }
   },
 }))
-vi.doMock('./registration', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./registration')>()),
+vi.doMock('../registration', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../registration')>()),
   getRegistration: mockGetRegistration,
 }))
-vi.doMock('./secrets', () => ({
+vi.doMock('../secrets', () => ({
   getPaytrailConfig: vi.fn(() => Promise.resolve({ PAYTRAIL_SECRET: 'test-secret' })),
 }))
-vi.doMock('./repositories/transactionRepository', () => ({
+vi.doMock('../repositories/transactionRepository', () => ({
   failUnfinishedTransaction: mockFailUnfinishedTransaction,
   readPaymentTransactions: mockReadPaymentTransactions,
   readTransaction: mockReadTransaction,
   updateUnresolvedTransaction: mockUpdateUnresolvedTransaction,
 }))
-vi.doMock('./repositories/registrationRepository', () => ({
+vi.doMock('../repositories/registrationRepository', () => ({
   dropOpenTransactionId: mockDropOpenTransactionId,
   readRegistration: mockReadRegistration,
 }))

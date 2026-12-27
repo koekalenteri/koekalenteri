@@ -19,7 +19,7 @@ import {
   settleFailedTransaction,
   updateTransactionStatus,
   verifyParams,
-} from '../lib/payment'
+} from '../lib/payments/payment'
 import { getRegistration, getRegistrationEditToken } from '../lib/registration'
 import { clearRegistrationEmailDeliveryStatus, readRegistration } from '../lib/repositories/registrationRepository'
 import { applySuccessfulRefund } from '../lib/repositories/transactionRepository'

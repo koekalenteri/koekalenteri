@@ -32,7 +32,7 @@ import { planMovedResults } from '../lib/eventResults'
 import { parseJSONWithFallback } from '../lib/json'
 import { getParam, httpError, LambdaError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
-import { publishParticipantPayments } from '../lib/payment'
+import { publishParticipantPayments } from '../lib/payments/payment'
 import {
   adminRegistrationResponse,
   createRegistrationPatches,

@@ -1,7 +1,12 @@
-import type { JsonPaymentTransaction, JsonRefundTransaction, JsonRegistration, JsonSettlementRecord } from '../../types'
+import type {
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
+  JsonRegistration,
+  JsonSettlementRecord,
+} from '../../../types'
 import { vi } from 'vitest'
-import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
-import { loggedLines } from '../test-utils/logs'
+import { asJsonConfirmedEvent, asJsonRegistration } from '../../test-utils/helpers'
+import { loggedLines } from '../../test-utils/logs'
 
 const mockReadEvent = vi.fn()
 const mockReadEventRegistrations = vi.fn()
@@ -10,13 +15,13 @@ const mockReadSettledTransactions = vi.fn()
 const mockReadSettlement = vi.fn()
 const mockReadTransactionsByReference = vi.fn()
 
-vi.doMock('./repositories/eventRepository', () => ({ readEvent: mockReadEvent }))
-vi.doMock('./repositories/registrationRepository', () => ({
+vi.doMock('../repositories/eventRepository', () => ({ readEvent: mockReadEvent }))
+vi.doMock('../repositories/registrationRepository', () => ({
   readEventRegistrations: mockReadEventRegistrations,
   readRegistration: mockReadRegistration,
 }))
-vi.doMock('./repositories/settlementRepository', () => ({ readSettlement: mockReadSettlement }))
-vi.doMock('./repositories/transactionRepository', () => ({
+vi.doMock('../repositories/settlementRepository', () => ({ readSettlement: mockReadSettlement }))
+vi.doMock('../repositories/transactionRepository', () => ({
   readSettledTransactions: mockReadSettledTransactions,
   readTransactionsByReference: mockReadTransactionsByReference,
 }))

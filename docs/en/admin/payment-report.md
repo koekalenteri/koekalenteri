@@ -7,11 +7,11 @@ covers:
   - src/pages/admin/EventPaymentReportPage.tsx
   - src/pages/admin/paymentReportPage/**
   - src/lib/paymentReport.ts
-  - src/lambda/lib/paymentReport.ts
+  - src/lambda/lib/payments/paymentReport.ts
   - src/lambda/GetPaymentReportFunction/**
   - src/lambda/GetEventPaymentReportFunction/**
   - src/lib/settlement.ts
-  - src/lambda/lib/settlement.ts
+  - src/lambda/lib/payments/settlement.ts
   - src/lambda/GetSettlementsFunction/**
   - src/lambda/GetSettlementReportFunction/**
   - src/lambda/RequestSettlementReportFunction/**

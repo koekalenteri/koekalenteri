@@ -1,7 +1,12 @@
-import type { JsonPaymentTransaction, JsonRefundTransaction, JsonSettlementRecord, JsonTransaction } from '../../types'
+import type {
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
+  JsonSettlementRecord,
+  JsonTransaction,
+} from '../../../types'
 import { vi } from 'vitest'
-import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
-import { loggedLines } from '../test-utils/logs'
+import { asJsonConfirmedEvent, asJsonRegistration } from '../../test-utils/helpers'
+import { loggedLines } from '../../test-utils/logs'
 
 vi.useFakeTimers({ now: new Date('2026-12-26T10:00:00.000Z'), toFake: ['Date'] })
 
@@ -16,22 +21,22 @@ const mockReadTransactions = vi.fn()
 const mockReadTransactionsByReference = vi.fn()
 
 vi.doMock('nanoid', () => ({ nanoid: () => 'request-1' }))
-vi.doMock('./secrets', () => ({
+vi.doMock('../secrets', () => ({
   getPaytrailConfig: async () => ({ PAYTRAIL_MERCHANT_ID: '375917', PAYTRAIL_SECRET: 'SAIPPUAKAUPPIAS' }),
 }))
-vi.doMock('./repositories/organizerRepository', () => ({ readOrganizer: mockReadOrganizer }))
-vi.doMock('./repositories/settlementRepository', () => ({
+vi.doMock('../repositories/organizerRepository', () => ({ readOrganizer: mockReadOrganizer }))
+vi.doMock('../repositories/settlementRepository', () => ({
   claimSettlementRequest: mockClaim,
   readSettlement: mockReadSettlement,
   readSettlements: mockReadSettlements,
   releaseSettlementRequest: mockRelease,
 }))
-vi.doMock('./repositories/eventRepository', () => ({ readEvent: mockReadEvent }))
-vi.doMock('./repositories/registrationRepository', () => ({
+vi.doMock('../repositories/eventRepository', () => ({ readEvent: mockReadEvent }))
+vi.doMock('../repositories/registrationRepository', () => ({
   readEventRegistrations: vi.fn(),
   readRegistration: mockReadRegistration,
 }))
-vi.doMock('./repositories/transactionRepository', () => ({
+vi.doMock('../repositories/transactionRepository', () => ({
   readSettledTransactions: vi.fn(),
   readTransactions: mockReadTransactions,
   readTransactionsByReference: mockReadTransactionsByReference,

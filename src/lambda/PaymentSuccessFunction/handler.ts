@@ -39,7 +39,7 @@ import {
   settleFailedTransaction,
   updateTransactionStatus,
   verifyParams,
-} from '../lib/payment'
+} from '../lib/payments/payment'
 import {
   createRegistrationPatch,
   createRegistrationPatches,

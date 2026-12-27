@@ -20,7 +20,7 @@ export const buildRegistrationPatchPayload = (
 /**
  * The payment state the participant's page shows: the picture, worked out here from the whole row
  * (`getPaymentPicture`) as the participant never receives the group (KOE-1526). The caller loads the
- * registration's open payments (`participantPaymentPatch` in `lib/payment.ts`); the ids themselves
+ * registration's open payments (`participantPaymentPatch` in `lib/payments/payment.ts`); the ids themselves
  * are never part of this patch (KOE-1529). The picture always has every key, so a patch merged over
  * the last one leaves nothing of it behind.
  */

@@ -1,7 +1,7 @@
 import type { JsonRegistrationTransaction } from '../../types'
 import { authorizeEvent } from '../lib/eventAuth'
 import { getParam, lambda, response } from '../lib/lambda'
-import { publishCancelledRegistration, refreshTransactionStatusesFromPaytrail } from '../lib/payment'
+import { publishCancelledRegistration, refreshTransactionStatusesFromPaytrail } from '../lib/payments/payment'
 import { getRegistration } from '../lib/registration'
 import { readTransactionsByReference } from '../lib/repositories/transactionRepository'
 

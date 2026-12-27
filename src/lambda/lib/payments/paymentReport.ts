@@ -5,17 +5,17 @@ import type {
   PaymentReport,
   PaymentReportRow,
   SettledTransaction,
-} from '../../types'
-import { dayEnd, dayStart, monthDays, TIME_ZONE } from '../../lib/day'
-import { hasMoneyMoved } from '../../lib/payment'
-import { findRefundedPayment, toPaymentReportRow } from '../../lib/paymentReport'
-import { mapWithConcurrency } from '../../lib/utils'
-import { LambdaError } from './lambda'
-import { logger } from './log'
-import { readEvent } from './repositories/eventRepository'
-import { readEventRegistrations, readRegistration } from './repositories/registrationRepository'
-import { readSettlement } from './repositories/settlementRepository'
-import { readSettledTransactions, readTransactionsByReference } from './repositories/transactionRepository'
+} from '../../../types'
+import { dayEnd, dayStart, monthDays, TIME_ZONE } from '../../../lib/day'
+import { hasMoneyMoved } from '../../../lib/payment'
+import { findRefundedPayment, toPaymentReportRow } from '../../../lib/paymentReport'
+import { mapWithConcurrency } from '../../../lib/utils'
+import { LambdaError } from '../lambda'
+import { logger } from '../log'
+import { readEvent } from '../repositories/eventRepository'
+import { readEventRegistrations, readRegistration } from '../repositories/registrationRepository'
+import { readSettlement } from '../repositories/settlementRepository'
+import { readSettledTransactions, readTransactionsByReference } from '../repositories/transactionRepository'
 
 /** How many of a report's rows or entries are worked on at once, each with one or two reads of its own. */
 const READ_CONCURRENCY = 20

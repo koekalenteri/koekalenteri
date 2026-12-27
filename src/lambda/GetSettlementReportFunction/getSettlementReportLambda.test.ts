@@ -7,7 +7,7 @@ const mockAuthorizeWithMemberOf = vi.fn()
 const mockGetSettlementReport = vi.fn()
 
 vi.doMock('../lib/auth', () => ({ authorizeWithMemberOf: mockAuthorizeWithMemberOf }))
-vi.doMock('../lib/settlement', () => ({ getSettlementReport: mockGetSettlementReport }))
+vi.doMock('../lib/payments/settlement', () => ({ getSettlementReport: mockGetSettlementReport }))
 
 const { default: getSettlementReportLambda } = await import('./handler')
 

@@ -1,5 +1,5 @@
 import type { JsonRegistration } from '../../types'
-import type { CancelledRegistration } from '../lib/payment'
+import type { CancelledRegistration } from '../lib/payments/payment'
 import { vi } from 'vitest'
 import { freezeClockAt } from '../../test-utils/freezeClock'
 import { deliverToEntrant, everyEntrantWatching } from '../test-utils/entrantPages'
@@ -61,15 +61,16 @@ vi.doMock('../lib/lambda', async () => ({
 }))
 
 const mockPublishCancelledRegistration = vi.fn()
-vi.doMock('../lib/payment', async () => ({
+vi.doMock('../lib/payments/payment', async () => ({
   // The real check: a stored transaction of the wrong type is refused before anything is written (KOE-1608).
   parseParams: mockParseParams,
   publishCancelledRegistration: mockPublishCancelledRegistration,
-  publishParticipantPaymentsOfEvent: (await vi.importActual<typeof import('../lib/payment')>('../lib/payment'))
-    .publishParticipantPaymentsOfEvent,
+  publishParticipantPaymentsOfEvent: (
+    await vi.importActual<typeof import('../lib/payments/payment')>('../lib/payments/payment')
+  ).publishParticipantPaymentsOfEvent,
   // The real read and check, over the mocked repository: a stored transaction of the wrong type is
   // refused before anything is written (KOE-1608).
-  readCallbackTransaction: (await vi.importActual<typeof import('../lib/payment')>('../lib/payment'))
+  readCallbackTransaction: (await vi.importActual<typeof import('../lib/payments/payment')>('../lib/payments/payment'))
     .readCallbackTransaction,
   settleFailedTransaction: mockSettleFailedTransaction,
   updateTransactionStatus: mockUpdateTransactionStatus,

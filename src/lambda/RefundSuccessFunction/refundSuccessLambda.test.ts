@@ -1,5 +1,5 @@
 import type { JsonRegistration } from '../../types'
-import type { CancelledRegistration } from '../lib/payment'
+import type { CancelledRegistration } from '../lib/payments/payment'
 import { vi } from 'vitest'
 import { answerRejections, constructPartialAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
@@ -37,14 +37,14 @@ vi.doMock('../lib/lambda', async () => ({
   response: mockResponse,
 }))
 
-vi.doMock('../lib/payment', async () => ({
+vi.doMock('../lib/payments/payment', async () => ({
   // The real check: a stored transaction of the wrong type is refused before anything is written (KOE-1608).
   parseParams: mockParseParams,
   publishCancelledRegistration: mockPublishCancelledRegistration,
   publishParticipantPayments: mockPublishParticipantPayments,
   // The real read and check, over the mocked repository: a stored transaction of the wrong type is
   // refused before anything is written (KOE-1608).
-  readCallbackTransaction: (await vi.importActual<typeof import('../lib/payment')>('../lib/payment'))
+  readCallbackTransaction: (await vi.importActual<typeof import('../lib/payments/payment')>('../lib/payments/payment'))
     .readCallbackTransaction,
   settleFailedTransaction: mockSettleFailedTransaction,
   updateTransactionStatus: mockUpdateTransactionStatus,
@@ -481,7 +481,7 @@ describe('refundSuccessLambda', () => {
   })
 
   // The picture is built from the row as stored, and a failed push is logged without failing the
-  // callback: both are publishParticipantPayments' own (lib/payment.test.ts, ws/actions.test.ts).
+  // callback: both are publishParticipantPayments' own (lib/payments/payment.test.ts, ws/actions.test.ts).
   it('tells the entrant the refund once it is applied (KOE-1553)', async () => {
     const steps: string[] = []
     mockApplySuccessfulRefund.mockImplementationOnce(async () => {

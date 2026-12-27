@@ -3,8 +3,8 @@ import { settlementReportSchema } from '../../lib/schema/payment'
 import { parseJSONWithFallback } from '../lib/json'
 import { lambda, response } from '../lib/lambda'
 import { authorizeOrganizer } from '../lib/organizerAuth'
+import { requestSettlementReport } from '../lib/payments/settlement'
 import { validateBody } from '../lib/request'
-import { requestSettlementReport } from '../lib/settlement'
 import { getApiHost } from '../utils/proxyEvent'
 
 /**

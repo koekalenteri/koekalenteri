@@ -2,8 +2,8 @@ import type { JsonConfirmedEvent, JsonDogEvent } from '../../../types'
 import type { WebSocketConnection } from './types'
 import { getEvent, getLiveEvent } from '../../lib/event'
 import { LambdaError } from '../../lib/lambda'
-import { participantPaymentPatch } from '../../lib/payment'
 import { getRegistration, verifyRegistrationEditToken } from '../../lib/registration'
+import { participantPaymentPatch } from '../payments/payment'
 import { canReceiveAnyAdminEvent, isConnectionExpired } from './connectionPolicy'
 import {
   subscribeAdminChannel,

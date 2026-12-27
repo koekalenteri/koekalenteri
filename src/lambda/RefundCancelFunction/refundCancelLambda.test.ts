@@ -1,6 +1,6 @@
 import type { AuditMessage } from '../../lib/audit'
 import type { JsonRefundTransaction } from '../../types'
-import type { CancelledRegistration } from '../lib/payment'
+import type { CancelledRegistration } from '../lib/payments/payment'
 import { vi } from 'vitest'
 import { constructAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
@@ -13,7 +13,7 @@ const mockResolveCallbackTransaction = vi.fn()
 const mockSettleFailedTransaction = vi.fn<(...args: unknown[]) => Promise<{ cancelled?: unknown }>>()
 const mockPublishCancelledRegistration = vi.fn()
 
-vi.doMock('../lib/payment', () => ({
+vi.doMock('../lib/payments/payment', () => ({
   publishCancelledRegistration: mockPublishCancelledRegistration,
   resolveCallbackTransaction: mockResolveCallbackTransaction,
   settleFailedTransaction: mockSettleFailedTransaction,

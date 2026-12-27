@@ -1,4 +1,4 @@
-import type { CancelledRegistration } from '../lib/payment'
+import type { CancelledRegistration } from '../lib/payments/payment'
 import { vi } from 'vitest'
 import { httpError } from '../lib/lambda'
 import { answerRejections, constructPartialAPIGwEvent } from '../test-utils/helpers'
@@ -36,7 +36,7 @@ vi.doMock('../lib/event', () => ({
   getEvent: mockGetEvent,
 }))
 
-vi.doMock('../lib/payment', () => ({
+vi.doMock('../lib/payments/payment', () => ({
   publishCancelledRegistration: mockPublishCancelledRegistration,
   refreshTransactionStatusesFromPaytrail: mockRefreshTransactionStatusesFromPaytrail,
 }))

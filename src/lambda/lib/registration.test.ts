@@ -1232,7 +1232,7 @@ describe('registration access', () => {
     }
 
     it('leaves the result, the notes, the groups and the open ids out of the participant response, but says a payment is in progress (KOE-1515, KOE-1529)', () => {
-      // The caller (participantResponse in lib/payment.ts) has loaded the open payments by the time
+      // The caller (participantResponse in lib/payments/payment.ts) has loaded the open payments by the time
       // this function runs: the open ids are never sent, but what they say is.
       const withOpenTransactions = { ...stored, openPayments: ['transaction-1'], openRefunds: ['refund-1'] }
       const fresh = { createdAt: new Date().toISOString(), status: 'pending' as const, type: 'payment' as const }
