@@ -32,6 +32,7 @@ import {
   scoredDog,
   scoredTrial,
 } from '../test-utils/scoredTrial'
+import { recordFinishedSteps } from '../test-utils/steps'
 
 // Keep existing move fixtures concise while exercising the semantic API
 // contract used by the only client.
@@ -96,15 +97,16 @@ const expectNothingWritten = () => {
   for (const write of Object.values(writeMocks)) expect(write).not.toHaveBeenCalled()
 }
 /** Records each write by its step, in the order the writes land; each still answers as it did. */
-const recordWrites = (steps: string[]) => {
+const recordWrites = () => {
+  const { finish, steps } = recordFinishedSteps()
   for (const [step, write] of Object.entries(writeMocks)) {
     const answer = write.getMockImplementation()
     write.mockImplementation(async (...args) => {
-      await Promise.resolve()
-      steps.push(step)
+      await finish(step)
       return answer?.(...args)
     })
   }
+  return { finish, steps }
 }
 
 const libAudit = await import('../lib/audit')
@@ -380,8 +382,7 @@ describe('putRegistrationGroupsLambda', () => {
 
     reg.group = { key: 'reserve', number: 3 }
     reg.cancelled = false
-    const steps: string[] = []
-    recordWrites(steps)
+    const { steps } = recordWrites()
 
     const res = await putRegistrationGroupsLambda(
       constructAPIGwEvent(
@@ -446,8 +447,7 @@ describe('putRegistrationGroupsLambda', () => {
 
   it('publishes the start list only after every write, the lock release included (KOE-1516)', async () => {
     // The published list's version is the time it was read, so it has to be read after the writes.
-    const steps: string[] = []
-    recordWrites(steps)
+    const { steps } = recordWrites()
     mockPublishPublicStartList.mockImplementation(async () => {
       steps.push('publish start list')
     })
@@ -1308,8 +1308,7 @@ describe('putRegistrationGroupsLambda', () => {
     })
 
     it("works the result out against the new day's posts, written before the group and under the lock", async () => {
-      const steps: string[] = []
-      recordWrites(steps)
+      const { steps } = recordWrites()
 
       const res = await move(SCORED_DAYS.third)
 
@@ -1397,8 +1396,7 @@ describe('putRegistrationGroupsLambda', () => {
       })
 
       it('goes along to a day that has numbers, under its own', async () => {
-        const steps: string[] = []
-        recordWrites(steps)
+        const { steps } = recordWrites()
 
         const res = await move(
           SCORED_DAYS.third,
@@ -1433,8 +1431,7 @@ describe('putRegistrationGroupsLambda', () => {
       })
 
       it('is released on a day without numbers, before the group is written', async () => {
-        const steps: string[] = []
-        recordWrites(steps)
+        const { steps } = recordWrites()
 
         const res = await move(SCORED_DAYS.third, [scoredDog({ startGroup })], scoredTrial(sameRound))
 
@@ -1503,6 +1500,174 @@ describe('putRegistrationGroupsLambda', () => {
 
         expect(res.statusCode).toBe(200)
         expect(mockRemoveRegistrationField).toHaveBeenCalledTimes(1)
+      })
+    })
+  })
+
+  describe('the order of its steps', () => {
+    const publishMocks = {
+      'publish counts': mockPublishEventCounts,
+      'publish patches': mockBroadcastEventRegistrations,
+      'publish start list': mockPublishPublicStartList,
+    }
+    afterEach(() => {
+      for (const mock of [...Object.values(publishMocks), mockAudit, mockToEntrant]) mock.mockReset()
+    })
+
+    /** The writes, and beside them the messages, the log and what is published. */
+    const recordSteps = () => {
+      const { finish, steps } = recordWrites()
+      for (const [step, publish] of Object.entries(publishMocks)) {
+        publish.mockImplementation(() => finish(step))
+      }
+      mockToEntrant.mockImplementation((_eventId: string, id: string) => {
+        steps.push(`tell entrant ${id}`)
+      })
+      mockAudit.mockImplementation(({ messageKey }: { messageKey: string }) =>
+        finish(`audit ${messageKey.replace('audit.messages.', '')}`)
+      )
+      mockSend.mockImplementation(async (template) => {
+        await finish(`send ${template}`)
+        return { failed: [], ok: ['handler@example.com'] }
+      })
+      return steps
+    }
+
+    it('writes under the lock, then sends each message and logs it, and publishes last', async () => {
+      const event = JSON.parse(JSON.stringify(eventWithALOClassInvited))
+      const [participant, , , , , paid, unpaid] = jsonRegistrationsToEventWithALOInvited
+      const waiting = { ...unpaid, group: { key: GROUP_KEY_RESERVE, number: 3 }, id: 'waiting', reserveNotified: 3 }
+      const place = { date: participant.group?.date, key: participant.group?.key, time: participant.group?.time }
+      const stored = [participant, { ...paid, paidAmount: 123, paymentStatus: 'SUCCESS' }, unpaid, waiting]
+      authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
+      mockReadEventRegistrations.mockResolvedValueOnce(stored)
+      mockReadEvent.mockResolvedValue(event)
+      mockReadRegistration.mockImplementation(async (_eventId: string, id: string) => stored.find((r) => r.id === id))
+      const steps = recordSteps()
+
+      const res = await putRegistrationGroupsLambda(
+        constructRawAPIGwEvent(
+          [
+            { group: place, id: paid.id },
+            { group: place, id: unpaid.id },
+            { cancelReason: 'sairas', group: { key: GROUP_KEY_CANCELLED }, id: participant.id },
+          ],
+          { pathParameters: { eventId: event.id } }
+        )
+      )
+
+      expect(res.statusCode).toBe(200)
+      // The rows of the dogs are saved side by side; each is a write and its line in the log.
+      const savedDogs = steps.lastIndexOf('audit groupChanged') + 1
+      expect(steps[0]).toBe('take lock')
+      expect(steps.slice(1, savedDogs).sort((a, b) => a.localeCompare(b))).toEqual([
+        ...stored.map(() => 'audit groupChanged'),
+        ...stored.map(() => 'write registration'),
+      ])
+      expect(steps.slice(savedDogs)).toEqual([
+        'write event',
+        'publish counts',
+        'release lock',
+        'send picked',
+        'audit classEmailSent',
+        'send invitation',
+        'audit classEmailSent',
+        'audit invitationAwaitingPayment',
+        'send reserve',
+        'audit classEmailSent',
+        'update registration field',
+        'send registration',
+        'audit classEmailSent',
+        'audit registrationCancelled',
+        'publish patches',
+        `tell entrant ${participant.id}`,
+        `tell entrant ${paid.id}`,
+        `tell entrant ${unpaid.id}`,
+        'publish start list',
+      ])
+    })
+
+    describe('which refusal a request that several apply to gets', () => {
+      interface Situation {
+        event?: Partial<JsonConfirmedEvent>
+        moves: unknown[]
+      }
+      const inPlace = (date: DayKey) => ({ date, key: `${date}-ap`, time: 'ap' })
+      const dogs = [
+        scoredDog(),
+        scoredDog({ eventResult: undefined, group: participantGroup(SCORED_DAYS.first, 2), id: 'dog-b' }),
+        scoredDog({
+          class: 'AVO',
+          eventResult: undefined,
+          group: participantGroup(SCORED_DAYS.first, 3),
+          id: 'dog-avo',
+        }),
+      ]
+      const send = async (...situations: Situation[]) => {
+        const trial = scoredTrial(Object.assign({}, ...situations.map(({ event }) => event)))
+        authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
+        mockReadEvent.mockResolvedValue(trial)
+        mockReadEventRegistrations.mockResolvedValueOnce(dogs)
+        const steps = recordSteps()
+        const res = await putRegistrationGroupsLambda(
+          constructRawAPIGwEvent(
+            situations.flatMap(({ moves }) => moves),
+            { pathParameters: { eventId: trial.id } }
+          )
+        )
+        return { answer: [res.statusCode, JSON.parse(res.body)], steps }
+      }
+
+      // In the order they are checked.
+      const situations: [name: string, situation: Situation, answer: [status: number, body: unknown]][] = [
+        [
+          'dogs of two classes',
+          {
+            moves: [
+              { group: inPlace(SCORED_DAYS.first), id: 'dog-a' },
+              { group: inPlace(SCORED_DAYS.first), id: 'dog-avo' },
+            ],
+          },
+          [422, { error: 'Registration group moves must belong to one class.' }],
+        ],
+        [
+          'a move the class does not allow',
+          {
+            event: { classes: [{ class: 'ALO', date: SCORED_DAYS.first, state: 'picked' }] },
+            moves: [{ group: { key: GROUP_KEY_RESERVE }, id: 'dog-b' }],
+          },
+          [
+            409,
+            {
+              error: 'groupMoveRefused',
+              message: 'The class does not allow this move',
+              reason: 'reserveAfterPicking',
+            },
+          ],
+        ],
+        [
+          'a dog no longer in the trial',
+          { moves: [{ group: inPlace(SCORED_DAYS.first), id: 'gone' }] },
+          [409, { error: 'Registration groups have changed. Please refresh and retry.' }],
+        ],
+        [
+          'scores that would be lost',
+          { moves: [{ group: inPlace(SCORED_DAYS.second), id: 'dog-a' }] },
+          [409, refusedMove],
+        ],
+      ]
+      const neighbours = situations.slice(1).map((second, index) => {
+        const first = situations[index]
+        return { first, name: `${first[0]} before ${second[0]}`, second }
+      })
+
+      it.each(neighbours)('answers $name, and gives the lock back', async ({ first, second }) => {
+        const alone = await send(second[1])
+        expect(alone).toEqual({ answer: second[2], steps: ['take lock', 'release lock'] })
+
+        for (const write of Object.values(writeMocks)) write.mockReset()
+        const both = await send(first[1], second[1])
+        expect(both).toEqual({ answer: first[2], steps: ['take lock', 'release lock'] })
       })
     })
   })
