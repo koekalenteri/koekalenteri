@@ -201,9 +201,10 @@ const assertParticipantFieldsUnlocked = (
 
 /**
  * The entry restrictions (KOE-525) are a gate, not a note to the secretary: the form does not let an
- * entry through without a membership or a named breed, and neither does the API. A cancellation or a
- * confirmation is not an entry and passes, and so does an entry whose sections that could still meet
- * the restriction are locked for the participant (`isEntryRestrictionLocked`, KOE-1588).
+ * entry through without a membership or a named breed, and neither does the API. Only a registration
+ * sent as such is held to them, new or stored: every request sent as operations passes, whether it
+ * cancels, confirms or edits the entry. So does an entry whose sections that could still meet the
+ * restriction are locked for the participant (`isEntryRestrictionLocked`, KOE-1588).
  */
 const assertMeetsRestrictions = (
   data: JsonRegistration,

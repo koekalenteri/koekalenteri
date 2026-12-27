@@ -203,7 +203,10 @@ describe('putRegistrationLambda', () => {
     ])(
       'answers %s with the edit token, without the result, the notes or the groups (KOE-1515)',
       async (_name, request) => {
-        mockSave.mockResolvedValueOnce({ editToken: 'token', registration: { ...stored(), ...secretaryOnlyFields } })
+        mockSave.mockResolvedValueOnce({
+          editToken: 'token',
+          registration: { ...stored(), ...secretaryOnlyFields, editTokenVersion: 2 },
+        })
 
         const res = await putRegistrationLambda(request)
 
@@ -323,10 +326,21 @@ describe('putRegistrationLambda', () => {
       const refuseUser = () => mockAuthorize.mockRejectedValueOnce(new LambdaError(401, 'who is this'))
       const writeNull = { path: ['notes'], type: 'CHANGE', value: null }
 
+      it('first an event that is not found, before the registration is read', async () => {
+        mockGetLiveEvent.mockRejectedValueOnce(eventNotFound(event.id))
+        mockGetRegistration.mockRejectedValueOnce(new LambdaError(404, 'no such registration'))
+
+        const res = await putRegistrationLambda(asEdit())
+
+        expect(res.statusCode).toBe(404)
+        expect(JSON.parse(res.body)).toEqual({ error: eventNotFound(event.id).error })
+        expect(mockGetRegistration).not.toHaveBeenCalled()
+      })
+
       it.each([
         ['an edit sent as the operations', asOperations(writeNull)],
         ['an edit sent as the whole registration (KOE-1584)', asEdit()],
-      ])('first a trial that is over, for %s', async (_name, request) => {
+      ])('then a trial that is over, for %s', async (_name, request) => {
         over()
         refuseToken()
 

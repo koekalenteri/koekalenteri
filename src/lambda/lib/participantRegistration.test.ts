@@ -2456,6 +2456,22 @@ describe('participantRegistration', () => {
         expect(res.refusal).toMatchObject({ message: expect.stringContaining('restricted to members or named breeds') })
         expect(mockPatchRegistration).not.toHaveBeenCalled()
       })
+
+      it('saves the cancellation of a picked entry on a members-only trial, sent as operations', async () => {
+        entryOpen()
+        givenRestricted(picked, ['member'])
+
+        const res = await save({
+          eventId: picked.eventId,
+          id: picked.id,
+          operations: [
+            { path: ['cancelled'], type: 'CREATE', value: true },
+            { path: ['cancelReason'], type: 'CREATE', value: 'sick' },
+          ],
+        })
+
+        expectSaved(res, { cancelled: true, cancelReason: 'sick' })
+      })
     })
 
     describe('a whole registration resent on a trial day', () => {
