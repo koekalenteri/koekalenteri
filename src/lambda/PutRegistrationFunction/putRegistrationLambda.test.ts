@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest'
 import type { DayKey, JsonDog, JsonDogEvent, JsonRegistration, JsonTestResult, Registration } from '../../types'
 import { addMinutes } from 'date-fns'
 import { vi } from 'vitest'
@@ -41,8 +42,10 @@ const mockQueryUsersByEmail = vi.fn().mockResolvedValue([])
 // Every audit record written, through either writer (lib/audit owns the audit table until KOE-1415).
 const mockWriteAudit = vi.fn()
 const mockFixRegistrationGroups = vi.fn(async (registrations: JsonRegistration[]) => registrations)
-const mockLockRegistrationGroups = vi.fn().mockResolvedValue(async () => undefined)
-const mockLockRegistrationPayments = vi.fn().mockResolvedValue(async () => undefined)
+const mockReleaseGroups = vi.fn(async () => undefined)
+const mockLockRegistrationGroups = vi.fn().mockResolvedValue(mockReleaseGroups)
+const mockReleasePayments = vi.fn(async () => undefined)
+const mockLockRegistrationPayments = vi.fn().mockResolvedValue(mockReleasePayments)
 const mockGetReadyRegistrationsByEventId = vi.fn().mockResolvedValue([])
 const mockRepairReadyRegistrationGroups = vi.fn().mockResolvedValue([])
 const mockClaimNewRegistrationPostProcessing = vi.fn().mockResolvedValue({
@@ -64,12 +67,13 @@ vi.doMock('../lib/event', () => ({
 
 const mockPublishEventCounts = vi.fn()
 const mockPublishParticipantRegistrationPatches = vi.fn()
+// Nobody has the public start list open.
+const mockPublishPublicStartList = vi.fn()
 vi.doMock('../lib/ws/actions', () => ({
   publishEventCounts: mockPublishEventCounts,
   publishParticipantRegistrationPatches: mockPublishParticipantRegistrationPatches,
-  // Nobody has the public start list open.
-  publishPublicStartList: vi.fn(),
-  publishPublicStartListStrict: vi.fn(),
+  publishPublicStartList: mockPublishPublicStartList,
+  publishPublicStartListStrict: mockPublishPublicStartList,
   publishRegistrationPatches: mockPublishRegistrationPatches,
   publishRegistrationPatchesStrict: mockPublishRegistrationPatches,
 }))
@@ -2995,6 +2999,444 @@ describe('putRegistrationLabmda', () => {
           await putRegistrationLabmda(constructAPIGwEvent({ ...resent, dog: { ...resent.dog, name: 'Another' } })),
           'dog'
         )
+      })
+    })
+  })
+
+  describe('the order of its steps', () => {
+    const stored = () => storedRegistrationJson(registrationWithStaticDates)
+    const unpaid = () => storedRegistrationJson(unpaidRegistrationWithStaticDates)
+    const eventJson = (fields: object = {}) => ({ ...JSON.parse(JSON.stringify(eventWithStaticDates)), ...fields })
+    const asOperations = (...operations: object[]) =>
+      constructAPIGwEvent({ eventId: stored().eventId, id: stored().id, operations }, { method: 'PATCH' })
+    const asBody = (row: object, fields: object = {}) => constructAPIGwEvent({ ...row, ...fields })
+    const asNew = (fields: object = {}) => {
+      const { id: _id, ...row } = unpaid()
+      return constructAPIGwEvent({ ...row, ...fields })
+    }
+
+    beforeEach(() => {
+      mockGetLiveEvent.mockResolvedValue(eventJson())
+      mockGetRegistration.mockResolvedValue(stored())
+    })
+    afterEach(() => {
+      mockGetLiveEvent.mockReset()
+      mockGetRegistration.mockReset()
+    })
+
+    describe('what it reads, locks, writes and sends', () => {
+      const release = vi.fn(async () => undefined)
+
+      /** The calls of a mock as effects, each with its place among the calls of every mock. */
+      const effectsOf = (mock: Mock, effect: string, name: (args: unknown[]) => unknown = () => '') =>
+        mock.mock.invocationCallOrder.map((order, call) => ({
+          effect: `${effect} ${name(mock.mock.calls[call])}`.trim(),
+          order,
+        }))
+
+      const effects = () =>
+        [
+          ...effectsOf(mockGetLiveEvent, 'read the event'),
+          ...effectsOf(mockGetRegistration, 'read the registration'),
+          ...effectsOf(mockAuthorizeRegistrationAccess, 'check the edit token'),
+          ...effectsOf(mockAuthorize, 'name the user'),
+          ...effectsOf(mockfindExistingRegistrationToEventForDog, 'look for the dog in the event'),
+          ...effectsOf(mockRepairReadyRegistrationGroups, 'repair the groups'),
+          ...effectsOf(mockReadDog, 'read the dog'),
+          ...effectsOf(mockReadOfficialResults, 'read the official results'),
+          ...effectsOf(mockAssertRegistrationEmailsNotSuppressed, 'check the addresses'),
+          ...effectsOf(mockLockRegistrationPayments, 'take the payments lock'),
+          ...effectsOf(mockReleasePayments, 'release the payments lock'),
+          ...effectsOf(mockLockRegistrationGroups, 'take the groups lock'),
+          ...effectsOf(mockReleaseGroups, 'release the groups lock'),
+          ...effectsOf(mockGetReadyRegistrationsByEventId, 'read the ready registrations'),
+          ...effectsOf(mockWriteRegistration, 'write the new registration'),
+          ...effectsOf(mockPatchRegistration, 'write the edit'),
+          ...effectsOf(mockFixRegistrationGroups, 'reconcile the groups'),
+          ...effectsOf(mockClaimNewRegistrationPostProcessing, 'claim the workflow'),
+          ...effectsOf(release, 'release the workflow'),
+          ...effectsOf(mockMarkNewRegistrationPhase, 'mark', ([, , , phase]) => phase),
+          ...effectsOf(mockUpdateRegistrations, 'recount the event'),
+          ...effectsOf(mockPublishEventCounts, 'push the counts'),
+          ...effectsOf(mockPublishRegistrationPatches, 'push the registrations'),
+          ...effectsOf(mockPublishPublicStartList, 'push the start list'),
+          ...effectsOf(mockPublishParticipantRegistrationPatches, 'push to the entrant'),
+          ...effectsOf(mockClearRegistrationEmailDeliveryStatus, 'clear the delivery status'),
+          ...effectsOf(mockSES.send, 'email', ([mail]) => Object(mail).Template),
+          ...effectsOf(mockUpdateRegistrationField, 'write', ([, , field]) => field),
+          ...effectsOf(mockWriteAudit, 'audit', ([record]) => Object(record).messageKey),
+        ]
+          .sort((a, b) => a.order - b.order)
+          .map(({ effect }) => effect)
+
+      const started = ['read the event', 'name the user', 'look for the dog in the event']
+      const audited = ['audit audit.messages.registrationCreated', 'mark newRegistrationAuditAt']
+      const finished = ['mark newRegistrationProcessedAt', 'release the workflow']
+      const emailed = [
+        'clear the delivery status',
+        'email registration-local-fi',
+        'audit audit.messages.emailSentTo',
+        'write lastEmail',
+        'push the registrations',
+      ]
+      const opened = ['read the event', 'read the registration', 'check the edit token', 'name the user']
+      const claimOf = (registration: JsonRegistration) => ({ registration, release, token: 'token' })
+
+      it('stores a new registration that waits for its payment, and only audits it', async () => {
+        mockClaimNewRegistrationPostProcessing.mockResolvedValueOnce(claimOf({ ...unpaid(), state: 'creating' }))
+
+        const res = await putRegistrationLabmda(asNew())
+
+        expect(res.statusCode).toBe(200)
+        expect(effects()).toEqual([
+          ...started,
+          'read the official results',
+          'check the addresses',
+          'write the new registration',
+          'claim the workflow',
+          ...audited,
+          ...finished,
+        ])
+      })
+
+      it('stores a new registration under both locks, and tells of it, where the fee is paid on confirmation', async () => {
+        mockGetLiveEvent.mockResolvedValue(eventJson({ paymentTime: 'confirmation' }))
+        mockClaimNewRegistrationPostProcessing.mockResolvedValueOnce(claimOf({ ...unpaid(), state: 'ready' }))
+
+        const res = await putRegistrationLabmda(asNew())
+
+        expect(res.statusCode).toBe(200)
+        expect(effects()).toEqual([
+          ...started,
+          'read the official results',
+          'check the addresses',
+          'take the payments lock',
+          'look for the dog in the event',
+          'take the groups lock',
+          'read the ready registrations',
+          'write the new registration',
+          'reconcile the groups',
+          'release the groups lock',
+          'release the payments lock',
+          'claim the workflow',
+          'recount the event',
+          'push the counts',
+          ...audited,
+          ...emailed,
+          'mark newRegistrationEmailSentAt',
+          'push the registrations',
+          'push the start list',
+          'mark newRegistrationPublishedAt',
+          ...finished,
+        ])
+      })
+
+      it('completes the retry of a creation without checking or storing it again', async () => {
+        const first: JsonRegistration = { ...unpaid(), creationIdempotencyKey: 'key', state: 'creating' }
+        mockfindExistingRegistrationToEventForDog.mockResolvedValueOnce(first)
+        mockClaimNewRegistrationPostProcessing.mockResolvedValueOnce(claimOf(first))
+
+        const res = await putRegistrationLabmda(asNew({ creationIdempotencyKey: 'key' }))
+
+        expect(res.statusCode).toBe(200)
+        expect(effects()).toEqual([...started, 'repair the groups', 'claim the workflow', ...audited, ...finished])
+      })
+
+      it('stores an edit under the groups lock, then recounts, publishes, audits and emails', async () => {
+        mockGetRegistration.mockResolvedValue({ ...stored(), state: 'ready' })
+
+        const res = await putRegistrationLabmda(asOperations({ path: ['notes'], type: 'CHANGE', value: 'changed' }))
+
+        expect(res.statusCode).toBe(200)
+        expect(effects()).toEqual([
+          ...opened,
+          'read the official results',
+          'check the addresses',
+          'take the groups lock',
+          'read the ready registrations',
+          'write the edit',
+          'reconcile the groups',
+          'release the groups lock',
+          'recount the event',
+          'push the counts',
+          'push the registrations',
+          'push the start list',
+          'push to the entrant',
+          'audit audit.changed',
+          ...emailed,
+        ])
+      })
+
+      it('looks a typed number and a typed chip up before the official results', async () => {
+        const row = { ...unpaid(), dog: { ...unpaid().dog, regNo: 'OLD', rfid: 'old' } }
+        const typed = { ...row.dog, regNo: 'typed', rfid: 'typed' }
+        mockGetRegistration.mockResolvedValue(row)
+        mockReadDog.mockResolvedValueOnce(typed).mockResolvedValueOnce(typed)
+
+        const res = await putRegistrationLabmda(asBody(row, { dog: typed }))
+
+        expect(res.statusCode).toBe(200)
+        expect(effects().slice(0, 8)).toEqual([
+          ...opened,
+          'read the dog',
+          'read the dog',
+          'read the official results',
+          'check the addresses',
+        ])
+      })
+
+      it('goes no further than the official results when nothing changes', async () => {
+        const res = await putRegistrationLabmda(asBody(stored()))
+
+        expect(res.statusCode).toBe(304)
+        expect(effects()).toEqual([...opened, 'read the official results'])
+      })
+
+      it('goes no further than the check of the addresses when one is refused', async () => {
+        mockAssertRegistrationEmailsNotSuppressed.mockRejectedValueOnce(new LambdaError(409, 'suppressed'))
+
+        const res = await putRegistrationLabmda(asBody(stored(), { notes: 'changed' }))
+
+        expect(res.statusCode).toBe(409)
+        expect(effects()).toEqual([...opened, 'read the official results', 'check the addresses'])
+      })
+    })
+
+    // Every refusal beside the one that follows it: a request both apply to gets the first, and the
+    // same request without the first one's cause gets the second.
+    describe('which refusal answers a request that several apply to', () => {
+      interface Situation {
+        arrange?: () => void
+        event?: object
+        now?: Date
+        request: ReturnType<typeof constructAPIGwEvent>
+        row?: JsonRegistration
+      }
+      type Refusal = readonly [status: number, body: string]
+
+      /** Nothing refuses: a refusal arranged but never reached must not wait for the next request. */
+      const refuseNothing = () => {
+        mockAuthorizeRegistrationAccess.mockReset()
+        mockAuthorize.mockReset().mockResolvedValue(null)
+        mockfindExistingRegistrationToEventForDog.mockReset()
+        mockAssertRegistrationEmailsNotSuppressed.mockReset().mockResolvedValue(undefined)
+      }
+      afterEach(refuseNothing)
+
+      const answerTo = async ({ arrange, event, now, request, row }: Situation) => {
+        refuseNothing()
+        mockGetLiveEvent.mockResolvedValue(eventJson(event))
+        mockGetRegistration.mockResolvedValue(row ?? stored())
+        vi.setSystemTime(now ?? eventWithStaticDates.entryStartDate)
+        arrange?.()
+        const res = await putRegistrationLabmda(request)
+        return { body: res.body ?? '', status: res.statusCode }
+      }
+
+      const noon = (day: DayKey) => addMinutes(dayStart(day, TIME_ZONE), 720)
+      const closed = noon('2021-02-08')
+      const dayBefore = noon('2021-02-09')
+      const trialDay = noon('2021-02-10')
+      const beforeEntry = addMinutes(dayStart(eventWithStaticDates.entryStartDate, TIME_ZONE), -1)
+      const picked = (): JsonRegistration => ({ ...unpaid(), messagesSent: { picked: true } })
+      const refuseToken = () =>
+        mockAuthorizeRegistrationAccess.mockImplementationOnce(() => {
+          throw new LambdaError(404, 'not found')
+        })
+      const refuseUser = () => mockAuthorize.mockRejectedValueOnce(new LambdaError(401, 'who is this'))
+      const refuseAddress = () =>
+        mockAssertRegistrationEmailsNotSuppressed.mockRejectedValueOnce(new LambdaError(409, 'suppressed'))
+      const dogInEvent = () =>
+        mockfindExistingRegistrationToEventForDog.mockResolvedValueOnce({ ...unpaid(), state: 'ready' })
+      const dogInEventUnderLock = () =>
+        mockfindExistingRegistrationToEventForDog
+          .mockResolvedValueOnce(undefined)
+          .mockResolvedValueOnce({ ...unpaid(), state: 'ready' })
+
+      const writeNull = { path: ['notes'], type: 'CHANGE', value: null }
+      const writeProtected = { path: ['state'], type: 'CHANGE', value: 'ready' }
+      const removeKept = { path: ['reserve'], type: 'REMOVE' }
+      const instantDays = { dates: [{ date: '2021-02-09T22:00:00.000Z', time: 'ap' }] }
+      const otherDays = { dates: [{ date: '2021-02-11', time: 'ip' }] }
+      const unrunClass = { class: 'NONE' }
+      const unaskedTeam = { teamEntry: { name: 'Nuuskut' } }
+      const dog = (fields: object) => ({ dog: { ...unpaid().dog, ...fields } })
+      const membersOnly = { restrictions: ['member'] }
+      const onConfirmation = { paymentTime: 'confirmation' }
+
+      const over: Refusal = [404, 'Not found']
+      const token: Refusal = [404, 'not found']
+      const nullWritten: Refusal = [400, 'patch operation writes a null']
+      const protectedField: Refusal = [400, 'patch changes a protected registration field: state']
+      const removedField: Refusal = [400, 'patch removes the registration field reserve']
+      const user: Refusal = [401, 'who is this']
+      const notOpen: Refusal = [410, 'Entry is not open']
+      const duplicate: Refusal = [409, 'Dog already registered to this event']
+      const incomplete: Refusal = [400, 'registration data is incomplete']
+      const days: Refusal = [400, 'every day must be a day as yyyy-MM-dd']
+      const contentLocked: Refusal = [410, 'the entry can no longer be edited']
+      const cancelClosed: Refusal = [410, 'the entry can no longer be cancelled']
+      const sectionLocked: Refusal = [410, 'the entry section can no longer be changed']
+      const invalidClass: Refusal = [400, 'invalidClass']
+      const invalidTeam: Refusal = [400, 'invalidTeamEntry']
+      const regNo: Refusal = [400, "dog.regNo is not in its registry's form"]
+      const chip: Refusal = [400, 'dog.rfid must be 15 digits']
+      const restricted: Refusal = [400, 'restricted to members or named breeds']
+      const suppressed: Refusal = [409, 'suppressed']
+      const unchanged: Refusal = [304, '']
+
+      it.each<[string, Refusal, Situation, Refusal, Situation]>([
+        [
+          'a trial that is over before the edit token',
+          over,
+          { arrange: refuseToken, now: noon('2021-02-12'), request: asOperations(writeNull) },
+          token,
+          { arrange: refuseToken, request: asOperations(writeNull) },
+        ],
+        [
+          'the edit token before the operations',
+          token,
+          { arrange: refuseToken, request: asOperations(writeNull) },
+          nullWritten,
+          { request: asOperations(writeNull) },
+        ],
+        [
+          'a null written before a protected field',
+          nullWritten,
+          { request: asOperations(writeNull, writeProtected) },
+          protectedField,
+          { request: asOperations(writeProtected) },
+        ],
+        [
+          'a protected field before a removed one',
+          protectedField,
+          { request: asOperations(writeProtected, removeKept) },
+          removedField,
+          { request: asOperations(removeKept) },
+        ],
+        [
+          'the operations before the user is named',
+          removedField,
+          { arrange: refuseUser, request: asOperations(removeKept) },
+          user,
+          { arrange: refuseUser, request: asOperations({ path: ['notes'], type: 'CHANGE', value: 'changed' }) },
+        ],
+        [
+          'the user before the closed entry',
+          user,
+          { arrange: refuseUser, now: beforeEntry, request: asNew() },
+          notOpen,
+          { now: beforeEntry, request: asNew() },
+        ],
+        [
+          'the closed entry before a dog already entered',
+          notOpen,
+          { now: beforeEntry, request: asNew() },
+          duplicate,
+          { arrange: dogInEvent, request: asNew() },
+        ],
+        [
+          'a dog already entered before an incomplete body',
+          duplicate,
+          { arrange: dogInEvent, request: asNew({ notes: undefined }) },
+          incomplete,
+          { request: asNew({ notes: undefined }) },
+        ],
+        [
+          'an incomplete body before its days',
+          incomplete,
+          { request: asNew({ ...instantDays, notes: undefined }) },
+          days,
+          { request: asNew(instantDays) },
+        ],
+        [
+          'the days before an entry closed for edits',
+          days,
+          { now: closed, request: asBody(stored(), instantDays) },
+          contentLocked,
+          { now: closed, request: asBody(stored(), otherDays) },
+        ],
+        [
+          'an entry closed for edits before a closed cancellation',
+          contentLocked,
+          { now: dayBefore, request: asBody(stored(), { cancelled: true, notes: 'changed' }) },
+          cancelClosed,
+          { now: dayBefore, request: asBody(stored(), { cancelled: true }) },
+        ],
+        [
+          'a closed cancellation before a locked section',
+          cancelClosed,
+          { now: trialDay, request: asBody(stored(), { ...otherDays, cancelled: true }) },
+          sectionLocked,
+          { now: trialDay, request: asBody(stored(), otherDays) },
+        ],
+        [
+          'a locked section before a class the event does not run',
+          sectionLocked,
+          { request: asBody(picked(), unrunClass), row: picked() },
+          invalidClass,
+          { request: asBody(unpaid(), unrunClass), row: unpaid() },
+        ],
+        [
+          'the class before the team',
+          invalidClass,
+          { request: asNew({ ...unaskedTeam, ...unrunClass }) },
+          invalidTeam,
+          { request: asNew(unaskedTeam) },
+        ],
+        [
+          'the team before the registration number',
+          invalidTeam,
+          { request: asNew({ ...unaskedTeam, ...dog({ regNo: 'typed' }) }) },
+          regNo,
+          { request: asNew(dog({ regNo: 'typed' })) },
+        ],
+        [
+          'the registration number before the chip',
+          regNo,
+          { request: asNew(dog({ regNo: 'typed', rfid: 'typed' })) },
+          chip,
+          { request: asNew(dog({ rfid: 'typed' })) },
+        ],
+        [
+          'the chip before the restrictions',
+          chip,
+          { event: membersOnly, request: asNew(dog({ rfid: 'typed' })) },
+          restricted,
+          { event: membersOnly, request: asNew() },
+        ],
+        [
+          'the restrictions before nothing having changed',
+          restricted,
+          { event: membersOnly, request: asBody(unpaid()), row: unpaid() },
+          unchanged,
+          { request: asBody(unpaid()), row: unpaid() },
+        ],
+        [
+          'nothing having changed before a refused address',
+          unchanged,
+          { arrange: refuseAddress, request: asBody(stored()) },
+          suppressed,
+          { arrange: refuseAddress, request: asBody(stored(), { notes: 'changed' }) },
+        ],
+        [
+          'a refused address before a dog entered meanwhile',
+          suppressed,
+          { arrange: refuseAddress, event: onConfirmation, request: asNew() },
+          duplicate,
+          { arrange: dogInEventUnderLock, event: onConfirmation, request: asNew() },
+        ],
+      ])('%s', async (_order, [status, body], both, [nextStatus, nextBody], next) => {
+        const first = await answerTo(both)
+        expect(first.status).toBe(status)
+        expect(first.body).toContain(body)
+
+        const second = await answerTo(next)
+        expect(second.status).toBe(nextStatus)
+        expect(second.body).toContain(nextBody)
+
+        expect(mockWriteRegistration).not.toHaveBeenCalled()
+        expect(mockPatchRegistration).not.toHaveBeenCalled()
       })
     })
   })
