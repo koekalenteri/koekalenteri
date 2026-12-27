@@ -15,6 +15,7 @@ import { vi } from 'vitest'
 import { eventWithParticipantsInvited } from '../../__mockData__/events'
 import { jsonRegistrationsToEventWithParticipantsInvited } from '../../__mockData__/registrations'
 import { copyDogEvent } from '../../lib/event'
+import { eventBodySchema } from '../../lib/schema/event'
 import { getChanges } from '../../lib/utils'
 import { legacyDayValue } from '../../test-utils/finnishDays'
 import { asJsonConfirmedEvent } from '../test-utils/helpers'
@@ -22,6 +23,7 @@ import { conditionalCheckFailure, registrationStore } from '../test-utils/regist
 import { recordFinishedSteps } from '../test-utils/steps'
 import koemuotoNOWT from './KLIntegraatio-fixtures/koemuoto-NOWT.json'
 import { LambdaError } from './lambda'
+import { validateBody } from './request'
 // Loaded before the clock is faked: @date-fns/tz's TZDate extends the Date it finds at load, and on a
 // fake Date it formats in the host zone, so a CI runner in UTC read Finnish midnight as the day before.
 import '../../i18n/dates'
@@ -188,20 +190,24 @@ interface Save {
   user?: JsonUser
 }
 
-/** Saves over the stored event what a request carries: the item as it comes off the wire. */
-const saveOver = (
+/** Saves over the stored event what a request carries: the item as it comes off the wire, its shape checked. */
+const saveOver = async (
   stored: JsonDogEvent | undefined,
   item: object,
   { confirmDrops, patchRequest = false, user = mockSecretary }: Save = {}
-) =>
-  saveEventRequest({
+) => {
+  const body: Patch<JsonConfirmedEvent> = JSON.parse(JSON.stringify({ id: stored?.id, ...item }))
+  validateBody(eventBodySchema, body)
+
+  return saveEventRequest({
     confirmDrops,
     existing: stored && asJsonConfirmedEvent(stored),
-    item: JSON.parse(JSON.stringify({ id: stored?.id, ...item })),
+    item: body,
     patchRequest,
     timestamp: new Date().toISOString(),
     user,
   })
+}
 
 const patch = (stored: JsonDogEvent, item: object, save: Omit<Save, 'patchRequest'> = {}) =>
   saveOver(stored, item, { ...save, patchRequest: true })
@@ -611,15 +617,25 @@ describe('saveEventRequest', () => {
     expect(res).toEqual({ ...mockEvent, eventType: 'TEST' })
   })
 
-  it('does not persist a client-provided registration group lock', async () => {
-    await saveOver(mockEvent, {
-      registrationGroupsLock: { expiresAt: Date.now() + 24 * 60 * 60 * 1000, token: 'client-controlled' },
-    })
+  const clientLock = { expiresAt: Date.now() + 24 * 60 * 60 * 1000, token: 'client-controlled' }
+
+  it.each([
+    ['registration group lock', { registrationGroupsLock: clientLock }],
+    ['registration payments lock', { registrationPaymentsLock: clientLock }],
+    [
+      'live timeline',
+      { turns: [{ dogs: [], id: 'turn-1', registrationIds: ['run-1'], startedAt: 'x', stationId: 'post-1' }] },
+    ],
+    ['start numbers publish state', { startNumbersPublished: true }],
+  ])('does not persist a client-provided %s where none is stored', async (_name, sent) => {
+    const [field] = Object.keys(sent)
+
+    await saveOver(mockEvent, sent)
 
     expect(patchEventMock).toHaveBeenCalledWith(
       'existing',
       mockEvent,
-      expect.not.objectContaining({ registrationGroupsLock: expect.anything() })
+      expect.not.objectContaining({ [field]: expect.anything() })
     )
   })
 
