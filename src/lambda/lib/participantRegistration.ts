@@ -138,14 +138,29 @@ const buildPublicRegistrationData = (
   return { data, flags: { cancel, confirm, invitation: invitation.read } }
 }
 
+/** A copy with the addresses as a save stores them: a stored row may be from before they were normalized. */
+const withNormalizedEmails = (registration: JsonRegistration): JsonRegistration =>
+  normalizeRegistrationEmails(structuredClone(registration))
+
+/**
+ * Whether the participant's request changes what the entry says. Confirming, cancelling and reading an
+ * invitation do not (`withoutParticipantResponses`); a request that does one of them and changes
+ * anything else besides is an edit. Asked before the server writes its own fields into the row.
+ */
+const changesEntryContent = (existing: JsonRegistration, data: JsonRegistration): boolean =>
+  hasRegistrationChanges(
+    withoutParticipantResponses(withNormalizedEmails(existing)),
+    withoutParticipantResponses(withNormalizedEmails(data))
+  )
+
 /**
  * Refuses a change to what an existing entry says once that has closed for the participant, by the
  * rule their edit form reads (`isRegistrationContentLocked`, KOE-1584): from the close of entry to
  * the trial, and once the entry's class has been judged. A new registration has its own gate
  * (`isEntryOpen`) and passes here.
  *
- * Confirming, cancelling and reading an invitation are not edits of the entry. A request that
- * changes only those passes here, also after the class has been judged, until the trial is over
+ * Confirming, cancelling and reading an invitation are not edits of the entry (`changesEntryContent`).
+ * A request that changes only those passes here, also after the class has been judged, until the trial is over
  * (`isEventOver`, the handler's 404); one that changes anything else besides them is refused. Refusing an
  * invitation read would strand RegistrationInvitation's loader and the list page's `?invitation`
  * redirect, which only log a failed read and never navigate on. A cancellation has its own, earlier
@@ -157,7 +172,7 @@ const assertEntryContentEditable = (
   confirmedEvent: JsonConfirmedEvent
 ) => {
   if (!existing || !isRegistrationContentLocked(confirmedEvent, existing)) return
-  if (hasRegistrationChanges(withoutParticipantResponses(existing), withoutParticipantResponses(data))) {
+  if (changesEntryContent(existing, data)) {
     throw httpError(410, { message: 'Gone: the entry can no longer be edited' })
   }
 }
@@ -191,28 +206,25 @@ const assertParticipantFieldsUnlocked = (
   locks: ParticipantFieldLocks
 ) => {
   if (!existing) return
-  const section = participantLockedChange(
-    locks,
-    normalizeRegistrationEmails(structuredClone(existing)),
-    normalizeRegistrationEmails(structuredClone(data))
-  )
+  const section = participantLockedChange(locks, withNormalizedEmails(existing), withNormalizedEmails(data))
   if (section) throw httpError(410, { message: `Gone: the ${section} section can no longer be changed` })
 }
 
 /**
  * The entry restrictions (KOE-525) are a gate, not a note to the secretary: the form does not let an
- * entry through without a membership or a named breed, and neither does the API. Only a registration
- * sent as such is held to them, new or stored: every request sent as operations passes, whether it
- * cancels, confirms or edits the entry. So does an entry whose sections that could still meet the
- * restriction are locked for the participant (`isEntryRestrictionLocked`, KOE-1588).
+ * entry through without a membership or a named breed, and neither does the API. A registration sent as
+ * such is held to them, new or stored, and so is an edit of a stored one sent as operations, whichever
+ * field it changes (KOE-1789). Operations that only cancel, confirm or read an invitation pass
+ * (`changesEntryContent`), also for an entry that does not meet the restriction. So does an entry whose
+ * sections that could still meet it are locked for the participant (`isEntryRestrictionLocked`, KOE-1588).
  */
 const assertMeetsRestrictions = (
   data: JsonRegistration,
   confirmedEvent: JsonConfirmedEvent,
   locks: ParticipantFieldLocks,
-  operations: boolean
+  responseOnly: boolean
 ) => {
-  if (operations || isEntryRestrictionLocked(confirmedEvent, locks)) return
+  if (responseOnly || isEntryRestrictionLocked(confirmedEvent, locks)) return
   if (!meetsRestrictions(confirmedEvent, data)) {
     throw httpError(400, { message: 'Bad request: the entry is restricted to members or named breeds' })
   }
@@ -301,8 +313,10 @@ export const saveParticipantRegistration = async ({
   await assertTypedRegNo(data, existing)
   await assertTypedMicrochip(data, existing)
 
+  // Read before the owner overrides, which may write a handler or a payer the participant never sent.
+  const responseOnly = request.whole && existing !== undefined && !changesEntryContent(existing, data)
   applyOwnerOverrides(data)
-  assertMeetsRestrictions(data, confirmedEvent, locks, request.whole)
+  assertMeetsRestrictions(data, confirmedEvent, locks, responseOnly)
   // The official results come from the dog table, not from the request's copy of them: a client
   // can write anything into its copy, and the eligibility rests on these (KOE-1346). The manual
   // results stay what they are, the owner's own claims, and are stored and shown as such.
