@@ -1,4 +1,4 @@
-import { check, integer, literal, maxValue, minValue, nonEmpty, optional, pipe, union } from 'valibot'
+import { check, integer, literal, maxValue, minValue, nonEmpty, optional, pipe, record, union } from 'valibot'
 import { LANGUAGES, OFFICIAL_FORMATS } from '../../types'
 import { isDayKey } from '../day'
 import { MAX_DOGS_AT_ONCE } from '../liveFormat'
@@ -10,8 +10,28 @@ const count = pipe(num, integer('must be an integer'), minValue(1, 'must be at l
 /** An exercise whole or in two parts (KOE-1665). */
 const parts = union([literal(1), literal(2)], 'must be 1 or 2')
 
-/** A post's own layout; the rest of a post is the posts page's to shape. */
-const station = objectOf({ parts: optional(parts) })
+/** A calendar day as a key, `yyyy-MM-dd` (`isDayKey`). */
+const dayKey = pipe(
+  str,
+  check((value) => isDayKey(value), 'must be a day as yyyy-MM-dd')
+)
+
+/** A day as a list of published ones holds it: the day's key, or its half (`startNumbersSlotKey`). */
+const publishedDay = pipe(
+  str,
+  check((value) => isDayKey(value.replace(/\/(?:ap|ip)$/, '')), 'must be a day as yyyy-MM-dd')
+)
+
+const publishedDays = union([bool, arrayOf(publishedDay)], 'must be a boolean or an array of days')
+
+/** Which days' results or start numbers are out: every day, none or the listed ones, of the event or by class. */
+const publishedScope = union(
+  [bool, arrayOf(publishedDay), record(str, maybe(publishedDays))],
+  'must be a boolean, an array of days or an object of them'
+)
+
+/** A post's day and its own layout; the rest of a post is the posts page's to shape. */
+const station = objectOf({ date: maybe(dayKey), parts: optional(parts) })
 
 /** A walk-up, at most what the posts page offers. */
 const dogsAtOnce = pipe(count, maxValue(MAX_DOGS_AT_ONCE, `must be at most ${MAX_DOGS_AT_ONCE}`))
@@ -59,12 +79,6 @@ const teamSeries = objectOf({
   name: objectOf(Object.fromEntries(LANGUAGES.map((language) => [language, optional(str)]))),
 })
 
-/** A calendar day as a key, `yyyy-MM-dd` (`isDayKey`). */
-const dayKey = pipe(
-  str,
-  check((value) => isDayKey(value), 'must be a day as yyyy-MM-dd')
-)
-
 /**
  * The settings of a team competition (KOE-1720). Each field may arrive as null, which a PATCH reads as
  * removing that one setting (`patchMerge`). The counted days are days; whether the trial still has
@@ -92,26 +106,29 @@ const ownClass = objectOf({
  *
  * The semantic checks stay in the handler, where the stored event is known — that `startDate` falls in
  * a season, that the caller may touch this organizer's events, that a deletion is allowed. This says
- * only that a field the client did send is the kind of thing it claims to be.
+ * only that a field the client did send is the kind of thing it claims to be. A day is a day key, in
+ * the day fields `rekeyEventDays` walks (KOE-1587); the days that key `placesPerDay` are not checked.
  */
 export const eventBodySchema = objectOf({
-  classes: maybe(arrayOf(objectOf({ class: maybe(str), date: maybe(str) }))),
+  classes: maybe(arrayOf(objectOf({ class: maybe(str), date: maybe(dayKey) }))),
   contactInfo: maybe(objectOf({})),
   cost: maybe(cost),
   costMember: maybe(cost),
-  dates: maybe(arrayOf(objectOf({ date: maybe(str), time: maybe(oneOf(['ap', 'ip', 'kp'])) }))),
+  dates: maybe(arrayOf(objectOf({ date: maybe(dayKey), time: maybe(oneOf(['ap', 'ip', 'kp'])) }))),
   deletedAt: maybe(str),
   description: maybe(str),
-  endDate: maybe(str),
+  endDate: maybe(dayKey),
   entries: maybe(num),
-  entryEndDate: maybe(str),
-  entryStartDate: maybe(str),
+  entryEndDate: maybe(dayKey),
+  entryOrigEndDate: maybe(dayKey),
+  entryStartDate: maybe(dayKey),
   eventType: maybe(str),
   /** An exercise's maximum and half points (KOE-1736); who may set them is `exerciseScoringErrors`'. */
   exerciseScoring: maybe(objectOf({ halfPoints: maybe(bool), maxPoints: maybe(num) })),
   headquarters: maybe(objectOf({})),
   id: maybe(str),
   judges: maybe(arrayOf(objectOf({ id: maybe(num), name: maybe(str) }))),
+  kcEvent: maybe(objectOf({ endDate: maybe(dayKey), startDate: maybe(dayKey) })),
   /** Cleared by sending an explicit null, like kcId (KOE-1534). */
   kcGuid: maybe(str),
   /** Cleared by sending an explicit null, which the handler reads as "no Kennel Club id". */
@@ -130,12 +147,14 @@ export const eventBodySchema = objectOf({
   places: maybe(num),
   placesPerDay: maybe(objectOf({})),
   priority: maybe(arrayOf(str)),
-  qualificationStartDate: maybe(str),
+  qualificationStartDate: maybe(dayKey),
   restrictions: maybe(arrayOf(str)),
+  resultsPublished: maybe(publishedScope),
   retrieveType: maybe(oneOf(['game', 'dummies'])),
   rotations: maybe(arrayOf(rotationGroup)),
   secretary: maybe(objectOf({})),
-  startDate: maybe(str),
+  startDate: maybe(dayKey),
+  startNumbersPublished: maybe(publishedScope),
   state: maybe(
     oneOf(['draft', 'tentative', 'cancelled', 'confirmed', 'picked', 'invited', 'started', 'ended', 'completed'])
   ),

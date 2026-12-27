@@ -34,7 +34,6 @@ import {
   PUBLIC_REGISTRATION_UPDATE_FIELDS,
   resolveOwnerPerson,
 } from '../../lib/registration'
-import { withRegistrationDayKeys } from '../../lib/storedDays'
 import { entryTeamError, storedTeamEntry } from '../../lib/team'
 import { isObject, mapWithConcurrency } from '../../lib/utils'
 import { CONFIG } from '../config'
@@ -169,7 +168,7 @@ export const publicRegistrationPatch = (input: Patch<JsonRegistration>, update: 
  * stays removed, a team among them (KOE-1721), and a workflow flag they tried
  * to clear keeps its stored value, by the rule of `publicRegistrationPatch`. The row is a copy of its
  * own: applying the operations shares every part they leave alone with the stored row, and the save
- * writes into its row (the official results, the days as keys) before comparing it with the stored one.
+ * writes into its row (the official results) before comparing it with the stored one.
  */
 export const withParticipantFlagsKept = (patched: JsonRegistration, existing: JsonRegistration): JsonRegistration => {
   const allowed = publicRegistrationPatch(patched, true)
@@ -620,12 +619,9 @@ const omitTechnicalRegistrationFields = (registration: JsonRegistration): Partia
   return comparable
 }
 
-/** Whether the save changes the row: every day compares by day, whatever form either side holds it in. */
+/** Whether the save changes the row. */
 export const hasRegistrationChanges = (existing: JsonRegistration, data: JsonRegistration) => {
-  return objectsDiffer(
-    withRegistrationDayKeys(omitTechnicalRegistrationFields(existing)),
-    withRegistrationDayKeys(omitTechnicalRegistrationFields(data))
-  )
+  return objectsDiffer(omitTechnicalRegistrationFields(existing), omitTechnicalRegistrationFields(data))
 }
 
 /**

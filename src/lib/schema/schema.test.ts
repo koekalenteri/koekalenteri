@@ -94,6 +94,52 @@ describe('eventBodySchema', () => {
     ])
   })
 
+  // KOE-1587: the day fields of an event `rekeyEventDays` walks are held to day keys.
+  const eventWithDay = (day: string) => ({
+    classes: [{ class: 'ALO', date: day }],
+    dates: [{ date: day, time: 'ap' }],
+    endDate: day,
+    entryEndDate: day,
+    entryOrigEndDate: day,
+    entryStartDate: day,
+    kcEvent: { endDate: day, startDate: day },
+    qualificationStartDate: day,
+    resultsPublished: { ALO: [day], AVO: true, VOI: null },
+    startDate: day,
+    startNumbersPublished: [day],
+    stations: [{ date: day, id: 'post-1' }],
+  })
+
+  it('takes day keys, a published half day and removed fields', () => {
+    expect(errorsOf(eventBodySchema, eventWithDay('2026-06-01'))).toEqual([])
+    expect(errorsOf(eventBodySchema, { startNumbersPublished: ['2026-06-01/ap', '2026-06-02/ip'] })).toEqual([])
+    expect(errorsOf(eventBodySchema, { entryEndDate: null, resultsPublished: false, stations: null })).toEqual([])
+  })
+
+  it.each(['2026-05-31T21:00:00.000Z', '0001-01-01T00:00:00', '1.6.2026', '0023-02-19'])(
+    'refuses %s in every day field, naming it',
+    (value) => {
+      const errors = errorsOf(eventBodySchema, eventWithDay(value))
+
+      expect(errors.map(({ field }) => field).sort((a, b) => a.localeCompare(b))).toEqual([
+        'classes.0.date',
+        'dates.0.date',
+        'endDate',
+        'entryEndDate',
+        'entryOrigEndDate',
+        'entryStartDate',
+        'kcEvent.endDate',
+        'kcEvent.startDate',
+        'qualificationStartDate',
+        'resultsPublished.ALO.0',
+        'startDate',
+        'startNumbersPublished.0',
+        'stations.0.date',
+      ])
+      expect(new Set(errors.map(({ message }) => message))).toEqual(new Set(['must be a day as yyyy-MM-dd']))
+    }
+  )
+
   it('accepts a cost given either as a number or as a segmented cost object', () => {
     expect(errorsOf(eventBodySchema, { cost: 30, costMember: { normal: 25 } })).toEqual([])
   })

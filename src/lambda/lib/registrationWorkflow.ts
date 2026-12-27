@@ -27,7 +27,7 @@ import {
   hasInvalidRegistrationArrayFields,
   isParticipantGroup,
 } from '../../lib/registration'
-import { withRegistrationDayKeys } from '../../lib/storedDays'
+import { holdsOnlyDayKeys } from '../../lib/storedDays'
 import { isObject, unique } from '../../lib/utils'
 import { regNoError } from '../../lib/validation'
 import { CONFIG } from '../config'
@@ -111,6 +111,16 @@ export const parseRegistrationRequest = (
     ? { eventId: operationRequest.eventId, id: operationRequest.id }
     : parsed
   return { operationRequest, registration }
+}
+
+/**
+ * Refuses a save that would write a day in another form than a day key (KOE-1587). It reads the row about
+ * to be saved, since a patch is a list of operations and says nothing alone.
+ */
+export const assertRegistrationDays = (data: JsonRegistration) => {
+  if (!holdsOnlyDayKeys(data)) {
+    throw httpError(400, { message: 'Bad request: every day must be a day as yyyy-MM-dd' })
+  }
 }
 
 /**
@@ -491,11 +501,8 @@ export const finalizeRegistrationUpdate = async ({
   const entry = updateAuditEntry(flags, registration, existing, confirmedEvent)
   if (entry) await audit({ auditKey: registrationAuditKey(registration), ...entry, ...auditUser(user) })
 
-  // By day: a row stored before KOE-1547 holds its days as instants, a save sends them as keys.
   const datesChanged =
-    existing.class !== registration.class ||
-    JSON.stringify(withRegistrationDayKeys({ dates: existing.dates }).dates) !==
-      JSON.stringify(withRegistrationDayKeys({ dates: registration.dates }).dates)
+    existing.class !== registration.class || JSON.stringify(existing.dates) !== JSON.stringify(registration.dates)
   if (datesChanged && !registration.cancelled) await auditDateMismatch(registration, confirmedEvent, user)
 
   if (hasEmailRecipients(registration)) {

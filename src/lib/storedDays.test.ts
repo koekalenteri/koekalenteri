@@ -1,16 +1,15 @@
-import type { JsonDog, JsonDogEvent, JsonRegistration, Patch } from '../types'
+import type { DayKey, JsonDog, JsonDogEvent, JsonRegistration, Patch } from '../types'
 import { legacyDayValue } from '../test-utils/finnishDays'
 import { describeInTimeZone } from '../test-utils/timeZone'
 import { storedDayKey } from './event'
 import {
+  holdsOnlyDayKeys,
   legacyDogDay,
   legacyEventDay,
   legacyRegistrationDays,
   rekeyDogDays,
   rekeyEventDays,
   rekeyRegistrationDays,
-  requestDay,
-  withRegistrationDayKeys,
 } from './storedDays'
 
 // The instants a row stored before KOE-1547 holds: Finnish midnights in summer and in winter time, and
@@ -18,9 +17,6 @@ import {
 const SUMMER_MIDNIGHT = '2026-05-31T21:00:00.000Z' // 1.6.2026 00:00 in Finland
 const WINTER_MIDNIGHT = '2026-01-31T22:00:00.000Z' // 1.2.2026 00:00 in Finland
 const END_OF_DAY = '2026-05-17T20:59:59.999Z' // 17.5.2026 23:59:59.999 in Finland
-
-/** Both decoders of an event's or an entry's day: a stored row's, in a migration or a request, and a request's. */
-const eventDayReaders = [legacyEventDay, requestDay]
 
 for (const zone of ['UTC', 'Europe/Helsinki', 'America/New_York', 'Asia/Tokyo']) {
   describeInTimeZone(zone, () => {
@@ -34,7 +30,7 @@ for (const zone of ['UTC', 'Europe/Helsinki', 'America/New_York', 'Asia/Tokyo'])
         ['a winter instant with an offset', '2026-02-01T00:00:00.000+02:00', '2026-02-01'],
         ['an end of day with an offset', '2026-09-02T23:59:59.999+03:00', '2026-09-02'],
       ])('reads %s as its Finnish day, however it is read', (_name, value, expected) => {
-        for (const read of [...eventDayReaders, legacyDogDay]) expect(read(value)).toBe(expected)
+        for (const read of [legacyEventDay, legacyDogDay]) expect(read(value)).toBe(expected)
       })
 
       // Days measured on dev (KOE-1547): a winter day's midnight worked out with the summer offset is
@@ -48,23 +44,22 @@ for (const zone of ['UTC', 'Europe/Helsinki', 'America/New_York', 'Asia/Tokyo'])
         ['an end of day at Thu 22:59:59.999 for Thu 1.1.', '2026-01-01T20:59:59.999Z', '2026-01-01'],
         ['a UTC midnight', '2026-05-20T00:00:00.000Z', '2026-05-20'],
       ])("decodes an event's day stored an hour off as the day it was stored for: %s", (_name, value, expected) => {
-        for (const read of eventDayReaders) expect(read(value)).toBe(expected)
+        expect(legacyEventDay(value)).toBe(expected)
       })
 
-      // A browser on the bundle before KOE-1547 sends back the Dates it read. A migrated row's key it
-      // read as UTC midnight, which is 02:00 or 03:00 in Finland: still the key's own day, as the
-      // migration wrote it. The display readers show an hour-off day as the day it falls on until the
+      // A key a browser read as UTC midnight, which is 02:00 or 03:00 in Finland, is still the key's own
+      // day. The display readers show an hour-off day as the day it falls on until the
       // row is migrated (`storedDayKey`).
       it.each([
         ['a winter key read as UTC midnight', '2026-11-07T00:00:00.000Z', '2026-11-07'],
         ['a summer key read as UTC midnight', '2026-06-13T00:00:00.000Z', '2026-06-13'],
       ])("decodes %s as the key's day", (_name, value, expected) => {
-        for (const read of eventDayReaders) expect(read(value)).toBe(expected)
+        expect(legacyEventDay(value)).toBe(expected)
       })
 
       it('shows an hour-off day as the day it falls on until its row is migrated', () => {
         expect(storedDayKey('2026-11-06T21:00:00.000Z')).toBe('2026-11-06')
-        expect(requestDay('2026-11-06T21:00:00.000Z')).toBe('2026-11-07')
+        expect(legacyEventDay('2026-11-06T21:00:00.000Z')).toBe('2026-11-07')
       })
 
       // A dog's dates carry a real time of day: they are read as the day the instant falls on.
@@ -75,10 +70,9 @@ for (const zone of ['UTC', 'Europe/Helsinki', 'America/New_York', 'Asia/Tokyo'])
         expect(legacyDogDay(value)).toBe(expected)
       })
 
-      it("reads Kennelliitto's stamp in a stored row, and refuses it in a request, which never sent one", () => {
+      it("reads Kennelliitto's stamp in a stored row", () => {
         expect(legacyEventDay('2021-01-01T00:00:00')).toBe('2021-01-01')
         expect(legacyDogDay('2021-01-01T00:00:00')).toBe('2021-01-01')
-        expect(requestDay('2021-01-01T00:00:00')).toBeUndefined()
       })
 
       it.each([
@@ -89,7 +83,7 @@ for (const zone of ['UTC', 'Europe/Helsinki', 'America/New_York', 'Asia/Tokyo'])
         ['a day the month does not have', '2026-02-30'],
         ['no text at all', 42],
       ])('reads %s as no day', (_name, value) => {
-        for (const read of [...eventDayReaders, legacyDogDay]) expect(read(value)).toBeUndefined()
+        for (const read of [legacyEventDay, legacyDogDay]) expect(read(value)).toBeUndefined()
       })
     })
   })
@@ -192,22 +186,6 @@ describe('rekeyEventDays', () => {
 
     expect(rekeyEventDays(event, legacyEventDay)).toEqual({ changed: false, unreadable: true })
     expect(event.endDate).toBe('0001-01-01T00:00:00')
-  })
-
-  it('takes a patch, whose deleted fields are null and whose lists may hold null', () => {
-    const patch: Patch<JsonDogEvent> = {
-      classes: [null, { class: 'ALO', date: legacyDayValue(SUMMER_MIDNIGHT) }],
-      entryEndDate: null,
-      startNumbersPublished: { ALO: [null, SUMMER_MIDNIGHT], AVO: null },
-    }
-
-    rekeyEventDays(patch, requestDay)
-
-    expect(patch).toEqual({
-      classes: [null, { class: 'ALO', date: '2026-06-01' }],
-      entryEndDate: null,
-      startNumbersPublished: { ALO: [null, '2026-06-01'], AVO: null },
-    })
   })
 })
 
@@ -375,25 +353,46 @@ describe('rekeyDogDays', () => {
   })
 })
 
-describe('withRegistrationDayKeys', () => {
-  // A save is compared by the days its migration writes: an entry's day by the day it was stored for,
-  // a dog's date by the day it falls on.
-  it("reads an entry's day an hour off by the event rule and a dog's Friday 23:00 by the day it falls on", () => {
-    const registration: Partial<JsonRegistration> = {
-      dates: [{ date: legacyDayValue('2025-12-12T21:00:00.000Z'), time: 'ap' }],
-      dog: { dob: legacyDayValue('2026-11-06T21:00:00.000Z'), regNo: 'FI1/21' },
-    }
-
-    expect(withRegistrationDayKeys(registration)).toEqual({
-      dates: [{ date: '2025-12-13', time: 'ap' }],
-      dog: { dob: '2026-11-06', regNo: 'FI1/21' },
-    })
+describe('holdsOnlyDayKeys', () => {
+  const result = { class: 'ALO', judge: 'J', location: 'L', result: 'ALO1', type: 'NOME-B' }
+  const group = { key: '2026-06-01-ap', number: 1, time: 'ap' as const }
+  const everyDayField = (date: DayKey): Record<string, Partial<JsonRegistration>> => ({
+    "a dog's birth date": { dog: { dob: date, regNo: 'FI1/21' } },
+    "a group's day": { group: { ...group, date } },
+    'a manual result': { results: [{ ...result, date, id: 'm1' }] },
+    'a qualifying result': { qualifyingResults: [{ ...result, date, official: true }] },
+    'an entry day': { dates: [{ date, time: 'ap' }] },
+    'an official result': { dog: { regNo: 'FI1/21', results: [{ ...result, date }] } },
+    'the start as the list was published': { startGroup: { ...group, date } },
   })
 
-  it('answers a copy with the days as keys and leaves the registration as it was', () => {
-    const registration: Partial<JsonRegistration> = { dates: [{ date: legacyDayValue(SUMMER_MIDNIGHT), time: 'ap' }] }
+  it.each(Object.entries(everyDayField('2026-06-01')))('takes a key in %s', (_name, registration) => {
+    expect(holdsOnlyDayKeys(registration)).toBe(true)
+  })
 
-    expect(withRegistrationDayKeys(registration)).toEqual({ dates: [{ date: '2026-06-01', time: 'ap' }] })
-    expect(registration).toEqual({ dates: [{ date: SUMMER_MIDNIGHT, time: 'ap' }] })
+  it.each([
+    ['an instant', SUMMER_MIDNIGHT],
+    ["Kennelliitto's stamp", '2026-06-01T00:00:00'],
+    ["Kennelliitto's empty date", '0001-01-01T00:00:00'],
+    // A year typed by its last two digits, as one production row held it.
+    ['an instant in the year 23', '0023-02-19T18:46:46.779Z'],
+    ['a day in the year 23', '0023-02-19'],
+  ])('refuses %s in every day field, and leaves the registration as it was', (_name, value) => {
+    for (const registration of Object.values(everyDayField(legacyDayValue(value)))) {
+      const before = structuredClone(registration)
+
+      expect(holdsOnlyDayKeys(registration)).toBe(false)
+      expect(registration).toEqual(before)
+    }
+  })
+
+  it('takes a result without a day, and a field a patch removes', () => {
+    const patch: Patch<JsonRegistration> = {
+      dates: null,
+      dog: { dob: null, results: [{ ...result, date: '' }] },
+      group: null,
+    }
+
+    expect(holdsOnlyDayKeys(patch)).toBe(true)
   })
 })

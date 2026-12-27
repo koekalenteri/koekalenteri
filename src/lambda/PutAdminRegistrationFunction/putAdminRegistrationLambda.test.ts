@@ -156,7 +156,7 @@ vi.doMock('../lib/ws/actions', () => ({
 const { default: putAdminRegistrationLambda } = await import('./handler')
 
 /** What the secretary's views keep of a stored registration and a participant's answer leaves out (KOE-1515). */
-const secretaryGroup = { date: '2024-01-01', key: 'ap', number: 2, time: 'ap' as const }
+const secretaryGroup = { date: '2024-01-01', key: '2024-01-01-ap', number: 2, time: 'ap' as const }
 const secretaryOnlyFields = {
   eventResult: { result: 'ALO1', updatedAt: '2024-01-01T12:00:00.000Z', updatedBy: 'Secretary' },
   group: secretaryGroup,
@@ -487,28 +487,32 @@ describe('putAdminRegistrationLambda', () => {
     expect(result.statusCode).toBe(200)
   })
 
-  // KOE-1547: days are stored as keys. A browser loaded before that sends instants, decoded as the
-  // migration decodes them: Fri 23:00 is the Saturday it was stored for in an entry's day and group,
-  // and Friday in the dog's birth date, which is the day it falls on.
-  it('writes the days a browser sends as instants as the keys the migration would write', async () => {
-    const offHour = '2025-12-12T21:00:00.000Z'
+  // KOE-1587: a day is sent as a key; an instant is refused in every day field, never saved as it came.
+  it.each([
+    ["the entry's day", { dates: [{ date: '2025-12-12T22:00:00.000Z', time: 'ap' }] }],
+    ["the dog's birth date", { dog: { ...newRegistrationBody.dog, dob: '2019-12-31T22:00:00.000Z' } }],
+    ["the group's day", { group: { date: '2025-12-12T22:00:00.000Z', key: '2025-12-13-ap', number: 1, time: 'ap' } }],
+  ])('refuses %s sent as an instant', async (_name, days) => {
     const result = await putAdminRegistrationLambda({
       ...event,
-      body: JSON.stringify({
-        ...newRegistrationBody,
-        dates: [{ date: offHour, time: 'ap' }],
-        dog: { ...newRegistrationBody.dog, dob: offHour },
-        group: { date: offHour, key: '2025-12-12-ap', number: 1, time: 'ap' },
-      }),
+      body: JSON.stringify({ ...newRegistrationBody, ...days }),
+    })
+
+    expect(result.statusCode).toBe(400)
+    expect(mockWriteRegistration).not.toHaveBeenCalled()
+  })
+
+  it("names a start's group by its day and time, whatever key came with it (KOE-1541)", async () => {
+    const group = { date: '2025-12-13', key: '2025-12-12-ap', number: 1, time: 'ap' }
+
+    const result = await putAdminRegistrationLambda({
+      ...event,
+      body: JSON.stringify({ ...newRegistrationBody, group }),
     })
 
     expect(result.statusCode).toBe(200)
     expect(mockWriteRegistration).toHaveBeenCalledWith(
-      expect.objectContaining({
-        dates: [{ date: '2025-12-13', time: 'ap' }],
-        dog: expect.objectContaining({ dob: '2025-12-12' }),
-        group: expect.objectContaining({ date: '2025-12-13', key: '2025-12-13-ap' }),
-      })
+      expect.objectContaining({ group: { ...group, key: '2025-12-13-ap' } })
     )
   })
 

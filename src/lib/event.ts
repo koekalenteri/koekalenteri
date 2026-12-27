@@ -39,7 +39,6 @@ import {
   eachDay,
   hasCalendarDay,
   isDayKey,
-  isInstantString,
   monthKeyOf,
   TIME_ZONE,
 } from './day'
@@ -97,13 +96,6 @@ export const storedDayKey = (date: DayInput): DayKey | undefined => {
   if (typeof date === 'string') return calendarDayOf(date, TIME_ZONE)
   return hasCalendarDay(date, TIME_ZONE) ? dayOf(date, TIME_ZONE) : undefined
 }
-
-/**
- * Whether a request's date is an ISO instant with an explicit zone, or a day key, with a calendar day:
- * what PutEvent, CopyEvent and the Kennel Club search accept, and answer 400 to anything else.
- */
-export const isEventDateString = (value: unknown): value is string =>
-  (isInstantString(value) || isDayKey(value)) && hasCalendarDay(new Date(value), TIME_ZONE)
 
 /** The Finnish year of a stored date; undefined without a calendar day. */
 export const storedYear = (date: DayInput): number | undefined => {

@@ -1404,15 +1404,11 @@ describe('putEventLambda', () => {
         state: 'ended',
       }
 
-      it.each([
-        ['the same day key', ['2025-06-01']],
-        // The old panel's copy went through the reviver and back out as the instant of Finnish midnight.
-        ['the same day as a timestamp', ['2025-05-31T21:00:00.000Z']],
-      ])('drops %s and saves the rest', async (_name, resultsPublished) => {
+      it('drops the same days and saves the rest', async () => {
         signIn(mockSecretary)
         getEventMock.mockResolvedValueOnce(firstDayOut)
 
-        const res = await publish({ name: 'Uusi nimi', resultsPublished })
+        const res = await publish({ name: 'Uusi nimi', resultsPublished: ['2025-06-01'] })
 
         expect(res.statusCode).toEqual(200)
         expect(patchEventMock).toHaveBeenCalledWith(
@@ -1711,50 +1707,22 @@ describe('putEventLambda', () => {
     expect(res.statusCode).toEqual(200)
   })
 
-  // KOE-1547: a row not yet migrated holds its days as instants, and a browser loaded before the
-  // change sends them so; the same days in the other form are no change.
-  it('reads the stored and the sent days as keys before comparing, merging or auditing them', async () => {
+  // KOE-1587: a day is sent as a key. An instant is refused in every day field, never saved as it came.
+  it.each<[string, Partial<JsonDogEvent>]>([
+    ['the start', { startDate: legacyDayValue('2025-05-31T21:00:00.000Z') }],
+    ['the entry start', { entryStartDate: legacyDayValue('2025-03-31T21:00:00.000Z') }],
+    ["a class's day", { classes: [{ class: 'ALO', date: legacyDayValue('2025-05-31T21:00:00.000Z') }] }],
+    ['a published day', { resultsPublished: { ALO: ['2025-05-31T21:00:00.000Z'] } }],
+  ])('refuses %s sent as an instant, before reading the event', async (_name, change) => {
     signIn(mockSecretary)
-    const asInstants = () => ({
-      classes: [{ class: 'ALO' as const, date: legacyDayValue('2025-05-31T21:00:00.000Z') }],
-      endDate: legacyDayValue('2025-06-01T21:00:00.000Z'),
-      startDate: legacyDayValue('2025-05-31T21:00:00.000Z'),
-    })
-    getEventMock.mockResolvedValueOnce({ ...mockEvent, ...asInstants() })
-
-    const res = await putEventLambda(constructAPIGwEvent<Partial<JsonDogEvent>>({ id: 'existing', ...asInstants() }))
-
-    expect(res.statusCode).toEqual(200)
-    const keyed = expect.objectContaining({
-      classes: [{ class: 'ALO', date: '2025-06-01' }],
-      endDate: '2025-06-02',
-      startDate: '2025-06-01',
-    })
-    expect(mockGetEventAuditMessages).toHaveBeenCalledWith(keyed, keyed)
-    // The save is worked out from the row as stored, so the days it keeps are written as keys too.
-    expect(patchEventMock).toHaveBeenCalledWith('existing', expect.objectContaining(asInstants()), keyed)
-  })
-
-  // The stored row is read as a stored row, not as a request: forms no request sends are days there.
-  it.each([
-    ['a stamp without a zone, as Kennelliitto writes its days', '2025-06-01T00:00:00'],
-    ['a noon instant', '2025-06-01T09:00:00.000Z'],
-  ])('reads a stored start held as %s as its day: no change to audit, the day kept', async (_name, stamp) => {
-    signIn(mockSecretary)
-    getEventMock.mockResolvedValueOnce({ ...mockEvent, startDate: legacyDayValue(stamp) })
 
     const res = await putEventLambda(
-      constructAPIGwEvent<Partial<JsonDogEvent>>({ id: 'existing', startDate: '2025-06-01' }, { method: 'PATCH' })
+      constructAPIGwEvent<Partial<JsonDogEvent>>({ id: 'existing', ...change }, { method: 'PATCH' })
     )
 
-    expect(res.statusCode).toEqual(200)
-    const keyed = expect.objectContaining({ startDate: '2025-06-01' })
-    expect(mockGetEventAuditMessages).toHaveBeenCalledWith(keyed, expect.objectContaining({ startDate: '2025-06-01' }))
-    expect(patchEventMock).toHaveBeenCalledWith(
-      'existing',
-      expect.objectContaining({ startDate: stamp }),
-      expect.objectContaining({ season: '2025', startDate: '2025-06-01' })
-    )
+    expect(res.statusCode).toEqual(400)
+    expect(getEventMock).not.toHaveBeenCalled()
+    expect(patchEventMock).not.toHaveBeenCalled()
   })
 
   it('should not update season when startDate is unchanged', async () => {
@@ -1870,52 +1838,43 @@ describe('putEventLambda', () => {
     )
 
     expect(res.statusCode).toEqual(400)
-    expect(JSON.parse(res.body)).toEqual({ message: `Bad request: ${field} must be a valid date` })
+    expect(JSON.parse(res.body)).toMatchObject({ message: `Bad request: ${field} must be a day as yyyy-MM-dd` })
     expect(saveEventMock).not.toHaveBeenCalled()
     expect(patchEventMock).not.toHaveBeenCalled()
   })
 
-  // A row stored before the check, with zone-less stamps: a change that does not touch its dates goes
-  // through, and a bad date the request does carry is still refused.
-  it('takes a date-less change to a row whose stored dates the check would refuse', async () => {
-    signIn(mockSecretary)
-    getEventMock.mockResolvedValueOnce({
-      ...mockEvent,
-      endDate: legacyDayValue('2025-06-02T00:00:00'),
-      startDate: legacyDayValue('2025-06-01T00:00:00'),
-    })
+  // A row may lack a day, which no migration counts: a change that does not touch its days goes through.
+  it.each(['startDate', 'endDate'] as const)(
+    'takes a change without dates to a row that lacks its %s',
+    async (field) => {
+      signIn(mockSecretary)
+      const row: JsonDogEvent = JSON.parse(JSON.stringify({ ...mockEvent, [field]: undefined }))
+      getEventMock.mockResolvedValueOnce(row)
 
-    const res = await putEventLambda(
-      constructAPIGwEvent<Partial<JsonDogEvent>>({ id: 'existing', name: 'Uusi nimi' }, { method: 'PATCH' })
-    )
-
-    expect(res.statusCode).toEqual(200)
-  })
-
-  it('refuses a bad date the update carries', async () => {
-    signIn(mockSecretary)
-    getEventMock.mockResolvedValueOnce({
-      ...mockEvent,
-      endDate: legacyDayValue('2025-06-02T00:00:00'),
-      startDate: legacyDayValue('2025-06-01T00:00:00'),
-    })
-
-    const res = await putEventLambda(
-      constructAPIGwEvent<Partial<JsonDogEvent>>(
-        { id: 'existing', startDate: legacyDayValue('12') },
-        { method: 'PATCH' }
+      const res = await putEventLambda(
+        constructAPIGwEvent<Partial<JsonDogEvent>>({ id: 'existing', name: 'Uusi nimi' }, { method: 'PATCH' })
       )
-    )
+
+      expect(res.statusCode).toEqual(200)
+      expect(patchEventMock).toHaveBeenCalledWith('existing', row, expect.objectContaining({ name: 'Uusi nimi' }))
+    }
+  )
+
+  it.each(['startDate', 'endDate'] as const)('refuses an update that takes %s away', async (field) => {
+    signIn(mockSecretary)
+    getEventMock.mockResolvedValueOnce(mockEvent)
+
+    const res = await putEventLambda(constructAPIGwEvent({ id: 'existing', [field]: null }, { method: 'PATCH' }))
 
     expect(res.statusCode).toEqual(400)
-    expect(JSON.parse(res.body)).toEqual({ message: 'Bad request: startDate must be a valid date' })
+    expect(JSON.parse(res.body)).toEqual({ message: `Bad request: ${field} must be a valid date` })
     expect(patchEventMock).not.toHaveBeenCalled()
   })
 
-  it.each([
-    [{ endDate: legacyDayValue('2025-06-02'), state: 'draft' as const }, 'startDate'],
-    [{ endDate: legacyDayValue(''), startDate: legacyDayValue('2025-06-01'), state: 'draft' as const }, 'endDate'],
-  ])('rejects a draft event with a missing or empty %s before saving', async (payload, field) => {
+  it.each<[Partial<JsonDogEvent>, string]>([
+    [{ endDate: '2025-06-02', state: 'draft' }, 'startDate'],
+    [{ startDate: '2025-06-01', state: 'draft' }, 'endDate'],
+  ])('rejects a draft event with only %s before saving', async (payload, field) => {
     signIn(mockSecretary)
 
     const res = await putEventLambda(
@@ -3329,22 +3288,12 @@ describe('putEventLambda', () => {
       ['an unrelated field', priced, { name: 'renamed' }],
       ['the entry start without an early-bird price', priced, { entryStartDate: '2025-04-03' }],
       [
-        'the same entry start as the instant a browser loaded before KOE-1547 sends',
-        { ...priced, cost: earlyBird },
-        { entryStartDate: legacyDayValue('2025-03-31T21:00:00.000Z') },
-      ],
-      [
-        'the key of an entry start a row not yet migrated holds as an instant',
-        { ...priced, cost: earlyBird, entryStartDate: legacyDayValue('2025-03-31T21:00:00.000Z') },
-        { entryStartDate: '2025-04-01' },
-      ],
-      [
         'a moved entry start when the early-bird rate counts no days',
         { ...priced, cost: { earlyBird: { cost: 30, days: 0 }, normal: 40 } },
         { entryStartDate: '2025-04-03' },
       ],
       [
-        'a new entry end beside a legacy bare-day entry start',
+        'a new entry end beside the entry start',
         { ...priced, cost: earlyBird, entryStartDate: '2025-04-01' },
         { entryEndDate: '2025-05-20' },
       ],

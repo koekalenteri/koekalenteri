@@ -8,6 +8,7 @@ import type {
   RegistrationGroupMove,
 } from '../../types'
 import { invitationAwaitingPaymentAudit } from '../../lib/audit'
+import { isDayKey } from '../../lib/day'
 import { formatTypeOf, getEventStateForClass, hasSharedReserveList } from '../../lib/event'
 import { getPaymentPicture } from '../../lib/payment'
 import {
@@ -20,7 +21,6 @@ import {
   shouldSendInvitationAfterPayment,
 } from '../../lib/registration'
 import { applyRegistrationGroupMoves, groupMoveError } from '../../lib/registrationGroups'
-import { requestDay } from '../../lib/storedDays'
 import { applyPatchesById, mapWithConcurrency } from '../../lib/utils'
 import { getFrontendOrigin } from '../lib/api-gw'
 import { audit, registrationAuditKey } from '../lib/audit'
@@ -159,10 +159,9 @@ const parseMoves = (json: string | null): RegistrationGroupMove[] => {
     logger.error('invalid registration group moves', { moves: parsed.length, valid: filtered.length })
     return []
   }
-  // A group's day is stored as a key (KOE-1547); a browser loaded before that sends an instant.
-  for (const move of filtered) {
-    const day = requestDay(move.group.date)
-    if (day) move.group.date = day
+  // A move to the reserve or the cancelled list may name no day; a day it names is stored as it came.
+  if (filtered.some(({ group }) => group.date && !isDayKey(group.date))) {
+    throw httpError(400, { message: 'Bad request: group.date must be a day as yyyy-MM-dd' })
   }
   return filtered
 }

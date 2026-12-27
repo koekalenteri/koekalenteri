@@ -17,7 +17,6 @@ import {
   hasCalendarDay,
   hasLocalDay,
   isDayKey,
-  isInstantString,
   latestDayMonthsBefore,
   legacyStoredDay,
   legacyStoredEventDay,
@@ -470,38 +469,6 @@ describe('the readers of an instant', () => {
   )
 })
 
-describe('isInstantString', () => {
-  it.each(['2016-09-18T17:34:02.666Z', '2021-05-10T09:05:12.000Z', '2018-06-19T04:06Z', '2026-06-28T00:00:00+03:00'])(
-    'accepts %s',
-    (value) => {
-      expect(isInstantString(value)).toBe(true)
-    }
-  )
-
-  it.each([
-    ['a day the month does not have', '2026-04-31T00:00:00.000Z'],
-    ['the 30th of February', '2026-02-30T00:00:00Z'],
-    ['a stamp without a zone', '2026-06-28T00:00'],
-    ['a stamp without a zone, with seconds', '2026-06-28T00:00:00'],
-    ['a bare day', '2026-06-28'],
-    ['an hour 24', '2021-01-10T24:05:12.000Z'],
-    ['a minute 70', '2021-01-10T23:70:12.000Z'],
-    ['a second 70', '2021-01-10T23:00:70.000Z'],
-    ['a thirteenth month', '2021-13-10T09:05:12.000Z'],
-    ['a day 32', '2021-11-32T09:05:12.000Z'],
-    ['a zone hour 24', '2021-01-10T09:05:12+24:00'],
-    ['a zone minute 60', '2021-01-10T09:05:12+03:60'],
-    ['an empty string', ''],
-    ['null', null],
-    ['two Ts', '2021-01-10T23:00T00Z'],
-    ["the Kennel Club's empty date", '0001-01-01T00:00:00.000Z'],
-    ['a number', 12],
-    ['a Date', new Date()],
-  ])('rejects %s', (_name, value) => {
-    expect(isInstantString(value)).toBe(false)
-  })
-})
-
 describe('TIME_ZONE', () => {
   it("is the trials' zone", () => {
     expect(TIME_ZONE).toBe('Europe/Helsinki')
@@ -690,6 +657,7 @@ for (const hostZone of HOST_ZONES) {
         ['a Finnish noon a browser wrote', '2024-05-10T09:00:00.000Z', '2024-05-10'],
         ['a midnight a lambda wrote in UTC', '2024-01-01T00:00:00.000Z', '2024-01-01'],
         ['an instant with an offset', '2021-01-01T00:30:00+02:00', '2021-01-01'],
+        ['an instant without seconds', '2018-06-19T04:06Z', '2018-06-19'],
       ])('reads %s as its Finnish day', (_name, value, expected) => {
         expect(calendarDayOf(value, TIME_ZONE)).toBe(expected)
         // The migrations' own reading, which keeps every one of these forms (KOE-1547).
@@ -705,6 +673,14 @@ for (const hostZone of HOST_ZONES) {
         ['a stamp with a bad time', '2021-01-01T25:00:00'],
         ['a stamp with two times', '2021-01-01T00:00:00T01:00'],
         ['a stamp with a second time of one digit', '2021-01-01T00:00:00T9'],
+        ['an instant with two times', '2021-01-10T23:00T00Z'],
+        ['an instant of a day the month does not have', '2026-02-30T00:00:00Z'],
+        ['an instant of a thirteenth month', '2021-13-10T09:05:12.000Z'],
+        ['an instant with an hour 24', '2021-01-10T24:05:12.000Z'],
+        ['an instant with a minute 70', '2021-01-10T23:70:12.000Z'],
+        ['an instant with a second 70', '2021-01-10T23:00:70.000Z'],
+        ['an instant with a zone hour 24', '2021-01-10T09:05:12+24:00'],
+        ['an instant with a zone minute 60', '2021-01-10T09:05:12+03:60'],
         ['a day written the American way', '12/31/2021'],
         ['a day written out', 'March 7, 2021'],
         ['text', 'tomorrow'],

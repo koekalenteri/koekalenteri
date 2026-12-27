@@ -1,9 +1,7 @@
-import type { DeepPartial, JsonConfirmedEvent, JsonDogEvent, JsonRegistration } from '../../types'
+import type { DayKey, DeepPartial, JsonConfirmedEvent, JsonDogEvent, JsonRegistration } from '../../types'
 import type { EventClassWrite } from './repositories/eventRepository'
 import { vi } from 'vitest'
 import { PRIORITY_MEMBER } from '../../lib/priority'
-import { legacyDayValue } from '../../test-utils/finnishDays'
-import { describeInTimeZone } from '../../test-utils/timeZone'
 import { asJsonRegistration } from '../test-utils/helpers'
 
 const mockReadEventRegistrations = vi.fn()
@@ -279,23 +277,13 @@ describe('lib/event', () => {
       mockReadLastEntryEndBefore.mockReset()
     })
 
-    // The day after the previous trial's entry closed, as a key. A row not yet migrated holds the end
-    // of the Finnish day as an instant, over both changes of time, read in the lambda's zone (UTC).
-    describeInTimeZone('UTC', () => {
-      it.each([
-        { entryEndDate: '2026-03-28' as const, expected: '2026-03-29' },
-        { entryEndDate: legacyDayValue('2026-03-28T23:59:59.999+02:00'), expected: '2026-03-29' },
-        { entryEndDate: legacyDayValue('2026-03-28T21:59:59.999Z'), expected: '2026-03-29' },
-        { entryEndDate: legacyDayValue('2026-10-24T23:59:59.999+03:00'), expected: '2026-10-25' },
-        { entryEndDate: legacyDayValue('2026-10-25T23:59:59.999+02:00'), expected: '2026-10-26' },
-        // Stored as the Finnish midnight that starts 25.10.: the next Finnish day is the 26th.
-        { entryEndDate: legacyDayValue('2026-10-24T21:00:00.000Z'), expected: '2026-10-26' },
-        { entryEndDate: legacyDayValue('2026-03-28T22:00:00.000Z'), expected: '2026-03-30' },
-      ])('starts the qualification the Finnish day after $entryEndDate', async ({ entryEndDate, expected }) => {
-        mockReadLastEntryEndBefore.mockResolvedValueOnce({ entryEndDate: legacyDayValue(entryEndDate) })
+    it.each<{ entryEndDate: DayKey; expected: DayKey }>([
+      { entryEndDate: '2026-03-28', expected: '2026-03-29' },
+      { entryEndDate: '2026-10-31', expected: '2026-11-01' },
+    ])('starts the qualification the day after $entryEndDate', async ({ entryEndDate, expected }) => {
+      mockReadLastEntryEndBefore.mockResolvedValueOnce({ entryEndDate })
 
-        await expect(findQualificationStartDate('NOME-B SM', '2027-01-01')).resolves.toEqual(expected)
-      })
+      await expect(findQualificationStartDate('NOME-B SM', '2027-01-01')).resolves.toEqual(expected)
     })
 
     it('asks for the last entry end of the type before the day given', async () => {
@@ -317,16 +305,8 @@ describe('lib/event', () => {
 
     // The mocked read returns a field the index never projects (KOE-1554); the integration twin in
     // event.integration.test.ts is marked as failing until the projection is fixed, and the two must agree.
-    // One form or the other may be left on a row the deploy wrote between the two (KOE-1547).
-    it.each([
-      ['both keys', '2024-08-20', '2024-08-15'],
-      ['an instant entry end beside a key', '2024-08-20T20:59:59.999Z', '2024-08-15'],
-      ['a key entry end beside an instant', '2024-08-20', '2024-08-15T20:59:59.999Z'],
-    ])('should prefer entryOrigEndDate when available: %s', async (_name, entryEndDate, entryOrigEndDate) => {
-      mockReadLastEntryEndBefore.mockResolvedValueOnce({
-        entryEndDate: legacyDayValue(entryEndDate),
-        entryOrigEndDate: legacyDayValue(entryOrigEndDate),
-      })
+    it('should prefer entryOrigEndDate when available', async () => {
+      mockReadLastEntryEndBefore.mockResolvedValueOnce({ entryEndDate: '2024-08-20', entryOrigEndDate: '2024-08-15' })
       await expect(findQualificationStartDate('NOME-B SM', '2025-03-22')).resolves.toEqual('2024-08-16')
     })
   })

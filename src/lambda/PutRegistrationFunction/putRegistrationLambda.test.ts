@@ -1,12 +1,4 @@
-import type {
-  DayKey,
-  JsonDog,
-  JsonDogEvent,
-  JsonManualTestResult,
-  JsonRegistration,
-  JsonTestResult,
-  Registration,
-} from '../../types'
+import type { DayKey, JsonDog, JsonDogEvent, JsonRegistration, JsonTestResult, Registration } from '../../types'
 import { addMinutes } from 'date-fns'
 import { vi } from 'vitest'
 import { registrationDogAged28MonthsWithNOUResult } from '../../__mockData__/dogs'
@@ -21,9 +13,7 @@ import {
   unpaidRegistrationWithStaticDates,
 } from '../../__mockData__/registrations'
 import { addDays, dayEnd, dayStart, TIME_ZONE } from '../../lib/day'
-import { qualifyJsonRegistration } from '../../lib/qualification'
 import { GROUP_KEY_RESERVE } from '../../lib/registration'
-import { legacyRegistrationDays, rekeyRegistrationDays } from '../../lib/storedDays'
 import { finnishDayOf, legacyDayValue } from '../../test-utils/finnishDays'
 import { CONFIG } from '../config'
 import { LambdaError } from '../lib/lambda'
@@ -1288,6 +1278,23 @@ describe('putRegistrationLabmda', () => {
     expect(mockPatchRegistration).not.toHaveBeenCalled()
   })
 
+  // KOE-1587: a day is sent as a key; the same day as an instant is refused, not read as no change.
+  it("refuses an entry's day sent as an instant", async () => {
+    const stored: JsonRegistration = storedRegistrationJson(registrationWithStaticDates)
+    mockGetLiveEvent.mockResolvedValueOnce(JSON.parse(JSON.stringify(eventWithStaticDates)))
+    mockGetRegistration.mockResolvedValueOnce(stored)
+
+    const res = await putRegistrationLabmda(
+      constructAPIGwEvent({
+        ...stored,
+        dates: stored.dates.map(({ date, time }) => ({ date: dayStart(date, TIME_ZONE).toISOString(), time })),
+      })
+    )
+
+    expect(res.statusCode).toEqual(400)
+    expect(mockWriteRegistration).not.toHaveBeenCalled()
+  })
+
   it('rejects legacy patches with object-shaped dates', async () => {
     const res = await putRegistrationLabmda(
       constructAPIGwEvent(
@@ -1382,86 +1389,35 @@ describe('putRegistrationLabmda', () => {
     expect(res.body).toBeUndefined()
   })
 
-  // A row stored before the dog's dates were day keys (KOE-1548) holds the old forms: the birth date
-  // as the instant a Finnish browser wrote, the dog table's results as Kennelliitto's stamps, the
-  // qualifying results as the instants the lambda wrote. The same days saved again are no change.
-  it('answers an unchanged save of a row stored before the dog dates were day keys with 304 (KOE-1548)', async () => {
-    const event = JSON.parse(JSON.stringify(eventWithStaticDates))
-    const official: JsonTestResult[] = [
-      {
-        class: '',
-        date: legacyDayValue('2021-03-01T00:00:00'),
-        judge: 'J',
-        location: 'L',
-        result: 'NOU1',
-        type: 'NOU',
-      },
-    ]
-    const manual: JsonManualTestResult[] = [
-      {
-        class: 'ALO',
-        date: '2021-02-01' as const,
-        id: 'm1',
-        judge: 'J',
-        location: 'L',
-        result: 'ALO1',
-        type: 'NOME-B',
-      },
-    ]
-    const body: JsonRegistration = JSON.parse(
-      JSON.stringify({
-        ...registrationWithStaticDates,
-        confirmed: true,
-        dog: { ...registrationWithStaticDates.dog, dob: '2020-01-01' as const, results: [] },
-        results: manual,
-      })
-    )
-    const qualification = qualifyJsonRegistration({ ...body, dog: { ...body.dog, results: official } }, event)
-    const existingJson: JsonRegistration = {
-      ...body,
-      dog: { ...body.dog, dob: legacyDayValue('2019-12-31T22:00:00.000Z'), results: official },
-      qualifies: qualification.qualifies,
-      qualifyingResults: qualification.qualifyingResults.map((r) => ({
-        ...r,
-        date: legacyDayValue(`${r.date}T00:00:00.000Z`),
-      })),
-      results: manual.map((r) => ({ ...r, date: legacyDayValue('2021-01-31T22:00:00.000Z') })),
+  const manualResult = {
+    class: 'ALO',
+    id: 'm1',
+    judge: 'J',
+    location: 'L',
+    result: 'ALO1',
+    type: 'NOME-B',
+  }
+
+  // KOE-1587: the official results are the dog table's, but what the request says of them is held to it too.
+  it.each<[string, (reg: JsonRegistration, date: DayKey) => JsonRegistration]>([
+    ["the dog's birth date", (reg, dob) => ({ ...reg, dog: { ...reg.dog, dob } })],
+    [
+      "an official result's date",
+      (reg, date) => ({ ...reg, dog: { ...reg.dog, results: [{ ...manualResult, date }] } }),
+    ],
+    ["a manual result's date", (reg, date) => ({ ...reg, results: [{ ...manualResult, date }] })],
+  ])('refuses %s that is no day key', async (_name, withDate) => {
+    const stored = storedRegistrationJson(registrationWithStaticDates)
+
+    for (const value of ['2021-01-31T22:00:00.000Z', '0001-01-01T00:00:00', '0023-02-19T18:46:46.779Z', '0023-02-19']) {
+      mockGetLiveEvent.mockResolvedValueOnce(JSON.parse(JSON.stringify(eventWithStaticDates)))
+      mockGetRegistration.mockResolvedValueOnce(stored)
+
+      const res = await putRegistrationLabmda(constructAPIGwEvent(withDate(stored, legacyDayValue(value))))
+
+      expect(res.statusCode).toEqual(400)
     }
-    mockGetLiveEvent.mockResolvedValueOnce(event)
-    mockGetRegistration.mockResolvedValueOnce(existingJson)
-    mockReadOfficialResults.mockResolvedValueOnce(official)
-
-    const res = await putRegistrationLabmda(constructAPIGwEvent(body))
-
     expect(mockWriteRegistration).not.toHaveBeenCalled()
-    expect(mockSES.send).not.toHaveBeenCalled()
-    expect(res.statusCode).toEqual(304)
-  })
-
-  // KOE-1547: the entry's days are keys on the row, a row not yet migrated holds instants, and a browser
-  // loaded before the change sends instants. The same days in the other form are no change either way.
-  it.each([
-    ['instants sent over a row of keys', true, false],
-    ['keys sent over a row of instants', false, true],
-  ])('answers an unchanged save of %s with 304', async (_name, sentAsInstants, storedAsInstants) => {
-    const event = JSON.parse(JSON.stringify(eventWithStaticDates))
-    const base: JsonRegistration = JSON.parse(JSON.stringify({ ...registrationWithStaticDates, confirmed: true }))
-    rekeyRegistrationDays(base, legacyRegistrationDays)
-    // The entry's days as keys, or as the instants their Finnish days start at.
-    const withDays = (asInstants: boolean): JsonRegistration => {
-      const form = (day: DayKey) => (asInstants ? legacyDayValue(dayStart(day, TIME_ZONE).toISOString()) : day)
-      const copy: JsonRegistration = structuredClone(base)
-      copy.dates = copy.dates.map((date) => ({ ...date, date: form(date.date) }))
-      if (copy.group?.date) copy.group = { ...copy.group, date: form(copy.group.date) }
-      return copy
-    }
-    mockGetLiveEvent.mockResolvedValueOnce(event)
-    mockGetRegistration.mockResolvedValueOnce(withDays(storedAsInstants))
-
-    const res = await putRegistrationLabmda(constructAPIGwEvent(withDays(sentAsInstants)))
-
-    expect(mockWriteRegistration).not.toHaveBeenCalled()
-    expect(res.statusCode).toEqual(304)
   })
 
   it('should not send secretary email on cancellation if secretary has no email', async () => {

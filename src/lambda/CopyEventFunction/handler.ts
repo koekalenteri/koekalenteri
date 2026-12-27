@@ -10,13 +10,6 @@ import {
   shiftTeamDays,
 } from '../../lib/event'
 import { getRegistrationGroupKey, isStarter, withoutSourceEventState } from '../../lib/registration'
-import {
-  legacyEventDay,
-  legacyRegistrationDays,
-  rekeyEventDays,
-  rekeyRegistrationDays,
-  requestDay,
-} from '../../lib/storedDays'
 import { findQualificationStartDate, saveEvent } from '../lib/event'
 import { authorizeEvent } from '../lib/eventAuth'
 import { removeEventRuntimeState } from '../lib/eventCopy'
@@ -28,9 +21,7 @@ import { publishEventChange } from '../lib/ws/actions'
 
 const copyEventLambda = lambda('copyEvent', async (event) => {
   const { id, startDate }: { id: string; startDate: unknown } = parseJSONWithFallback(event.body)
-  // A day key; a browser loaded before KOE-1547 sends the instant its Finnish day starts at.
-  const newStartDay = requestDay(startDate)
-  if (!newStartDay) {
+  if (!isDayKey(startDate)) {
     throw httpError(400, { message: 'Bad request: startDate must be a valid date' })
   }
 
@@ -38,8 +29,6 @@ const copyEventLambda = lambda('copyEvent', async (event) => {
 
   const timestamp = new Date().toISOString()
 
-  // The source's days as keys: a row not yet migrated holds them as instants (KOE-1547).
-  rekeyEventDays(item, legacyEventDay)
   if (!isDayKey(item.startDate) || !isDayKey(item.endDate)) {
     throw httpError(400, { message: 'Bad request: source event dates must be valid' })
   }
@@ -62,7 +51,7 @@ const copyEventLambda = lambda('copyEvent', async (event) => {
   item.updatedAt = timestamp
 
   // Whole calendar days: a day key has no time of day for a change of time to move.
-  const days = daysBetween(item.startDate, newStartDay)
+  const days = daysBetween(item.startDate, startDate)
   // A day the source holds no readable day in (a stored row from before the dates were checked) stays as it is.
   const shift = (day: DayKey) => (isDayKey(day) ? addDays(day, days) : day)
   item.startDate = shift(item.startDate)
@@ -100,7 +89,6 @@ const copyEventLambda = lambda('copyEvent', async (event) => {
     // These values belong to the source creation attempt and must not be
     // inherited by a registration in the copied event.
     removeRegistrationCreationMetadata(reg)
-    rekeyRegistrationDays(reg, legacyRegistrationDays)
     reg.dates.forEach((d) => {
       d.date = shift(d.date)
     })

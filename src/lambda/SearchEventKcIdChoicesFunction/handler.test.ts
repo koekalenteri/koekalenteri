@@ -158,10 +158,12 @@ describe('searchEventKcIdChoicesLambda', () => {
     })
   })
 
-  it('reads the instants a browser loaded before KOE-1547 sends as the Finnish days they start', async () => {
-    await search({ ...laukaaRequest, endDate: '2026-09-26T21:00:00.000Z', startDate: '2026-09-25T21:00:00.000Z' })
+  it('refuses days sent as instants (KOE-1587)', async () => {
+    await expect(
+      search({ ...laukaaRequest, endDate: '2026-09-26T21:00:00.000Z', startDate: '2026-09-25T21:00:00.000Z' })
+    ).rejects.toMatchObject({ status: 400 })
 
-    expect(mockLueKokeet).toHaveBeenCalledWith(expect.objectContaining({ alku: '2026-09-26', loppu: '2026-09-27' }))
+    expect(mockLueKokeet).not.toHaveBeenCalled()
   })
 
   // The days go to the browser as day keys (KOE-1547), so a browser in any zone reads the same day;

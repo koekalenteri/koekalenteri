@@ -18,7 +18,7 @@ import { formatDate } from '../../i18n/dates'
 import { eventRegistrationDateKey } from '../../lib/event'
 import { KC_STATE_HANDED_OVER } from '../../lib/kennelliittoResults'
 import { GROUP_KEY_CANCELLED, GROUP_KEY_RESERVE } from '../../lib/registration'
-import { finnishDayOf, legacyDayValue } from '../../test-utils/finnishDays'
+import { finnishDayOf } from '../../test-utils/finnishDays'
 import { CONFIG } from '../config'
 import { httpError } from '../lib/lambda'
 import { deliverToEntrant, everyEntrantWatching } from '../test-utils/entrantPages'
@@ -243,6 +243,21 @@ describe('putRegistrationGroupsLambda', () => {
     )
 
     expect(res.statusCode).toEqual(422)
+    expectNothingWritten()
+  })
+
+  it('refuses a move to a day sent as an instant, and moves nothing (KOE-1587)', async () => {
+    authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
+    const [moved] = jsonRegistrationsToEventWithParticipantsInvited
+
+    const res = await putRegistrationGroupsLambda(
+      constructAPIGwEvent(
+        [{ group: { date: '2026-08-14T21:00:00.000Z', key: '2026-08-15-ap', time: 'ap' }, id: moved.id }],
+        { pathParameters: { eventId: moved.eventId } }
+      )
+    )
+
+    expect(res.statusCode).toEqual(400)
     expectNothingWritten()
   })
 
@@ -517,8 +532,7 @@ describe('putRegistrationGroupsLambda', () => {
   it('repairs the UTC day key of a start in passing, without a trail line or a change of place (KOE-1541)', async () => {
     const event = JSON.parse(JSON.stringify(eventWithParticipantsInvited))
     authorizeWithMemberOfMock.mockResolvedValueOnce({ memberOf: [], user: mockUser })
-    // 15.8. 00:00 in Helsinki, as a row stored before KOE-1547 holds it
-    const date = legacyDayValue('2026-08-14T21:00:00.000Z')
+    const date = '2026-08-15'
     const stored = jsonRegistrationsToEventWithParticipantsInvited.filter((r) => r.class === 'ALO')
     const [first, second, third] = stored.map(
       (r, index): JsonRegistration => ({
