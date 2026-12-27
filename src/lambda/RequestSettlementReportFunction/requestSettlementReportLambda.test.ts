@@ -1,7 +1,7 @@
 import { vi } from 'vitest'
 import { expectConsoleOutput } from '../../test-utils/consoleGuard'
 import { httpError } from '../lib/lambda'
-import { PaytrailError } from '../lib/paytrail'
+import { PaytrailError } from '../lib/payments/paytrail'
 import { constructAPIGwEvent } from '../test-utils/helpers'
 
 // The configuration reads the stage once, as it is imported; the address Paytrail posts to has to carry it.
@@ -11,7 +11,7 @@ const mockAuthorizeWithMemberOf = vi.fn()
 const mockRequestSettlementReport = vi.fn()
 
 vi.doMock('../lib/auth', () => ({ authorizeWithMemberOf: mockAuthorizeWithMemberOf }))
-vi.doMock('../lib/settlement', () => ({ requestSettlementReport: mockRequestSettlementReport }))
+vi.doMock('../lib/payments/settlement', () => ({ requestSettlementReport: mockRequestSettlementReport }))
 
 const { default: requestSettlementReportLambda } = await import('./handler')
 

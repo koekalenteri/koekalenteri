@@ -1,6 +1,6 @@
 import { getParam, lambda, response } from '../lib/lambda'
-import { paytrail } from '../lib/paytrail'
-import { receiveSettlementReport } from '../lib/settlement'
+import { paytrail } from '../lib/payments/paytrail'
+import { receiveSettlementReport } from '../lib/payments/settlement'
 
 /**
  * Paytrail posts here the report of a settlement we asked for (KOE-1527), at the address

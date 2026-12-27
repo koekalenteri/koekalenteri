@@ -3,7 +3,11 @@ import { paymentAudit } from '../../lib/audit'
 import { formatMoney } from '../../lib/money'
 import { getProviderName, transactionActor } from '../../lib/payment'
 import { lambda, response } from '../lib/lambda'
-import { publishCancelledRegistration, resolveCallbackTransaction, settleFailedTransaction } from '../lib/payment'
+import {
+  publishCancelledRegistration,
+  resolveCallbackTransaction,
+  settleFailedTransaction,
+} from '../lib/payments/payment'
 
 /**
  * paymentCancel is called by payment provider, to update cancelled payment status

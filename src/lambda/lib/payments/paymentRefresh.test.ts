@@ -1,4 +1,4 @@
-import type { JsonRefundTransaction, JsonRegistration } from '../../types'
+import type { JsonRefundTransaction, JsonRegistration } from '../../../types'
 import { vi } from 'vitest'
 
 const mockGetPayment = vi.fn()
@@ -14,20 +14,20 @@ vi.doMock('./paytrail', () => ({
   paytrail: { getPayment: mockGetPayment },
 }))
 
-vi.doMock('./audit', () => ({
+vi.doMock('../audit', () => ({
   audit: mockAudit,
   registrationAuditKey: (registration: { eventId: string; id: string }) => `${registration.eventId}:${registration.id}`,
 }))
 
-vi.doMock('./event', () => ({ getEvent: mockGetEvent }))
+vi.doMock('../event', () => ({ getEvent: mockGetEvent }))
 
-vi.doMock('./repositories/transactionRepository', () => ({
+vi.doMock('../repositories/transactionRepository', () => ({
   failUnfinishedTransaction: mockFailUnfinishedTransaction,
   readPaymentTransactions: mockReadPaymentTransactions,
   updateUnresolvedTransaction: mockUpdateUnresolvedTransaction,
 }))
 
-vi.doMock('./repositories/registrationRepository', () => ({
+vi.doMock('../repositories/registrationRepository', () => ({
   dropOpenTransactionId: mockDropOpenTransactionId,
   readRegistration: mockReadRegistration,
 }))

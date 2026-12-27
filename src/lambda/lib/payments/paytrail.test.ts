@@ -1,7 +1,7 @@
-import type { PaymentCustomer, PaytrailCallbackParams, PaytrailConfig } from '../types/paytrail'
+import type { PaymentCustomer, PaytrailCallbackParams, PaytrailConfig } from '../../types/paytrail'
 import { createHmac } from 'node:crypto'
-import paymentCreateResponse from '../../api/__mocks__/paymentCreate.response.json'
-import { loggedLines } from '../test-utils/logs'
+import paymentCreateResponse from '../../../api/__mocks__/paymentCreate.response.json'
+import { loggedLines } from '../../test-utils/logs'
 import {
   calculateHmac,
   createPaymentCallbackUrls,

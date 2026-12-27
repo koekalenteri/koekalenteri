@@ -1,14 +1,14 @@
 import { vi } from 'vitest'
 import { expectConsoleOutput } from '../../test-utils/consoleGuard'
 import { httpError } from '../lib/lambda'
-import { PaytrailError } from '../lib/paytrail'
+import { PaytrailError } from '../lib/payments/paytrail'
 import { constructAPIGwEvent } from '../test-utils/helpers'
 
 const mockAuthorizeWithMemberOf = vi.fn()
 const mockListSettlements = vi.fn()
 
 vi.doMock('../lib/auth', () => ({ authorizeWithMemberOf: mockAuthorizeWithMemberOf }))
-vi.doMock('../lib/settlement', () => ({ listSettlements: mockListSettlements }))
+vi.doMock('../lib/payments/settlement', () => ({ listSettlements: mockListSettlements }))
 
 const { default: getSettlementsLambda } = await import('./handler')
 

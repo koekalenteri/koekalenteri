@@ -6,8 +6,8 @@ import type {
   SettlementReportContent,
   SettlementStatus,
   SettlementTransaction,
-} from '../../types'
-import type { PaytrailSettlement } from '../types/paytrail'
+} from '../../../types'
+import type { PaytrailSettlement } from '../../types/paytrail'
 import { nanoid } from 'nanoid'
 import {
   isOfOtherSettlement,
@@ -16,22 +16,22 @@ import {
   reportedTransactionId,
   sumOfTransactions,
   toSettlementReportRow,
-} from '../../lib/settlement'
-import { isDefined } from '../../lib/typeGuards'
-import { mapWithConcurrency } from '../../lib/utils'
-import { httpError } from './lambda'
-import { logger } from './log'
-import { isSettledTransaction, listPaymentReportRows } from './paymentReport'
-import { createSettlementCallbackUrl, PaytrailError, paytrail } from './paytrail'
-import { readOrganizer } from './repositories/organizerRepository'
+} from '../../../lib/settlement'
+import { isDefined } from '../../../lib/typeGuards'
+import { mapWithConcurrency } from '../../../lib/utils'
+import { httpError } from '../lambda'
+import { logger } from '../log'
+import { readOrganizer } from '../repositories/organizerRepository'
 import {
   claimSettlementRequest,
   readSettlement,
   readSettlements,
   receiveSettlement,
   releaseSettlementRequest,
-} from './repositories/settlementRepository'
-import { readTransactions, recordTransactionSettlement } from './repositories/transactionRepository'
+} from '../repositories/settlementRepository'
+import { readTransactions, recordTransactionSettlement } from '../repositories/transactionRepository'
+import { isSettledTransaction, listPaymentReportRows } from './paymentReport'
+import { createSettlementCallbackUrl, PaytrailError, paytrail } from './paytrail'
 
 /** How long an asked report is waited for before it can be asked for again. */
 const SETTLEMENT_REQUEST_LIVE_MS = 15 * 60 * 1000

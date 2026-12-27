@@ -3,7 +3,7 @@ import { isEventOver, isPaymentWindowOpen } from '../../lib/event'
 import { getSentInvitationAttachment, isStarter } from '../../lib/registration'
 import { getLiveEvent } from '../lib/event'
 import { getParam, LambdaError, lambda, response } from '../lib/lambda'
-import { participantResponse } from '../lib/payment'
+import { participantResponse } from '../lib/payments/payment'
 import { authorizeRegistrationAccess, getRegistration } from '../lib/registration'
 
 const getRegistrationLambda = lambda('getRegistration', async (event) => {

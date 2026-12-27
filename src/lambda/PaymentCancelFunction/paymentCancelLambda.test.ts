@@ -1,6 +1,6 @@
 import type { AuditMessage } from '../../lib/audit'
 import type { JsonPaymentTransaction, JsonRegistration } from '../../types'
-import type { CancelledRegistration } from '../lib/payment'
+import type { CancelledRegistration } from '../lib/payments/payment'
 import { vi } from 'vitest'
 import { answerRejections, constructAPIGwEvent } from '../test-utils/helpers'
 
@@ -22,7 +22,7 @@ vi.doMock('../lib/lambda', async () => ({
   response: mockResponse,
 }))
 
-vi.doMock('../lib/payment', () => ({
+vi.doMock('../lib/payments/payment', () => ({
   publishCancelledRegistration: mockPublishCancelledRegistration,
   resolveCallbackTransaction: mockResolveCallbackTransaction,
   settleFailedTransaction: mockSettleFailedTransaction,

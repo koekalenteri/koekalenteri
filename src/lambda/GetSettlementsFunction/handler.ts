@@ -1,7 +1,7 @@
 import type { Settlement } from '../../types'
 import { lambda, response } from '../lib/lambda'
 import { authorizeOrganizer } from '../lib/organizerAuth'
-import { listSettlements } from '../lib/settlement'
+import { listSettlements } from '../lib/payments/settlement'
 
 /** The settlements Paytrail has paid to a club (KOE-1527): ?organizerId=, for those who may see its payment report. */
 const getSettlementsLambda = lambda('getSettlements', async (event) => {

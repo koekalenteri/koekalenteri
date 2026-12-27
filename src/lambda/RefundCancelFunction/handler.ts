@@ -4,7 +4,11 @@ import { formatMoney } from '../../lib/money'
 import { getProviderName, transactionActor } from '../../lib/payment'
 import { lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
-import { publishCancelledRegistration, resolveCallbackTransaction, settleFailedTransaction } from '../lib/payment'
+import {
+  publishCancelledRegistration,
+  resolveCallbackTransaction,
+  settleFailedTransaction,
+} from '../lib/payments/payment'
 
 /**
  * refundCancel is called by payment provider, to update cancelled refund status

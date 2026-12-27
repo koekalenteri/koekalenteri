@@ -91,7 +91,7 @@ vi.doMock('../lib/event', async () => ({
   markParticipants: mockMarkParticipants,
 }))
 
-// lib/payment reads the stored row the entrant's patch is built from; the real sender stores what it sent.
+// lib/payments/payment.ts reads the stored row the entrant's patch is built from; the real sender stores what it sent.
 vi.doMock('../lib/repositories/registrationRepository', () => ({
   clearRegistrationEmailDeliveryStatus: vi.fn(),
   readEventRegistrations: mockReadEventRegistrations,

@@ -11,7 +11,7 @@ covers:
   - src/pages/admin/eventViewPage/RefundDialog.tsx
   - src/pages/admin/eventViewPage/DuplicatePayments.tsx
   - src/pages/admin/eventViewPage/refundDialog/**
-  - src/lambda/lib/payment.ts
+  - src/lambda/lib/payments/payment.ts
   - src/lambda/PaymentCreateFunction/**
   - src/lambda/GetDuplicatePaymentsFunction/**
   - src/lambda/RefundCreateFunction/**

@@ -37,7 +37,7 @@ import { cloneRegistrationPeople, normalizeRegistrationEmails } from './emailSup
 import { repairReadyRegistrationGroups, updateRegistrations } from './event'
 import { httpError } from './lambda'
 import { logger } from './log'
-import { publishParticipantPayments } from './payment'
+import { publishParticipantPayments } from './payments/payment'
 import {
   createRegistrationPatch,
   DEFAULT_REGISTRATION_EDIT_TOKEN_VERSION,

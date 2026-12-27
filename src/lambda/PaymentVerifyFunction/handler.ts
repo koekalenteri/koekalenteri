@@ -13,7 +13,7 @@ import {
   readCallbackTransaction,
   settleFailedTransaction,
   verifyParams,
-} from '../lib/payment'
+} from '../lib/payments/payment'
 import { getRegistration, getRegistrationEditToken } from '../lib/registration'
 
 /**

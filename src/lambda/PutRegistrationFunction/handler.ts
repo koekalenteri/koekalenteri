@@ -36,7 +36,7 @@ import {
 import { getLiveEvent } from '../lib/event'
 import { parseJSONWithFallback } from '../lib/json'
 import { httpError, isPatchRequest, lambda, response } from '../lib/lambda'
-import { participantResponse } from '../lib/payment'
+import { participantResponse } from '../lib/payments/payment'
 import {
   applyOwnerOverrides,
   assertEntryClass,

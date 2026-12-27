@@ -1,5 +1,5 @@
   # The settlements Paytrail has paid to a club whose report has been asked for: one row per
-  # settlement, with the state of the request. See src/lambda/lib/settlement.ts.
+  # settlement, with the state of the request. See src/lambda/lib/payments/settlement.ts.
   SettlementTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain

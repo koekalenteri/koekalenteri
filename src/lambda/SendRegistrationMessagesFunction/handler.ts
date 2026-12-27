@@ -7,7 +7,7 @@ import { getEvent, getStateFromTemplate, hideUnsetStartList, markParticipants } 
 import { assertEventOrganizerAccess } from '../lib/eventAuth'
 import { parseJSONWithFallback } from '../lib/json'
 import { httpError, lambda, response } from '../lib/lambda'
-import { publishParticipantPayments } from '../lib/payment'
+import { publishParticipantPayments } from '../lib/payments/payment'
 import {
   createRegistrationPatch,
   createSentRegistrationMessagesAudit,

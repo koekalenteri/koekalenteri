@@ -4,7 +4,7 @@ import type {
   PaymentItem,
   RefundItem,
   RefundPaymentResponse,
-} from '../../types'
+} from '../../../types'
 import type {
   CallbackUrl,
   CreatePaymentRequest,
@@ -15,13 +15,13 @@ import type {
   PaytrailSettlement,
   RefundRequest,
   SettlementReportRequest,
-} from '../types/paytrail'
+} from '../../types/paytrail'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { nanoid } from 'nanoid'
-import { currentFinnishTime } from '../../i18n/dates'
-import { keysOf } from '../../lib/typeGuards'
-import { logger } from './log'
-import { getPaytrailConfig } from './secrets'
+import { currentFinnishTime } from '../../../i18n/dates'
+import { keysOf } from '../../../lib/typeGuards'
+import { logger } from '../log'
+import { getPaytrailConfig } from '../secrets'
 
 /**
  * The browser tests point this at a local fake (KOE-396); everywhere else it is Paytrail. Read per

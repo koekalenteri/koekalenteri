@@ -40,7 +40,7 @@ class MockPaytrailError extends Error {
   }
 }
 
-// Tested with real Paytrail errors in lib/payment.test.ts; here the handler only has to write what it returns.
+// Tested with real Paytrail errors in lib/payments/payment.test.ts; here the handler only has to write what it returns.
 const mockRefundPaytrailErrorAudit = vi.fn<(error: MockPaytrailError) => AuditMessage>()
 
 vi.doMock('../lib/lambda', async () => ({
@@ -64,7 +64,7 @@ vi.doMock('../utils/proxyEvent', () => ({
   getApiHost: mockGetApiHost,
 }))
 
-vi.doMock('../lib/paytrail', () => ({
+vi.doMock('../lib/payments/paytrail', () => ({
   PaytrailError: MockPaytrailError,
   paytrail: { refundPayment: mockRefundPayment },
 }))
@@ -103,7 +103,7 @@ vi.doMock('nanoid', () => ({
   nanoid: mockNanoid,
 }))
 
-vi.doMock('../lib/payment', () => ({
+vi.doMock('../lib/payments/payment', () => ({
   refundPaytrailErrorAudit: mockRefundPaytrailErrorAudit,
 }))
 

@@ -1,7 +1,7 @@
 import type { PaymentReport } from '../../types'
 import { lambda, response } from '../lib/lambda'
 import { authorizeOrganizer } from '../lib/organizerAuth'
-import { getPaymentReport } from '../lib/paymentReport'
+import { getPaymentReport } from '../lib/payments/paymentReport'
 
 /**
  * A club's payments and refunds of one month, for its bookkeeping (KOE-1527):
