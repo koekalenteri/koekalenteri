@@ -459,8 +459,8 @@ and say which part of the aim the change serves when it adds something new.
   It fails on a table the code uses without a policy for that action, naming the function, the
   action, the table (or the index, for a query on one) and the call chain, like this one from PutEvent with its registration read policy taken out:
   `PutEventFunction Query on EventRegistrationTable without a policy:
-  src/lambda/lib/repositories/registrationRepository.ts:43 (putEventLambda > findKcGuidLock >
-  readEventRegistrations)`. It also fails on an excess grant, a read or write class on a table the code never touches (`PutJudgeFunction may read JudgeTable but
+  src/lambda/lib/repositories/registrationRepository.ts:43 (putEventLambda > saveEventRequest >
+  findKcGuidLock > readEventRegistrations)`. It also fails on an excess grant, a read or write class on a table the code never touches (`PutJudgeFunction may read JudgeTable but
   never does`): fix the template, not the test. Note that SAM's `DynamoDBWritePolicy` has no
   DeleteItem and no ConditionCheckItem; a delete or a transaction condition needs
   `DynamoDBCrudPolicy`, and the excess test accepts the crud grant's read class on such a table
@@ -593,8 +593,8 @@ time instead of fixing it in a second commit.
 - **Cognitive complexity (S3776)** is the single most common finding. A handler that decides
   *and* does I/O *and* merges, all nested in one loop, will trip it. Split the decision out of
   the loop: name the classification (`classifySubmission`), then let the loop only write.
-  Real examples: `putEventResults`, `putEventLambda`, `buildStatsRecords`, `useWebSocket`,
-  `http.ts` retry, `refundCreate`, `putRegistrationGroups`, `getEventProgress`.
+  Real examples: `putEventResults`, `saveEventRequest`, `buildStatsRecords`, `useWebSocket`,
+  `http.ts` retry, `refundCreate`, `moveRegistrationGroups`, `getEventProgress`.
 - **Nested ternaries.** Never chain `a ? x : b ? y : z`. Use `let` plus `if` / `else if`, or lift
   the chain into a named function (`getTemporalPhaseIndex`, `getEntryPhaseLabel`).
 - **Repeated subexpressions.** If the same `x ?? (y ? a : b)` appears twice, bind it to a const
