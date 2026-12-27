@@ -349,10 +349,11 @@ describe('EventForm', () => {
       eventType: 'NOWT',
       state: 'confirmed',
     }
-    const marked = (title: string) =>
-      !!within(screen.getByRole('button', { name: title }).parentElement as HTMLElement).queryByText(
-        'validation.event.errors'
-      )
+    const marked = (title: string) => {
+      const section = screen.getByRole('button', { name: title }).parentElement
+      if (!section) throw new Error(`Section ${title} not found`)
+      return within(section).queryByText('validation.event.errors') !== null
+    }
 
     it.each<[string, Partial<DogEvent>, { classes: boolean; entry: boolean }]>([
       ['nothing', {}, { classes: false, entry: false }],

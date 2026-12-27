@@ -92,6 +92,69 @@ describe('ClassesSection', () => {
     expect(screen.getByText('validation.event.errors')).toBeInTheDocument()
   })
 
+  // KOE-1788: the groups and the places are edited here, and what is chosen reaches the form.
+  describe('the groups', () => {
+    const date = newEventStartDate
+    const nomeB: PartialEvent = {
+      ...unofficial,
+      classes: [
+        { class: 'ALO', date, groups: ['ap', 'ip'] },
+        { class: 'AVO', date, groups: ['ap', 'ip'] },
+      ],
+      eventType: 'NOME-B',
+    }
+    const nou: PartialEvent = {
+      ...unofficial,
+      classes: [],
+      dates: [
+        { date, time: 'ap' },
+        { date, time: 'ip' },
+      ],
+      eventType: 'NOU',
+    }
+    const pickers = () => screen.getAllByRole('combobox', { name: 'registration.dates' })
+    const renderGroups = (event: PartialEvent, disabled?: boolean) => {
+      const onChange = vi.fn()
+      const { user } = renderComponent({ disabled, event, eventTypeClasses: EVENT_TYPE_CLASSES, onChange, open: true })
+      return { onChange, user }
+    }
+
+    it('taken from a class are gone from that class alone', async () => {
+      const { onChange, user } = renderGroups(nomeB)
+
+      await user.click(pickers()[1])
+      await user.click(screen.getByRole('option', { name: /registration\.timeLong\.ip/ }))
+
+      expect(onChange).toHaveBeenLastCalledWith({
+        classes: [
+          { class: 'ALO', date, groups: ['ap', 'ip'] },
+          { class: 'AVO', date, groups: ['ap'] },
+        ],
+      })
+    })
+
+    it('taken from a day of a trial without classes are gone from the day', async () => {
+      const { onChange, user } = renderGroups(nou)
+
+      await user.click(pickers()[0])
+      await user.click(screen.getByRole('option', { name: /registration\.timeLong\.ip/ }))
+
+      expect(onChange).toHaveBeenLastCalledWith({ classes: [], dates: [{ date, time: 'ap' }] })
+    })
+
+    it.each([
+      ['with classes', nomeB, 2],
+      ['without classes', nou, 1],
+    ])('and the places cannot be edited on a disabled form of a trial %s', (_name, event, count) => {
+      renderGroups(event, true)
+
+      expect(pickers()).toHaveLength(count)
+      for (const picker of pickers()) expect(picker).toBeDisabled()
+      expect(screen.getByRole('textbox', { name: 'event.placesEditor.title' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'event.placesEditor.total' })).toBeDisabled()
+    })
+  })
+
   // KOE-808: a class dated outside the trial's days moves to its nearest day, and the secretary is told,
   // whether or not the section is open. The days are keys (KOE-1547), clamped as text.
   it.each([true, false])(
