@@ -75,6 +75,20 @@ describe('putRegistrationGroupsLambda', () => {
     })
   })
 
+  it('hands on everything a move may carry', async () => {
+    const full = {
+      ...move,
+      beforeId: 'dog-b',
+      cancelReason: 'dog-heat',
+      group: { date: trial.startDate, key: `${trial.startDate}-ap`, time: 'ap' },
+    }
+
+    const res = await send([full])
+
+    expect(res.statusCode).toBe(200)
+    expect(mockMoveRegistrationGroups).toHaveBeenCalledWith(expect.objectContaining({ moves: [full] }))
+  })
+
   describe('in the dev stage', () => {
     const { stageName } = CONFIG
     beforeEach(() => {

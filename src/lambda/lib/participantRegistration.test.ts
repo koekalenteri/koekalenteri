@@ -24,6 +24,7 @@ import {
 import { addDays, dayEnd, dayStart, TIME_ZONE } from '../../lib/day'
 import { isPatchOperationRequest } from '../../lib/patch'
 import { GROUP_KEY_RESERVE, registrationActor } from '../../lib/registration'
+import { registrationBodySchema } from '../../lib/schema/registration'
 import { patchMerge } from '../../lib/utils'
 import { finnishDayOf, legacyDayValue } from '../../test-utils/finnishDays'
 import { CONFIG } from '../config'
@@ -31,6 +32,7 @@ import { ISO8601DateTimeRE } from '../test-utils/constants'
 import { storedRegistrationJson } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
 import { httpError, LambdaError } from './lambda'
+import { validateBody } from './request'
 
 const mockSES = {
   send: vi.fn(),
@@ -159,7 +161,7 @@ interface Answer {
 
 /**
  * A request's body, operations or a registration, taken through both steps as PutRegistration takes
- * it: only one with an id has a stored row.
+ * it, its shape checked: only one with an id has a stored row.
  */
 const save = async (message: object): Promise<Answer> => {
   const body: Patch<JsonRegistration> = JSON.parse(JSON.stringify(message))
@@ -167,6 +169,7 @@ const save = async (message: object): Promise<Answer> => {
   const id = body.id ?? ''
   const stored = id ? existing : undefined
   try {
+    validateBody(registrationBodySchema, body)
     const request = isPatchOperationRequest(body)
       ? participantRegistrationRequest({ eventId, id }, { eventId, id, operations: body.operations }, stored)
       : participantRegistrationRequest(
@@ -1845,6 +1848,18 @@ describe('participantRegistration', () => {
         expect(mockSES.send).toHaveBeenCalledWith(
           expect.objectContaining({ TemplateData: expect.stringContaining(`"teamName":"${teamName}"`) })
         )
+      })
+
+      // The value of an operation is not in the body's shape, so the save itself has to refuse it.
+      it('refuses an operation that writes a team that is not a named object', async () => {
+        asking(true)
+        existing = structuredClone(stored)
+
+        const res = await save(operating({ path: ['teamEntry'], type: 'CHANGE', value: 'Nuuskut' }))
+
+        expect(res.outcome).toBe(400)
+        expect(res.refusal).toMatchObject({ error: 'invalidTeamEntry', reason: 'invalid' })
+        expect(mockPatchRegistration).not.toHaveBeenCalled()
       })
 
       it('stores the entry without the first-team mark where the event no longer asks for a team', async () => {
