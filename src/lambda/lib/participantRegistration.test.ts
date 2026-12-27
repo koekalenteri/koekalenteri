@@ -1308,7 +1308,7 @@ describe('participantRegistration', () => {
       invitationAttachmentSent: 'sent-attachment',
       messagesSent: { invitation: true, picked: true },
     })
-    const patch = (fields: Partial<JsonRegistration>) => ({
+    const patch = (fields: object) => ({
       eventId: registrationWithStaticDates.eventId,
       id: registrationWithStaticDates.id,
       ...fields,
@@ -1362,6 +1362,16 @@ describe('participantRegistration', () => {
         existingJson(),
         expect.objectContaining({ confirmed: true })
       )
+    })
+
+    // The save normalizes the stored addresses by itself, and that is no edit of the participant's.
+    it('saves a confirmation sent as operations of a row whose stored addresses are not normalized', async () => {
+      const handler = { ...registrationWithStaticDates.handler, email: ' Handler@Example.com' }
+      existing = storedRegistrationJson({ ...existingJson(), handler })
+
+      const res = await save(patch({ operations: [{ path: ['confirmed'], type: 'CREATE', value: true }] }))
+
+      expect(res.outcome).toBe('saved')
     })
 
     it('refuses an edit sent as the whole registration with 410', async () => {
@@ -2471,6 +2481,106 @@ describe('participantRegistration', () => {
         })
 
         expectSaved(res, { cancelled: true, cancelReason: 'sick' })
+      })
+    })
+
+    // The participant's form sends its edits as operations, and they are held to the restriction as a whole
+    // registration is. What answers the trial, not the entry, passes whatever the entry says (KOE-1789).
+    describe('an entry restriction and a request sent as operations (KOE-1789)', () => {
+      const unpaid = unpaidRegistrationWithStaticDates
+      const member = { ...unpaid, owner: { ...unpaid.owner, membership: true } }
+      const change = (path: string[], value: unknown) => ({ path, type: 'CHANGE', value })
+      const create = (path: string[], value: unknown) => ({ path, type: 'CREATE', value })
+      const cancel = [create(['cancelled'], true), create(['cancelReason'], 'sick')]
+      const dropMembership = change(['owner', 'membership'], false)
+
+      const sendOperations = (stored: object, restrictions: string[], operations: object[]) => {
+        confirmedEvent = { ...JSON.parse(JSON.stringify(eventWithStaticDates)), restrictions }
+        existing = storedRegistrationJson(stored)
+        return save({ eventId: existing.eventId, id: existing.id, operations })
+      }
+
+      it.each<[string, object, string[], object[]]>([
+        ['dropping the membership', member, ['member'], [dropMembership]],
+        [
+          'changing the dog to a breed not taken',
+          { ...unpaid, dog: { ...unpaid.dog, breedCode: '122' } },
+          ['122'],
+          [change(['dog', 'breedCode'], '110')],
+        ],
+        ['the notes of an entry that never met it', unpaid, ['member'], [change(['notes'], 'changed')]],
+        ['a cancellation that edits the notes too', unpaid, ['member'], [...cancel, change(['notes'], 'changed')]],
+        [
+          'a confirmation that drops the membership too',
+          member,
+          ['member'],
+          [create(['confirmed'], true), dropMembership],
+        ],
+      ])('refuses %s with 400', async (_label, stored, restrictions, operations) => {
+        entryOpen()
+
+        const res = await sendOperations(stored, restrictions, operations)
+
+        expect(res.outcome).toBe(400)
+        expect(res.refusal).toMatchObject({ message: expect.stringContaining('restricted to members or named breeds') })
+        expect(mockPatchRegistration).not.toHaveBeenCalled()
+      })
+
+      it.each<[string, object, string[], object[], object]>([
+        [
+          'the notes of an entry that meets it',
+          member,
+          ['member'],
+          [change(['notes'], 'changed')],
+          { notes: 'changed' },
+        ],
+        [
+          'dropping the membership of a breed taken',
+          { ...member, dog: { ...member.dog, breedCode: '122' } },
+          ['member', '122'],
+          [dropMembership],
+          { owner: expect.objectContaining({ membership: false }) },
+        ],
+        [
+          'the edit that meets it at last',
+          unpaid,
+          ['member'],
+          [change(['owner', 'membership'], true)],
+          { owner: expect.objectContaining({ membership: true }) },
+        ],
+        [
+          'the notes of a paid entry on a members-only trial, its memberships locked',
+          paid,
+          ['member'],
+          [change(['notes'], 'changed')],
+          { notes: 'changed' },
+        ],
+      ])('saves %s', async (_label, stored, restrictions, operations, fields) => {
+        entryOpen()
+
+        expectSaved(await sendOperations(stored, restrictions, operations), fields)
+      })
+
+      // The save writes over these fields of the row by itself, and that is no edit of the participant's.
+      const unnormalized = { ...picked, owner: { ...picked.owner, email: ' Owner@Example.com' } }
+      const handlerNotOwner = { ...picked, ownerHandles: true }
+      const teamFrom220 = { ...picked, teamEntry: { name: 'Team', primary: true } }
+
+      describe.each([
+        ['an entry that does not meet it', picked],
+        ['such an entry whose stored addresses are not normalized', unnormalized],
+        ['such an entry whose stored handler is not the owner who handles', handlerNotOwner],
+        ['such an entry whose stored team has more than its name (KOE-1759)', teamFrom220],
+      ])('%s', (_label, stored) => {
+        it.each<[string, object[], object]>([
+          ['the cancellation', cancel, { cancelled: true, cancelReason: 'sick' }],
+          ['the confirmation of the place', [create(['confirmed'], true)], { confirmed: true }],
+          ['the reading of the invitation', [create(['invitationRead'], true)], { invitationRead: true }],
+        ])('saves %s', async (_response, operations, fields) => {
+          entryOpen()
+
+          expectSaved(await sendOperations(stored, ['member'], operations), fields)
+        })
       })
     })
 
