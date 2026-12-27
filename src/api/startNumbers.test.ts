@@ -13,13 +13,13 @@ test('getClassStartNumbers reads the days of the trial and the placements as key
   fetchMock.mockResponseOnce(
     JSON.stringify({
       event: {
-        classes: [{ class: 'ALO', date: '2026-09-11T21:00:00.000Z' }],
-        endDate: '2026-09-11T21:00:00.000Z',
+        classes: [{ class: 'ALO', date: '2026-09-12' }],
+        endDate: '2026-09-12',
         eventType: 'NOME-B',
         id: 'e1',
         location: 'Tampere',
         name: 'Syyskoe',
-        startDate: '2026-09-11T21:00:00.000Z',
+        startDate: '2026-09-12',
       },
       eventClass: 'ALO',
       registrations: [
@@ -27,9 +27,9 @@ test('getClassStartNumbers reads the days of the trial and the placements as key
           class: 'ALO',
           dog: { name: 'Hukka', regNo: 'FI1/20' },
           eventType: 'NOME-B',
-          group: { date: '2026-09-11T21:00:00.000Z', key: '2026-09-12-ap', number: 3, time: 'ap' },
+          group: { date: '2026-09-12', key: '2026-09-12-ap', number: 3, time: 'ap' },
           id: 'r1',
-          startGroup: { date: '2026-09-11T21:00:00.000Z', key: '2026-09-12-ap', number: 1, time: 'ap' },
+          startGroup: { date: '2026-09-12', key: '2026-09-12-ap', number: 1, time: 'ap' },
         },
       ],
       reserved: [{ eventClass: 'AVO', number: 2 }],
@@ -54,7 +54,7 @@ test('putClassStartNumbers answers with the frozen placements on their day keys,
   fetchMock.mockResponseOnce(
     JSON.stringify({
       patches: [
-        { id: 'r1', startGroup: { date: '2026-09-11T21:00:00.000Z', key: '2026-09-12-ap', number: 1, time: 'ap' } },
+        { id: 'r1', startGroup: { date: '2026-09-12', key: '2026-09-12-ap', number: 1, time: 'ap' } },
         { id: 'r2', startGroup: null },
       ],
     })

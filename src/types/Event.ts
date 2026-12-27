@@ -439,7 +439,7 @@ export type JsonLinkedEvent = Pick<
   | 'ownClasses'
   | 'exerciseScoring'
 >
-export type LinkedEvent = Pick<
+type LinkedEvent = Pick<
   PublicDogEvent,
   | 'id'
   | 'eventType'
@@ -490,7 +490,7 @@ export interface JsonClassStartNumberDog {
   /** The frozen placement, once the draw has been entered or the numbers published. */
   startGroup?: JsonRegistrationGroup
 }
-export type ClassStartNumberDog = Omit<JsonClassStartNumberDog, 'group' | 'startGroup'> & {
+type ClassStartNumberDog = Omit<JsonClassStartNumberDog, 'group' | 'startGroup'> & {
   group?: RegistrationGroup
   startGroup?: RegistrationGroup
 }
@@ -529,7 +529,7 @@ export type ClassStartNumbers = {
 }
 
 /** What a start number save changed: the dog's frozen placement, or null where a cancelled holder yielded it. */
-export interface JsonStartNumberPatch {
+interface JsonStartNumberPatch {
   id: string
   startGroup?: JsonRegistrationGroup | null
 }
@@ -664,7 +664,7 @@ export type JsonKcState = {
 }
 export type KcState = Replace<JsonKcState, 'readAt', Date>
 
-/** A trial as Kennelliitto lists it, as the kcId search answers: its days as ISO timestamps. */
+/** A trial as Kennelliitto lists it, as the kcId search answers. */
 export type EventKcIdChoice = {
   classes: string[]
   contactInfo?: NonNullable<JsonDogEvent['contactInfo']>

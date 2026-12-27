@@ -104,7 +104,7 @@
                       "!date-fns/formatDistanceToNow", "!date-fns/formatDistanceToNowStrict",
                       "!date-fns/formatDuration", "!date-fns/locale/**"
                     ],
-                    "message": "A calendar day is a DayKey, and its conversions live in src/lib/day.ts: dayOf, dayStart, dayEnd, addDays, daysBetween, eachDay, shiftDays (KOE-1545). date-fns calendar functions (isSameDay, startOfDay, addDays, nextSaturday, subWeeks, ...) read the day in the machine's zone, and format and parseISO do the same with day tokens and day keys: format a moment with formatDate (src/i18n/dates.ts), read a day key with dayStart after isDayKey. Only instant functions are allowed here (isValid, isAfter, differenceInMinutes, formatDistanceToNowStrict, lightFormat of a build time, ...). A line that must keep a calendar call carries a biome-ignore with the reason and the issue that moves it."
+                    "message": "A calendar day is a DayKey, and its conversions live in src/lib/day.ts: dayOf, dayStart, dayEnd, addDays, daysBetween, eachDay (KOE-1545). date-fns calendar functions (isSameDay, startOfDay, addDays, nextSaturday, subWeeks, ...) read the day in the machine's zone, and format and parseISO do the same with day tokens and day keys: format a moment with formatDate (src/i18n/dates.ts), read a day key with dayStart after isDayKey. Only instant functions are allowed here (isValid, isAfter, differenceInMinutes, formatDistanceToNowStrict, lightFormat of a build time, ...). A line that must keep a calendar call carries a biome-ignore with the reason and the issue that moves it."
                   }
                 ]
               }
@@ -153,7 +153,7 @@
                       "!date-fns/formatDistanceToNow", "!date-fns/formatDistanceToNowStrict",
                       "!date-fns/formatDuration", "!date-fns/locale/**"
                     ],
-                    "message": "A calendar day is a DayKey, and its conversions live in src/lib/day.ts: dayOf, dayStart, dayEnd, addDays, daysBetween, eachDay, shiftDays (KOE-1545). date-fns calendar functions (isSameDay, startOfDay, addDays, nextSaturday, subWeeks, ...) read the day in the machine's zone, and format and parseISO do the same with day tokens and day keys: format a moment with formatDate (src/i18n/dates.ts), read a day key with dayStart after isDayKey. Only instant functions are allowed here (isValid, isAfter, differenceInMinutes, formatDistanceToNowStrict, lightFormat of a build time, ...). A line that must keep a calendar call carries a biome-ignore with the reason and the issue that moves it."
+                    "message": "A calendar day is a DayKey, and its conversions live in src/lib/day.ts: dayOf, dayStart, dayEnd, addDays, daysBetween, eachDay (KOE-1545). date-fns calendar functions (isSameDay, startOfDay, addDays, nextSaturday, subWeeks, ...) read the day in the machine's zone, and format and parseISO do the same with day tokens and day keys: format a moment with formatDate (src/i18n/dates.ts), read a day key with dayStart after isDayKey. Only instant functions are allowed here (isValid, isAfter, differenceInMinutes, formatDistanceToNowStrict, lightFormat of a build time, ...). A line that must keep a calendar call carries a biome-ignore with the reason and the issue that moves it."
                   }
                 ]
               }
@@ -235,7 +235,7 @@
                       "!date-fns/formatDistanceToNow", "!date-fns/formatDistanceToNowStrict",
                       "!date-fns/formatDuration", "!date-fns/format", "!date-fns/parseISO", "!date-fns/locale/**"
                     ],
-                    "message": "A calendar day is a DayKey, and its conversions live in src/lib/day.ts: dayOf, dayStart, dayEnd, addDays, daysBetween, eachDay, shiftDays (KOE-1545). date-fns calendar functions (isSameDay, startOfDay, addDays, nextSaturday, subWeeks, ...) read the day in the machine's zone, and format and parseISO do the same with day tokens and day keys: format a moment with formatDate (src/i18n/dates.ts), read a day key with dayStart after isDayKey. Only instant functions are allowed here (isValid, isAfter, differenceInMinutes, formatDistanceToNowStrict, lightFormat of a build time, ...). A line that must keep a calendar call carries a biome-ignore with the reason and the issue that moves it."
+                    "message": "A calendar day is a DayKey, and its conversions live in src/lib/day.ts: dayOf, dayStart, dayEnd, addDays, daysBetween, eachDay (KOE-1545). date-fns calendar functions (isSameDay, startOfDay, addDays, nextSaturday, subWeeks, ...) read the day in the machine's zone, and format and parseISO do the same with day tokens and day keys: format a moment with formatDate (src/i18n/dates.ts), read a day key with dayStart after isDayKey. Only instant functions are allowed here (isValid, isAfter, differenceInMinutes, formatDistanceToNowStrict, lightFormat of a build time, ...). A line that must keep a calendar call carries a biome-ignore with the reason and the issue that moves it."
                   }
                 ]
               }

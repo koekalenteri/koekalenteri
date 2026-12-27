@@ -19,7 +19,6 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { breedAbbreviation, koiranetUrl } from '@/lib/dog'
 import {
-  eventDayKey,
   formatTypeOf,
   getEventStateForClass,
   isEventOngoing,
@@ -274,7 +273,7 @@ export function useClassEntrySelectionColumns(
   const drawnDates = useMemo(() => {
     const keys = new Set<string>()
     for (const reg of registrations) {
-      if (!reg.cancelled && reg.startGroup?.date) keys.add(eventDayKey(reg.startGroup.date))
+      if (!reg.cancelled && reg.startGroup?.date) keys.add(reg.startGroup.date)
     }
     return keys
   }, [registrations])
@@ -324,10 +323,7 @@ export function useClassEntrySelectionColumns(
           if (!n) return ''
           if (!Number.isInteger(n)) return <CircularProgress size={10} thickness={5} />
           const pending =
-            !p.row.startGroup &&
-            !p.row.cancelled &&
-            p.row.group?.date != null &&
-            drawnDates.has(eventDayKey(p.row.group.date))
+            !p.row.startGroup && !p.row.cancelled && p.row.group?.date != null && drawnDates.has(p.row.group.date)
           if (!pending) return `${n}`
           return (
             <Tooltip title={t('startList.numberPending')}>

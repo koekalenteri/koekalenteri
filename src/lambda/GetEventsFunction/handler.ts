@@ -6,9 +6,8 @@ import { lambda, response } from '../lib/lambda'
 import { readPublicSeasonEvents } from '../lib/repositories/eventRepository'
 
 /**
- * Whether the event's days meet the range's, compared as Finnish days: the stored days are keys, or
- * instants on a row not yet migrated (KOE-1547). A row whose start has no day is left in, as the
- * season query that found it.
+ * Whether the event's days meet the range's, compared as Finnish days. A row whose start has no day is
+ * left in, as the season query that found it.
  */
 function inRequestedRange(item: Pick<JsonDogEvent, 'startDate' | 'endDate'>, start?: Date, end?: Date) {
   const eventStart = storedDayKey(item.startDate)

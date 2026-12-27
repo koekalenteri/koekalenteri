@@ -563,7 +563,7 @@ describe('useWebSocket', () => {
             {
               class: 'ALO',
               dog: { name: 'Aapo', regNo: 'REG1' },
-              group: { date: '2026-09-11T21:00:00.000Z', key: 'ALO', number: 1 },
+              group: { date: '2026-09-12', key: 'ALO', number: 1 },
             },
           ],
           scope: 'public:start-list',
@@ -954,10 +954,10 @@ describe('useWebSocket', () => {
         data: JSON.stringify({
           // A description the secretary typed, and a published-days list of day keys: strings, as written.
           description: '2024-05-01',
-          endDate: '2026-03-14T22:00:00.000Z',
+          endDate: '2026-03-15',
           eventId: 'event-1',
           scope: 'admin:event-patch',
-          startDate: '2026-03-09T22:00:00.000Z',
+          startDate: '2026-03-10',
           startNumbersPublished: { ALO: ['2026-03-10'] },
         }),
       })
@@ -965,7 +965,6 @@ describe('useWebSocket', () => {
 
     await waitFor(() => {
       const updated = result.current[0]
-      // A row not yet migrated sends its Finnish midnights; the model holds their days.
       expect(updated?.startDate).toBe('2026-03-10')
       expect(updated?.endDate).toBe('2026-03-15')
       expect(updated?.description).toBe('2024-05-01')
@@ -1225,7 +1224,7 @@ describe('useWebSocket', () => {
           entries: 2,
           eventId: 'event-1',
           scope: 'public:event-patch',
-          startDate: '2026-03-09T22:00:00.000Z',
+          startDate: '2026-03-10',
         }),
       })
     })

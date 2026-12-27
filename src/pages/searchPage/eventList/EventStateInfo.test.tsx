@@ -4,11 +4,12 @@ import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { addDays } from 'date-fns'
 import { MemoryRouter } from 'react-router'
 import { eventWithStaticDates } from '@/__mockData__/events'
 import theme from '@/assets/Theme'
 import { locales } from '@/i18n'
+import { addDays } from '@/lib/day'
+import { finnishDayOf } from '@/test-utils/finnishDays'
 import { EventStateInfo } from './EventStateInfo'
 
 function Wrapper({ children }: { readonly children: ReactNode }) {
@@ -28,7 +29,7 @@ type StateInfoEvent = ComponentProps<typeof EventStateInfo>['event']
  * the flags alone decide the row. The dates count from today, so the fixture never ages into the past.
  */
 const eventOf = (fields: Partial<StateInfoEvent>): StateInfoEvent => {
-  const startDate = addDays(new Date(), 30)
+  const startDate = addDays(finnishDayOf(new Date()), 30)
   return {
     classes: [],
     endDate: addDays(startDate, 1),

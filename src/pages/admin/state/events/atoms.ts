@@ -1,7 +1,7 @@
 import type { GridColumnVisibilityModel } from '@mui/x-data-grid'
 import type { DogEvent, JsonDogEvent } from '@/types'
 import { newEventDates } from '@/lib/event'
-import { toDogEvent } from '@/lib/wire'
+import { toStoredDogEvent } from '@/lib/wire'
 import { atomWithLocalStorage } from '@/pages/state/storage'
 
 export { adminEventsRemoteAtom as adminEventsAtom } from './remoteAtoms'
@@ -21,7 +21,7 @@ export const adminNewEventAtom = atomWithLocalStorage<DogEvent, JsonDogEvent>(
     startListPublished: false,
     state: 'draft',
   } as unknown as DogEvent,
-  { revive: toDogEvent }
+  { revive: toStoredDogEvent }
 )
 export const adminShowFinishedEventsAtom = atomWithLocalStorage('adminShowFinishedEvents', false)
 export const adminEventFilterTextAtom = atomWithLocalStorage('adminEventFilterText', '')

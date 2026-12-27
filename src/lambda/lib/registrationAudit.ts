@@ -13,8 +13,8 @@ import type {
 import { formatDate } from '../../i18n/dates'
 import { getFixedT } from '../../i18n/lambda'
 import { getCostSegmentName, getCostSegmentNameOptions } from '../../lib/cost'
-import { calendarDayOf, TIME_ZONE } from '../../lib/day'
 import { getChangedTopLevelKeys } from '../../lib/diff'
+import { storedDayKey } from '../../lib/event'
 import { getRegistrationOwners, getSelectedAdditionalCosts, resolveOwnerSelection } from '../../lib/registration'
 import { logger } from './log'
 
@@ -82,8 +82,8 @@ const breederLines = (breeder: Partial<RegistrationBreeder> | undefined, t: Tran
   breeder ? [[t('contact.name'), breeder.name ?? '']] : []
 
 /** A stored dog date as the trail prints it; nothing for one with no day, as Kennelliitto's empty date (KOE-1548). */
-const dayText = (value: unknown) => {
-  const day = calendarDayOf(value, TIME_ZONE)
+const dayText = (value: string | undefined) => {
+  const day = storedDayKey(value)
   return day ? formatDate(day, 'd.M.yyyy') : ''
 }
 

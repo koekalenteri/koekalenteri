@@ -3,7 +3,6 @@ import type { KLIntegraatioConfig } from '../types/KLIntegraatio'
 import { createHash } from 'node:crypto'
 import { onTestFinished, vi } from 'vitest'
 import { isResultsLocked } from '../../lib/kennelliittoResults'
-import { legacyDayValue } from '../../test-utils/finnishDays'
 import { asJsonConfirmedEvent, asJsonRegistration } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
 import KLIntegraatio from './KLIntegraatio'
@@ -262,7 +261,7 @@ const dog = (id: string, regNo: string, result?: string, fields: Partial<JsonReg
     eventResult: result
       ? { judge: chief, result, updatedAt: '2026-09-26T09:00:00.000Z', updatedBy: 'Sihteeri' }
       : undefined,
-    group: { date: legacyDayValue('2026-09-25T21:00:00.000Z'), key: '2026-09-26-ap', number: 1 },
+    group: { date: '2026-09-26', key: '2026-09-26-ap', number: 1 },
     id,
     state: 'ready',
     ...fields,
@@ -1583,8 +1582,8 @@ describe('kennelliittoResults', () => {
     it('ranks a dog moved after the start list was frozen among the dogs of its frozen day, and sends it for that day', async () => {
       // Moved to the second day in the working order, while its published number stands on the first: it runs
       // on the first, so it ranks among the first day's dogs and is sent for that day, not the other way round.
-      const moved = { date: legacyDayValue('2026-09-26T21:00:00.000Z'), key: '2026-09-27-ap', number: 1 }
-      const frozen = { date: legacyDayValue('2026-09-25T21:00:00.000Z'), key: '2026-09-26-ap', number: 4 }
+      const moved = { date: '2026-09-27' as const, key: '2026-09-27-ap', number: 1 }
+      const frozen = { date: '2026-09-26' as const, key: '2026-09-26-ap', number: 4 }
       registrations = [
         ...registrations,
         nowtDog('moved', 'FI20006/20', 'ALO1', 80, { group: moved, startGroup: frozen }),
@@ -2306,7 +2305,7 @@ describe('kennelliittoResults', () => {
   describe('a dog moved to another day after its result was sent', () => {
     const moved = async () => {
       await sendKennelliittoResults(ctx(), ['d1'], { force: false })
-      registrations[0].group = { date: legacyDayValue('2026-09-26T21:00:00.000Z'), key: '2026-09-27-ap', number: 1 }
+      registrations[0].group = { date: '2026-09-27', key: '2026-09-27-ap', number: 1 }
       now = Date.parse('2026-09-28T10:00:00.000Z')
       calls = []
     }

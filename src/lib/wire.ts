@@ -1,26 +1,17 @@
 import type {
   AuditRecord,
-  ClassStartNumberDog,
-  ClassStartNumbers,
   CollectionResponse,
-  DayKey,
   Dog,
   DogEvent,
   DuplicatePaymentEntry,
   EmailTemplate,
-  EventClass,
-  EventKcIdChoice,
   EventResult,
   EventResultConflict,
   EventResultsResponse,
   EventResultTask,
-  EventStation,
-  EventStatsItem,
   EventType,
   InvitationAttachmentVersion,
   JsonAuditRecord,
-  JsonClassStartNumberDog,
-  JsonClassStartNumbers,
   JsonDog,
   JsonDogEvent,
   JsonDuplicatePaymentEntry,
@@ -29,26 +20,20 @@ import type {
   JsonEventResultConflict,
   JsonEventResultsResponse,
   JsonEventResultTask,
-  JsonEventStatsItem,
   JsonEventType,
   JsonInvitationAttachmentVersion,
   JsonKcResult,
   JsonKcState,
   JsonLastEmail,
-  JsonLinkedEvent,
   JsonManualTestResult,
   JsonPublicDog,
   JsonPublicDogEvent,
   JsonPublicRegistration,
-  JsonPublicRegistrationGroup,
   JsonPublicStationTurn,
   JsonQualifyingResult,
   JsonRefundRegistration,
   JsonRegistration,
-  JsonRegistrationDate,
-  JsonRegistrationGroup,
   JsonRegistrationTransaction,
-  JsonStartNumberPatch,
   JsonStationEntry,
   JsonStationEntryConflict,
   JsonStationEntryDog,
@@ -61,24 +46,18 @@ import type {
   JsonStoredEventResult,
   JsonTestResult,
   JsonUser,
-  KcEventInfo,
   KcResult,
   KcState,
   LastEmail,
-  LinkedEvent,
   ManualTestResult,
   Patch,
   PublicDog,
   PublicDogEvent,
   PublicRegistration,
-  PublicRegistrationGroup,
   PublicStationTurn,
   QualifyingResult,
   RefundRegistration,
   Registration,
-  RegistrationDate,
-  RegistrationGroup,
-  StartNumberPatch,
   StationEntry,
   StationEntryConflict,
   StationEntryDog,
@@ -93,15 +72,16 @@ import type {
   Transaction,
   User,
 } from '../types'
-import { calendarDayOf, legacyStoredEventDay, localCalendarDayOf, TIME_ZONE } from './day'
+import { localCalendarDayOf } from './day'
+import { storedDayKey } from './event'
+import { legacyEventDay, rekeyDogDays, rekeyEventDays, rekeyRegistrationDays } from './storedDays'
 
 /**
  * The boundary between what crosses the wire (an API response, a WebSocket message, a value read
  * back from browser storage) and the browser model (KOE-1546). On the wire every instant and every
- * day is a string; in the model the named instants are `Date`s and the days day keys, each read by
- * its rule (KOE-1547). A converter per type makes them so,
- * from the field's name, never from what a value looks like: a cancellation reason the entrant typed
- * as "2024-05-01" stays the text it is.
+ * day is a string; in the model the named instants are `Date`s and the days the day keys they came as
+ * (KOE-1547). A converter per type makes them so, from the field's name, never from what a value looks
+ * like: a cancellation reason the entrant typed as "2024-05-01" stays the text it is.
  *
  * Which fields a converter must name is checked by the compiler: `Spec` lists every key of the model
  * whose type holds a `Date` anywhere, so a converter that forgets one does not compile, and the wire
@@ -130,8 +110,8 @@ type Rule<JV, MV> = (value: JV) => MV
 /**
  * A converter's field list: one rule for every key of the model that holds a `Date`, typed from the
  * wire value to the model value. A key missing from the list is a type error. Another key may have a
- * rule too, typed the same way, where the model reads its wire value differently: a dog's dates are
- * day keys read from the forms they were stored in (KOE-1548), and may read as none.
+ * rule too, typed the same way, where the model reads its wire value differently: a result without a day
+ * is stored with an empty date, which the model holds as none (KOE-1548).
  */
 type Spec<J extends object, M extends object> = {
   [K in DateKeys<M>]-?: K extends keyof J ? Rule<NonNullable<J[K]>, NonNullable<M[K]>> : never
@@ -177,15 +157,6 @@ const isPresent = (value: unknown): boolean => value !== undefined && value !== 
 
 /** An ISO instant as a `Date`. */
 export const timestamp = (value: string): Date => new Date(value)
-
-/**
- * An event's or an entry's day as the browser's model holds it: the day key the server sends
- * (KOE-1547). A row not yet migrated sends the instant it holds, and a cache or a draft this browser
- * stored before holds the Finnish midnight or end of day it was given: each is read as the day the
- * migration writes for it (`legacyStoredEventDay`), so the key a save sends back is that day, an hour-off
- * row's included. A value with no day stays as it came, and the readers take it for none.
- */
-const eventDay = <T extends string>(value: T): DayKey | T => legacyStoredEventDay(value, TIME_ZONE) ?? value
 
 /**
  * `converter<J, M>()(spec)`: the wire and model types first, the spec in a call of its own, so that
@@ -256,16 +227,6 @@ export const toTransaction = converter<JsonRegistrationTransaction, Transaction>
 
 export const toAuditRecord = converter<JsonAuditRecord, AuditRecord>()({ timestamp })
 
-export const toEventStatsItem = converter<JsonEventStatsItem, EventStatsItem>()({ date: eventDay })
-
-const toRegistrationDate = converter<JsonRegistrationDate, RegistrationDate>()({ date: eventDay })
-
-const toRegistrationGroup = converter<JsonRegistrationGroup, RegistrationGroup>()({ date: eventDay })
-
-const toPublicRegistrationGroup = converter<JsonPublicRegistrationGroup, PublicRegistrationGroup>()({
-  date: eventDay,
-})
-
 const toEventResultTask = converter<JsonEventResultTask, EventResultTask>()({ updatedAt: timestamp })
 
 const toEventResult = converter<JsonEventResult, EventResult>()({
@@ -287,63 +248,58 @@ const toLastEmail = converter<JsonLastEmail, LastEmail>()({ sentAt: timestamp })
 /** `day` is a day key and stays the string it is (KOE-1140). */
 const toKcResult = converter<JsonKcResult, KcResult>()({ at: timestamp })
 
-/** How a stored dog date (a day key, a zone-less stamp, an instant) is read as a day. */
-type CalendarDayRule = (value: string) => DayKey | undefined
+const toTestResult = converter<JsonTestResult, TestResult>()({ date: storedDayKey })
+const toQualifyingResult = converter<JsonQualifyingResult, QualifyingResult>()({ date: storedDayKey })
+export const toManualTestResult = converter<JsonManualTestResult, ManualTestResult>()({ date: storedDayKey })
 
-/**
- * The converters that hold a dog's dates, built on one reading of them (KOE-1548). The birth date and a
- * result's date are calendar days: a key, Kennelliitto's stamp without a zone, or an instant written
- * before they were keys. What the server sends reads an instant as its Finnish day, as the lambdas
- * decide on it; what this browser stored reads it as its local day, the day its picker showed.
+export const toDog = converter<JsonDog, Dog>()({
+  dob: storedDayKey,
+  refreshDate: timestamp,
+  results: arrayOf(toTestResult),
+})
+
+export const toRegistration = converter<JsonRegistration, Registration>()({
+  ...dbRecordRules,
+  dog: toDog,
+  eventResult: toEventResult,
+  invitationAttachmentUpdatedAt: timestamp,
+  kcResult: toKcResult,
+  // A message recorded before KOE-1454 is a finished sentence, kept as it was written.
+  lastEmail: (value) => (typeof value === 'string' ? value : toLastEmail(value)),
+  paidAt: timestamp,
+  qualifyingResults: arrayOf(toQualifyingResult),
+  refundAt: timestamp,
+  results: arrayOf(toManualTestResult),
+})
+
+// The start list's dog has no results and no refresh time (KOE-1489); only its birth day is read.
+const toPublicDog = converter<JsonPublicDog, PublicDog>()({ dob: storedDayKey })
+
+export const toPublicRegistration = converter<JsonPublicRegistration, PublicRegistration>()({ dog: toPublicDog })
+
+/*
+ * What this browser stored itself (a draft, the dog cache). It is not migrated, so it may hold the forms
+ * from before the day keys for as long as it lies there: its days are put into keys as it is read, by
+ * the walk the migrations use, and a save made from it sends keys. An event's or an entry's day is read
+ * by the migrations' rule. A dog's date is a picker's local midnight, and its day the one the picker
+ * showed (`localCalendarDayOf`).
  */
-const dogDateConverters = (calendarDay: CalendarDayRule) => {
-  const toTestResult = converter<JsonTestResult, TestResult>()({ date: calendarDay })
-  const toQualifyingResult = converter<JsonQualifyingResult, QualifyingResult>()({ date: calendarDay })
-  const toManualTestResult = converter<JsonManualTestResult, ManualTestResult>()({ date: calendarDay })
-  const toDog = converter<JsonDog, Dog>()({
-    dob: calendarDay,
-    refreshDate: timestamp,
-    results: arrayOf(toTestResult),
-  })
-  const toRegistration = converter<JsonRegistration, Registration>()({
-    ...dbRecordRules,
-    dates: arrayOf(toRegistrationDate),
-    dog: toDog,
-    eventResult: toEventResult,
-    group: toRegistrationGroup,
-    invitationAttachmentUpdatedAt: timestamp,
-    kcResult: toKcResult,
-    // A message recorded before KOE-1454 is a finished sentence, kept as it was written.
-    lastEmail: (value) => (typeof value === 'string' ? value : toLastEmail(value)),
-    paidAt: timestamp,
-    qualifyingResults: arrayOf(toQualifyingResult),
-    refundAt: timestamp,
-    results: arrayOf(toManualTestResult),
-    startGroup: toRegistrationGroup,
-  })
-  // The start list's dog has no results and no refresh time (KOE-1489); only its birth day is read.
-  const toPublicDog = converter<JsonPublicDog, PublicDog>()({ dob: calendarDay })
-  const toPublicRegistration = converter<JsonPublicRegistration, PublicRegistration>()({
-    dog: toPublicDog,
-    group: toPublicRegistrationGroup,
-  })
-  return { toDog, toManualTestResult, toPublicRegistration, toRegistration }
+
+export const toStoredManualTestResult = converter<JsonManualTestResult, ManualTestResult>()({
+  date: localCalendarDayOf,
+})
+
+export const toStoredDog = (stored: JsonDog): Dog => {
+  const dog = structuredClone(stored)
+  rekeyDogDays(dog, localCalendarDayOf)
+  return toDog(dog)
 }
 
-/** The dog's dates as the server sends them. */
-export const { toDog, toManualTestResult, toPublicRegistration, toRegistration } = dogDateConverters((value) =>
-  calendarDayOf(value, TIME_ZONE)
-)
-
-/**
- * The same shapes as this browser stored them (a draft, the dog cache): an instant there is a picker's
- * local midnight, and its day is the one the picker showed.
- */
-export const {
-  toDog: toStoredDog,
-  toManualTestResult: toStoredManualTestResult,
-  toRegistration: toStoredRegistration,
-} = dogDateConverters(localCalendarDayOf)
+export const toStoredRegistration = (stored: JsonRegistration): Registration => {
+  const registration = structuredClone(stored)
+  rekeyRegistrationDays(registration, { dogDay: localCalendarDayOf, eventDay: legacyEventDay })
+  return toRegistration(registration)
+}
 
 const toRefundRegistration = converter<JsonRefundRegistration, RefundRegistration>()({
   createdAt: timestamp,
@@ -354,12 +310,6 @@ export const toDuplicatePaymentEntry = converter<JsonDuplicatePaymentEntry, Dupl
   duplicatePaymentAt: timestamp,
   registration: toRefundRegistration,
 })
-
-export const toEventClass = converter<EventClass, EventClass>()({ date: eventDay })
-
-const toEventStation = converter<EventStation, EventStation>()({ date: eventDay })
-
-const toKcEventInfo = converter<KcEventInfo, KcEventInfo>()({ endDate: eventDay, startDate: eventDay })
 
 const toKcState = converter<JsonKcState, KcState>()({ readAt: timestamp })
 
@@ -375,24 +325,9 @@ export const toStationTurn = converter<JsonStationTurn, StationTurn>()(turnRules
 
 export const toPublicStationTurn = converter<JsonPublicStationTurn, PublicStationTurn>()(turnRules)
 
-/** The days of an event: day keys on the wire and in the model (KOE-1547). */
-const eventDayRules = {
-  classes: arrayOf(toEventClass),
-  dates: arrayOf(toRegistrationDate),
-  endDate: eventDay,
-  entryEndDate: eventDay,
-  entryOrigEndDate: eventDay,
-  entryStartDate: eventDay,
-  qualificationStartDate: eventDay,
-  startDate: eventDay,
-  stations: arrayOf(toEventStation),
-}
-
 const dogEventRules = {
   ...dbRecordRules,
-  ...eventDayRules,
   invitationAttachmentHistory: recordOf(toInvitationAttachmentVersion),
-  kcEvent: toKcEventInfo,
   kcState: toKcState,
   official: toUser,
   secretary: toUser,
@@ -400,6 +335,13 @@ const dogEventRules = {
 }
 
 export const toDogEvent = converter<JsonDogEvent, DogEvent>()(dogEventRules)
+
+/** An event draft as this browser stored it, its days put into keys as `toStoredRegistration` does. */
+export const toStoredDogEvent = (stored: JsonDogEvent): DogEvent => {
+  const event = structuredClone(stored)
+  rekeyEventDays(event, legacyEventDay)
+  return toDogEvent(event)
+}
 
 /** The admin event as the public event route serves it: with the derived `liveTurns` riding along. */
 export const toDogEventWithLiveTurns = converter<
@@ -409,49 +351,18 @@ export const toDogEventWithLiveTurns = converter<
 
 export const toPublicDogEvent = converter<JsonPublicDogEvent, PublicDogEvent>()({
   createdAt: timestamp,
+  liveTurns: arrayOf(toPublicStationTurn),
   modifiedAt: timestamp,
   updatedAt: timestamp,
-  ...eventDayRules,
-  liveTurns: arrayOf(toPublicStationTurn),
-})
-
-const toLinkedEvent = converter<JsonLinkedEvent, LinkedEvent>()({
-  classes: arrayOf(toEventClass),
-  endDate: eventDay,
-  startDate: eventDay,
 })
 
 const toStationEntryDog = converter<JsonStationEntryDog, StationEntryDog>()({
   eventResult: toStationEventResult,
-  group: toRegistrationGroup,
 })
 
 export const toStationEntry = converter<JsonStationEntry, StationEntry>()({
-  event: toLinkedEvent,
   registrations: arrayOf(toStationEntryDog),
-  station: toEventStation,
   turns: arrayOf(toPublicStationTurn),
-})
-
-const toClassStartNumberDog = converter<JsonClassStartNumberDog, ClassStartNumberDog>()({
-  group: toRegistrationGroup,
-  startGroup: toRegistrationGroup,
-})
-
-export const toClassStartNumbers = converter<JsonClassStartNumbers, ClassStartNumbers>()({
-  event: toLinkedEvent,
-  registrations: arrayOf(toClassStartNumberDog),
-})
-
-export const toStartNumberPatch = converter<JsonStartNumberPatch, StartNumberPatch>()({
-  startGroup: toRegistrationGroup,
-})
-
-export const toEventKcIdChoice = converter<EventKcIdChoice, EventKcIdChoice>()({
-  endDate: eventDay,
-  entryEndDate: eventDay,
-  entryStartDate: eventDay,
-  startDate: eventDay,
 })
 
 const toStoredEventResult = converter<JsonStoredEventResult, StoredEventResult>()({ eventResult: toEventResult })

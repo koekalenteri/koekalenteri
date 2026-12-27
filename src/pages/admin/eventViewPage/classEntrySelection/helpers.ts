@@ -1,6 +1,6 @@
 import type { CustomCost, DayKey, DogEvent, Registration, RegistrationGroup, RegistrationGroupMove } from '@/types'
 import type { RegistrationWithGroups } from './types'
-import { eventDayKey, eventRegistrationDateKey } from '@/lib/event'
+import { eventRegistrationDateKey } from '@/lib/event'
 import {
   GROUP_KEY_CANCELLED,
   GROUP_KEY_RESERVE,
@@ -107,10 +107,8 @@ export const buildRegistrationsByGroup = (
   return byGroup
 }
 
-const registrationDrawDay = (registration: Registration): string | undefined => {
-  const date = registration.startGroup?.date ?? registration.group?.date
-  return date ? eventDayKey(date) : undefined
-}
+const registrationDrawDay = (registration: Registration): DayKey | undefined =>
+  registration.startGroup?.date ?? registration.group?.date
 
 /**
  * Once the day's draw has begun, "move to a start place" means the place, not the working order:
@@ -131,7 +129,7 @@ export const buildDrawnNumberOptions = (
   registrations: Registration[],
   date?: DayKey
 ): number[] => {
-  const day = date ? eventDayKey(date) : registrationDrawDay(registration)
+  const day = date ?? registrationDrawDay(registration)
   if (!day) return []
 
   const sameDay = registrations.filter((candidate) => isStarter(candidate) && registrationDrawDay(candidate) === day)
@@ -185,9 +183,7 @@ export const buildMoveToPositionDays = (
   if (isStarter(registration)) return []
 
   const days = getAllowedParticipantGroups(registration, groups).flatMap((group) =>
-    group.date
-      ? [{ date: group.date, drawn: drawnDays.has(eventDayKey(group.date)), key: group.key, time: group.time }]
-      : []
+    group.date ? [{ date: group.date, drawn: drawnDays.has(group.date), key: group.key, time: group.time }] : []
   )
   return days.some((day) => day.drawn) ? days : []
 }

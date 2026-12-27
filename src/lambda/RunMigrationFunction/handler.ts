@@ -84,6 +84,16 @@ const eventMigrations: Migration<JsonDogEvent>[] = [
     },
   },
   {
+    // KOE-1547: every calendar day of the event as a key: the trial's and the entry's days, the
+    // classes', the dates', the posts', the Kennelliitto trial's, and the published-day lists.
+    // The event rule reads each form ever stored, a start or an end of day an hour off as the day it
+    // was stored for, and is never narrowed (see `legacyStoredEventDay`). The rule is named in a
+    // literal, so the hash of this body names it whatever a rebuild calls the functions.
+    // Before the season, which is read off the start day's key: a forced run puts both in place at once.
+    name: 'storeEventDaysAsKeys',
+    run: (event) => rekeyEventDays(event, legacyDecoder('event')),
+  },
+  {
     // The season indexes are what the public list and the admin season lists read. A deleted row is
     // not given a season it lacked, nor moved to another season's partition (KOE-1585).
     name: 'fixSeasonFromStartDate',
@@ -159,15 +169,6 @@ const eventMigrations: Migration<JsonDogEvent>[] = [
         .filter(({ deletedAt, organizer }) => !deletedAt && organizerRepoints.unmatched.has(organizer?.id ?? ''))
         .map(({ id }) => id),
     }),
-  },
-  {
-    // KOE-1547: every calendar day of the event as a key: the trial's and the entry's days, the
-    // classes', the dates', the posts', the Kennelliitto trial's, and the published-day lists.
-    // The event rule reads each form ever stored, a start or an end of day an hour off as the day it
-    // was stored for, and is never narrowed (see `legacyStoredEventDay`). The rule is named in a
-    // literal, so the hash of this body names it whatever a rebuild calls the functions.
-    name: 'storeEventDaysAsKeys',
-    run: (event) => rekeyEventDays(event, legacyDecoder('event')),
   },
 ]
 

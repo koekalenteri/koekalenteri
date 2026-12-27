@@ -30,14 +30,12 @@ import type {
 import { LANGUAGES } from '../types'
 import {
   addDays,
-  calendarDayOf,
   dayOf,
   dayOfWeek,
   dayParts,
   dayStart,
   daysBetween,
   eachDay,
-  hasCalendarDay,
   isDayKey,
   monthKeyOf,
   TIME_ZONE,
@@ -48,62 +46,32 @@ import { isObject, unique } from './utils'
 
 export const isValidForEntry = (state?: EventState) => !['draft', 'tentative', 'cancelled'].includes(state ?? '')
 
-/** A day as stored (a yyyy-MM-dd key or an ISO instant), or as the typed boundary hands an instant over (a Date). */
-type StoredDay = Date | string
+/** A day as a reader is given it, or none; text that is no day key reads as none (`storedDayKey`). */
+type DayInput = string | undefined
 
-/** A stored day, or not known. */
-type DayInput = StoredDay | undefined
-
-/**
- * What the entry and progress questions read of an event: its days in any form a reader may hold them
- * (a stored key, an instant on a row stored before KOE-1547, the browser's Date), and its state.
- */
+/** What the entry and progress questions read of an event: its days and its state. */
 export type EventVitals = {
-  startDate?: StoredDay
-  endDate?: StoredDay
-  entryStartDate?: StoredDay
-  entryEndDate?: StoredDay
+  startDate?: DayKey
+  endDate?: DayKey
+  entryStartDate?: DayKey
+  entryEndDate?: DayKey
   state?: EventState
 }
 
 /**
- * The Finnish day of a stored date. A day key passes through unchanged: parsed, it would be read as
- * midnight where the browser is, which east of Finland falls on the day before (KOE-1510). An instant,
- * as a Date or the ISO string the stored form is, is read in the trial's zone, and a stamp without a
- * zone as the day it names, as every reader of a stored day reads them (`calendarDayOf`). The one
- * bridge for the `Date | string` fields until they are typed as days (KOE-1544).
+ * The day a stored day field holds, or undefined for none and for anything that is no day key
+ * (KOE-1587). The listings and the vitals read rows as they are, and a bad or absent day must not turn
+ * a read into a 500, whatever the field's type claims.
  */
-export const eventDayKey = (date: Date | string): DayKey => {
-  if (isDayKey(date)) return date
-  return (typeof date === 'string' && calendarDayOf(date, TIME_ZONE)) || dayOf(toInstant(date), TIME_ZONE)
-}
+export const storedDayKey = (day: DayInput): DayKey | undefined => (isDayKey(day) ? day : undefined)
 
-/** A stored instant as a Date: the ISO string the stored form is, or the Date the client's typed boundary made of it. */
-const toInstant = (date: Date | string): Date => (typeof date === 'string' ? new Date(date) : date)
-
-/**
- * The Finnish day of a stored date that may be missing or unreadable: undefined for no date and for
- * one that reads as neither a day nor an instant. The listings and the vitals read rows as they are,
- * and a bad or absent date must not turn a read into a 500.
- */
-export const storedDayKey = (date: DayInput): DayKey | undefined => {
-  if (!date) return undefined
-  // The day the instant falls on, and a stamp without a zone the day it names, as every display
-  // reader of a stored day reads it (`eventDayKey`, the group keys, the wire): a string goes through
-  // the one reader, `calendarDayOf`, never the host's zone. A day a row not yet migrated holds an hour
-  // off shows as the day before or after until its migration, which runs right after the deploy,
-  // writes the day it was stored for (`storedEventDayOf`, as every decode to a key reads it).
-  if (typeof date === 'string') return calendarDayOf(date, TIME_ZONE)
-  return hasCalendarDay(date, TIME_ZONE) ? dayOf(date, TIME_ZONE) : undefined
-}
-
-/** The Finnish year of a stored date; undefined without a calendar day. */
+/** The year of a stored day; undefined without one. */
 export const storedYear = (date: DayInput): number | undefined => {
   const day = storedDayKey(date)
   return day ? dayParts(day).year : undefined
 }
 
-/** The Finnish month of a stored date as `yyyy-MM`, the key the statistics bucket by; undefined without a day. */
+/** The month of a stored day as `yyyy-MM`, the key the statistics bucket by; undefined without a day. */
 export const storedMonthKey = (date: DayInput): string | undefined => {
   const day = storedDayKey(date)
   return day ? monthKeyOf(day) : undefined
@@ -120,7 +88,7 @@ export const finnishDaySpan = (start?: DayKey, end?: DayKey): string => {
   return first === last ? first : `${first} - ${last}`
 }
 
-/** Whether a stored date passes `test` as its Finnish day; a missing or unreadable date passes nothing. */
+/** Whether a stored day passes `test`; a missing or unreadable one passes nothing. */
 const dayPasses = (date: DayInput, test: (day: DayKey) => boolean): boolean => {
   const day = storedDayKey(date)
   return day !== undefined && test(day)
@@ -129,14 +97,13 @@ const dayPasses = (date: DayInput, test: (day: DayKey) => boolean): boolean => {
 /** The Finnish day `now` falls on: what every "has it started yet" question compares against. */
 const today = (now: Date) => dayOf(now, TIME_ZONE)
 
-export type EventDateSortKey = { id: string; startDate?: Date | string; endDate?: Date | string }
+export type EventDateSortKey = { id: string; startDate?: DayKey; endDate?: DayKey }
 
 /** A day as it sorts: its key, or '' (first) for none. */
 const sortDay = (date: DayInput) => storedDayKey(date) ?? ''
 
 /**
- * The calendar's order: start day, then end day, with the id as a stable tiebreaker. Days compare as
- * keys, so a stored key and the instant of the same Finnish day sort as one (KOE-1547).
+ * The calendar's order: start day, then end day, with the id as a stable tiebreaker.
  */
 export const compareEventsByDate = (a: EventDateSortKey, b: EventDateSortKey): number => {
   const aStart = sortDay(a.startDate)
@@ -345,8 +312,7 @@ export const classOrder = (event: ClassOrderOwner | null | undefined) => {
 
 /**
  * The event's classes, each once, in the event's order (`classOrder`): `event.classes` keeps the order
- * they were picked in, and a trial of several days the form's date-first order (KOE-1596). Only `class`
- * is read, so this accepts both the `Date`- and `string`-dated event shapes.
+ * they were picked in, and a trial of several days the form's date-first order (KOE-1596).
  */
 export const uniqueClasses = (
   event?: ({ classes?: Array<Pick<EventClass, 'class'>> | null } & ClassOrderOwner) | null
@@ -365,8 +331,7 @@ const classAndDayTotals = (
   const placesPerDay = event.placesPerDay
   const dayTotal = placesPerDay
     ? classItems.reduce((total, item) => {
-        const day = item.date ? eventDayKey(item.date) : undefined
-        return total + (day ? Number(placesPerDay[day]) || 0 : 0)
+        return total + (item.date ? Number(placesPerDay[item.date]) || 0 : 0)
       }, 0)
     : 0
 
@@ -409,14 +374,13 @@ export const uniqueClassDates = (event: PublicDogEvent, eventClass: string) => {
 
 /**
  * The registration's dates that don't fall on any day its class runs on — or, when the event has
- * no classes for it, on any day of the event. Days are compared in the event time zone; accepts
- * both the Date- and string-dated shapes.
+ * no classes for it, on any day of the event.
  */
-export const registrationDatesOutsideClass = <T extends { date: Date | string }>(
+export const registrationDatesOutsideClass = <T extends { date: DayKey }>(
   event: {
-    classes?: Array<{ class: string; date?: Date | string }> | null
-    endDate: Date | string
-    startDate: Date | string
+    classes?: Array<{ class: string; date?: DayKey }> | null
+    endDate: DayKey
+    startDate: DayKey
   },
   regClass: string | undefined | null,
   dates: readonly T[] | undefined
@@ -425,15 +389,10 @@ export const registrationDatesOutsideClass = <T extends { date: Date | string }>
   const classes = Array.isArray(event.classes) ? event.classes : []
   const classItems = regClass ? classes.filter((item) => item.class === regClass) : classes
   if (classItems.length) {
-    const classDays = new Set(classItems.map((item) => eventDayKey(item.date ?? event.startDate)))
-    return dates.filter((rd) => !classDays.has(eventDayKey(rd.date)))
+    const classDays = new Set(classItems.map((item) => item.date ?? event.startDate))
+    return dates.filter((rd) => !classDays.has(rd.date))
   }
-  const firstDay = eventDayKey(event.startDate)
-  const lastDay = eventDayKey(event.endDate)
-  return dates.filter((rd) => {
-    const day = eventDayKey(rd.date)
-    return day < firstDay || day > lastDay
-  })
+  return dates.filter((rd) => rd.date < event.startDate || rd.date > event.endDate)
 }
 
 export const registrationDates = (event: PublicDogEvent, times: RegistrationTime[], eventClass?: string | null) =>
@@ -669,7 +628,7 @@ type EventDates = { [K in 'startDate' | 'endDate']: EventVitals[K] }
 export type StartListAvailabilityEvent = Pick<JsonDogEvent, 'state' | 'startListPublished'> &
   EventDates & {
     /** The day too, where the caller has it: the results of each day are published on their own (KOE-1510). */
-    classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: Date | string }>
+    classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: DayKey }>
   }
 
 /** What a per-class results gate reads besides the dates. */
@@ -782,15 +741,12 @@ export const hasAllResultsPublished = (event: ResultsDaysEvent): boolean => {
  */
 const isTodaysResultsPublished = (event: ResultsDaysEvent, now: Date) => {
   const classes = event.classes ?? []
-  if (classes.length === 0) return isResultsPublishedForDay(event, undefined, now)
+  const day = today(now)
+  if (classes.length === 0) return isResultsPublishedForDay(event, undefined, day)
 
-  const today = eventDayKey(now)
-  const todays = classes.filter((item) => {
-    const date = item.date ?? event.startDate
-    return !!date && eventDayKey(date) === today
-  })
+  const todays = classes.filter((item) => (item.date ?? event.startDate) === day)
   if (todays.length === 0) return hasAllResultsPublished(event)
-  return todays.every((item) => isResultsPublishedForDay(event, item.class, today))
+  return todays.every((item) => isResultsPublishedForDay(event, item.class, day))
 }
 
 /**
@@ -814,7 +770,7 @@ export const isEventLive = (
  */
 export const isResultsAvailableForClass = (
   event: ResultsGateFlags & EventVitals,
-  eventClass: Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: Date | string }
+  eventClass: Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: DayKey }
 ) =>
   isStartListAvailableForClass(event, eventClass) &&
   canPublishResults(eventClass.state ?? event.state, event) &&
@@ -836,7 +792,7 @@ const keysOrNone = (keys: string[]): ResultsDayScope => (keys.length ? keys : fa
  */
 const foldResultsScope = (event: ResultsFoldEvent, eventClass: ClassOrNone, change?: ResultsDayChange) => {
   const scope = getResultsDayScope(event, eventClass)
-  if (!change) return typeof scope === 'boolean' ? scope : keysOrNone(sortedDayKeys(scopeSlotKeys(scope)))
+  if (!change) return typeof scope === 'boolean' ? scope : keysOrNone(sortedDayKeys(scope))
   if (scope === true && change.published) return true
 
   const keys = scopeKeys(scope, getClassDays(event, eventClass))
@@ -1114,7 +1070,7 @@ export const getEventStateForClass = (
 type StartListClassEvent = Pick<JsonDogEvent, 'state' | 'startListPublished'> &
   EventVitals & {
     /** The day too, where the caller has it: the wait on invitations ends on the class's first day. */
-    classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: Date | string }>
+    classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: DayKey }>
   }
 
 /**
@@ -1166,10 +1122,10 @@ export const isStartListAvailableForClass = (
 }
 
 type AvailabilityEvent = {
-  classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: Date | string }>
-  startDate: Date | string
+  classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: DayKey }>
+  startDate: DayKey
 }
-type AvailabilityRegistration = { class?: string | null; group: { date?: Date | string; time?: RegistrationTime } }
+type AvailabilityRegistration = { class?: string | null; group: { date?: DayKey; time?: RegistrationTime } }
 
 /**
  * The class entry a registration belongs to, matched on the day it runs.
@@ -1204,9 +1160,9 @@ export const isStartListAvailableForRegistration = (
 
 /** What reading the days a class runs needs: its entries, or the event's own span where it has none. */
 type ClassDaysEvent = {
-  classes?: Array<Pick<JsonDogEvent['classes'][number], 'class'> & { date?: Date | string }>
-  startDate?: Date | string
-  endDate?: Date | string
+  classes?: Array<Pick<JsonDogEvent['classes'][number], 'class'> & { date?: DayKey }>
+  startDate?: DayKey
+  endDate?: DayKey
 }
 
 type StartNumbersDaysEvent = Pick<JsonDogEvent, 'startNumbersPublished'> & ClassDaysEvent
@@ -1224,13 +1180,13 @@ export const getClassDays = (event: ClassDaysEvent, eventClass?: string): DayKey
     ? classes.filter((item) => item.class === eventClass).map((item) => item.date ?? event.startDate)
     : []
   if (classDates.length || !event.startDate) {
-    return [...new Set(classDates.filter((date): date is Date | string => !!date).map(eventDayKey))]
+    return [...new Set(classDates.filter((date): date is DayKey => !!date))]
   }
 
-  const first = eventDayKey(event.startDate)
+  const first = event.startDate
   const capped = addDays(first, CLASS_MAX_DAYS - 1)
   // An end before the start is still the one day; an end past the cap is cut at it.
-  let last = eventDayKey(event.endDate ?? event.startDate)
+  let last = event.endDate ?? first
   if (last < first) last = first
   if (last > capped) last = capped
   return eachDay(first, last)
@@ -1270,41 +1226,24 @@ export const isStartNumbersTime = (value: unknown): value is StartNumbersTime =>
  * The stored form of one slot of a class's numbers: the day key alone for a whole day, or the day
  * key and the time for one half of it (KOE-1430). A day with no halves (`kp`) only ever has the key.
  */
-export const startNumbersSlotKey = (date: Date | string, time?: RegistrationTime) => {
-  const day = eventDayKey(date)
-  return isStartNumbersTime(time) ? `${day}/${time}` : day
-}
-
-/**
- * A scope list as slot keys: the day keys and the half-day keys as they are stored. Between 3.9.2026
- * (5a4c9e57) and 28.9.2026 (b4e4ed68) an event save could carry a browser's copy of the list, whose
- * days the JSON reviver of the time had turned into dates that went back as ISO timestamps; such an
- * entry is read as the Finnish day it names (KOE-1546).
- */
-const scopeSlotKeys = (scope: string[]) =>
-  scope.map((entry) => (entry.includes('T') ? (storedDayKey(entry) ?? entry) : entry))
-
-/** Only the whole days of a scope list: a half-day entry does not make its day published. */
-const scopeDayKeys = (scope: string[]) => scopeSlotKeys(scope).filter((key) => !key.includes('/'))
+export const startNumbersSlotKey = (day: string, time?: RegistrationTime) =>
+  isStartNumbersTime(time) ? `${day}/${time}` : day
 
 /** A scope of published days, the start numbers' or the results': every day, none, or the listed ones. */
 type DayScope = StartNumbersDayScope | ResultsDayScope
 
-/** Whether a scope covers the day: a list by its whole days, a plain flag every day alike. */
-const scopeHasDay = (scope: DayScope, date: DayInput) =>
-  Array.isArray(scope) ? !!date && scopeDayKeys(scope).includes(eventDayKey(date)) : scope
+/** Whether a scope covers the whole day: a list names it (a half-day entry does not), a plain flag every day alike. */
+const scopeHasDay = (scope: DayScope, date: DayInput) => (Array.isArray(scope) ? !!date && scope.includes(date) : scope)
 
 /** Whether a scope covers every one of the days; a list covers nothing of a class without days. */
 const scopeHasEveryDay = (scope: DayScope, days: string[]) => {
   if (!Array.isArray(scope)) return scope
-
-  const published = scopeDayKeys(scope)
-  return days.length > 0 && days.every((day) => published.includes(day))
+  return days.length > 0 && days.every((day) => scope.includes(day))
 }
 
 /** The keys a scope covers, `true` standing for every one of the days. */
 export const scopeKeys = (scope: DayScope, days: string[]): string[] => {
-  if (Array.isArray(scope)) return scopeSlotKeys(scope)
+  if (Array.isArray(scope)) return scope
   return scope ? days : []
 }
 
@@ -1348,10 +1287,7 @@ export const isStartNumbersPublishedForSlot = (
   if (!Array.isArray(scope)) return scope
   if (!date) return false
 
-  const keys = scopeSlotKeys(scope)
-  return (
-    keys.includes(eventDayKey(date)) || (isStartNumbersTime(time) && keys.includes(startNumbersSlotKey(date, time)))
-  )
+  return scope.includes(date) || (isStartNumbersTime(time) && scope.includes(startNumbersSlotKey(date, time)))
 }
 
 /** Whether the class's numbers are out for every day it runs: a day list only counts once it is complete. */
@@ -1362,10 +1298,7 @@ export const isStartNumbersPublishedForClass = (event: StartNumbersDaysEvent, ev
 export const getPublishedStartNumbersDays = (event: StartNumbersDaysEvent, eventClass?: string): string[] => {
   const scope = getStartNumbersDayScope(event, eventClass)
   const days = getClassDays(event, eventClass)
-  if (Array.isArray(scope)) {
-    const published = scopeDayKeys(scope)
-    return days.filter((day) => published.includes(day))
-  }
+  if (Array.isArray(scope)) return days.filter((day) => scope.includes(day))
   return scope ? days : []
 }
 
@@ -1388,10 +1321,9 @@ export const getPublishedStartNumbersSlots = (
   const days = getClassDays(event, eventClass)
   if (!Array.isArray(scope)) return scope ? days.map((date) => ({ date })) : []
 
-  const keys = scopeSlotKeys(scope)
   return days.flatMap((date) => {
-    if (keys.includes(date)) return [{ date }]
-    return START_NUMBERS_TIMES.filter((time) => keys.includes(startNumbersSlotKey(date, time))).map((time) => ({
+    if (scope.includes(date)) return [{ date }]
+    return START_NUMBERS_TIMES.filter((time) => scope.includes(startNumbersSlotKey(date, time))).map((time) => ({
       date,
       time,
     }))
@@ -1404,15 +1336,12 @@ export const getPublishedStartNumbersSlots = (
  * there is nothing to publish apart from the day itself. The caller passes the dogs of one class.
  */
 export const getStartNumbersDayTimes = (
-  registrations: ReadonlyArray<{ group?: { date?: Date | string; time?: RegistrationTime } }>,
-  date: Date | string
+  registrations: ReadonlyArray<{ group?: { date?: DayKey; time?: RegistrationTime } }>,
+  day: string
 ): StartNumbersTime[] => {
-  const day = eventDayKey(date)
   const times = new Set<StartNumbersTime>()
   for (const { group } of registrations) {
-    if (group?.date && isStartNumbersTime(group.time) && eventDayKey(group.date) === day) {
-      times.add(group.time)
-    }
+    if (group?.date === day && isStartNumbersTime(group.time)) times.add(group.time)
   }
   const split = START_NUMBERS_TIMES.filter((time) => times.has(time))
   return split.length > 1 ? split : []
@@ -1423,7 +1352,7 @@ type StartNumbersEvent = Pick<JsonDogEvent, 'state' | 'startListPublished' | 'st
 /** Numbers can only be public on a published list: the list is the numbers' only transport. */
 export const isStartNumbersAvailableForClass = (
   event: StartNumbersEvent & EventVitals,
-  eventClass: Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: Date | string }
+  eventClass: Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: DayKey }
 ) =>
   isStartListAvailableForClass(event, eventClass) &&
   isStartNumbersPublishedForDay(event, eventClass.class, eventClass.date ?? event.startDate)
@@ -1432,7 +1361,7 @@ export const isStartNumbersAvailable = (
   event: StartNumbersEvent &
     EventVitals &
     EventDates & {
-      classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: Date | string }>
+      classes?: Array<Pick<JsonDogEvent['classes'][number], 'class' | 'state'> & { date?: DayKey }>
     }
 ) => {
   if (event.classes?.length) {
@@ -1579,11 +1508,8 @@ export const isEventDeletable = (
   return event.state === 'draft' || event.state === 'tentative' || event.state === 'cancelled'
 }
 
-/**
- * The year of the start date's Finnish day, or '' for no date or one without a calendar day (not an
- * instant, or the Kennel Club's year 1): stored rows are read through this, so it never throws.
- */
-export const getEventSeason = (startDate?: Date | string): string => String(storedYear(startDate) ?? '')
+/** The year of the start day, or '' for none: stored rows are read through this, so it never throws. */
+export const getEventSeason = (startDate?: DayKey): string => String(storedYear(startDate) ?? '')
 
 export const isDetaultEntryStartDate = (date: DayKey | undefined, eventStartDate: DayKey) =>
   !date || defaultEntryStartDate(eventStartDate) === date

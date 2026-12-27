@@ -23,8 +23,7 @@ type RegistrationGroupMoveResult<T extends GroupedRegistration> = {
 
 const copyGroup = (group: GroupedRegistration['group']) => (group ? { ...group } : undefined)
 
-// The day is the trial's calendar day, as the group key names it: two instants of one Helsinki day
-// are one group, however the stored date is spelled (KOE-1541).
+// The day is the group's day key, as the group key names it (KOE-1541).
 const sortSnapshot = (a: GroupedRegistration, b: GroupedRegistration) =>
   getRegistrationGroupDay(a.group?.date).localeCompare(getRegistrationGroupDay(b.group?.date)) ||
   // Numbering reads the classes alphabetically, not in the event's class order (classOrder): the

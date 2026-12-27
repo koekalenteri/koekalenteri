@@ -282,9 +282,9 @@ describe('utils', () => {
   })
 
   describe('isEntryOpen', () => {
-    const now = new Date(1700000000000)
-    const future = new Date(1700000001000)
-    const past = new Date(1699999999999)
+    const now = new Date('2023-11-15T00:13:20+02:00')
+    const future = '2023-11-16'
+    const past = '2023-11-14'
     it.each<EventState>(['draft', 'cancelled', 'tentative'])('should return false for event with state %s', (state) => {
       expect(
         isEntryOpen({ endDate: future, entryEndDate: future, entryStartDate: past, startDate: future, state }, now)
@@ -302,7 +302,7 @@ describe('utils', () => {
 
   describe('isEntryClosing', () => {
     const now = new Date('2026-07-16T12:00:00+03:00')
-    const entryStartDate = new Date('2026-07-01T12:00:00+03:00')
+    const entryStartDate = '2026-07-01'
 
     it('returns false without an entryEndDate', () => {
       expect(isEntryClosing({ entryStartDate, state: 'confirmed' }, now)).toBe(false)
@@ -379,7 +379,7 @@ describe('utils', () => {
   describe('isEntryUpcoming', () => {
     // The entry opens on a Finnish day: upcoming until that day begins (KOE-1545).
     const now = new Date('2026-07-16T12:00:00+03:00')
-    const future = new Date('2026-07-17T00:00:00+03:00')
+    const future = '2026-07-17'
     it.each<EventState>(['confirmed', 'tentative'])(
       'should return true when entryStartDate is in the future and event state is %s',
       (state) => {
@@ -393,13 +393,8 @@ describe('utils', () => {
       }
     )
 
-    it('should return false when entryStartDate is not in the future', () => {
-      expect(isEntryUpcoming({ entryStartDate: now, state: 'confirmed' }, now)).toBe(false)
-    })
-
-    it('should return false later on the opening day itself', () => {
-      const laterToday = new Date('2026-07-16T20:00:00+03:00')
-      expect(isEntryUpcoming({ entryStartDate: laterToday, state: 'confirmed' }, now)).toBe(false)
+    it('should return false on the opening day', () => {
+      expect(isEntryUpcoming({ entryStartDate: '2026-07-16', state: 'confirmed' }, now)).toBe(false)
     })
   })
 
@@ -432,19 +427,20 @@ describe('utils', () => {
   })
 
   describe('isEventOngoing', () => {
-    const future = new Date('2022-01-16')
+    const future = '2022-01-16'
     const now = new Date('2022-01-15')
-    const past = new Date('2022-01-14')
+    const today = '2022-01-15'
+    const past = '2022-01-14'
     it.each`
       startDate | endDate   | state                  | expected
       ${past}   | ${future} | ${'confirmed_started'} | ${true}
       ${past}   | ${past}   | ${'confirmed_started'} | ${false}
       ${future} | ${future} | ${'confirmed_started'} | ${false}
-      ${now}    | ${future} | ${'confirmed_started'} | ${true}
-      ${past}   | ${now}    | ${'confirmed_started'} | ${true}
-      ${now}    | ${now}    | ${'confirmed_started'} | ${true}
+      ${today}  | ${future} | ${'confirmed_started'} | ${true}
+      ${past}   | ${today}  | ${'confirmed_started'} | ${true}
+      ${today}  | ${today}  | ${'confirmed_started'} | ${true}
     `(
-      `when startDate=$startDate.toISOString, time=${now.toISOString()}, endDate=$endDate.toISOString and state='$state', it should return $expected`,
+      `when startDate=$startDate, time=${now.toISOString()}, endDate=$endDate and state='$state', it should return $expected`,
       ({ startDate, endDate, expected, state }) => {
         expect(isEventOngoing({ endDate, startDate, state }, now)).toBe(expected)
       }

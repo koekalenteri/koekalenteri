@@ -1,5 +1,5 @@
 import type { APIGatewayProxyEvent } from 'aws-lambda'
-import type { ClassOrNone, JsonConfirmedEvent, ResultsPublishedState } from '../../types'
+import type { ClassOrNone, DayKey, JsonConfirmedEvent, ResultsPublishedState } from '../../types'
 import { isDeepStrictEqual } from 'node:util'
 import { vi } from 'vitest'
 import { isResultsAvailableForRegistration, isResultsPublishedClassMap } from '../../lib/event'
@@ -155,7 +155,7 @@ describe('putResultsPublishedLambda', () => {
     )
 
     // The stored event as the public list reads it.
-    const dog = (date: string) => ({ class: 'ALO', group: { date } })
+    const dog = (date: DayKey) => ({ class: 'ALO', group: { date } })
     expect(isResultsAvailableForRegistration(row, dog('2026-09-12'))).toBe(true)
     expect(isResultsAvailableForRegistration(row, dog('2026-09-13'))).toBe(false)
   })
@@ -272,14 +272,6 @@ describe('putResultsPublishedLambda', () => {
 
     expect(mockResponse).toHaveBeenCalledWith(403, { error: 'Forbidden' }, expect.anything())
     expect(mockWriteResultsPublished).not.toHaveBeenCalled()
-  })
-
-  it('writes the class it publishes back as day keys, even where an earlier write let a timestamp in', async () => {
-    store(twoDays({ resultsPublished: { ALO: ['2026-09-11T21:00:00.000Z'], AVO: false } }))
-
-    await putResultsPublishedLambda(apiEvent({ date: '2026-09-12', eventClass: 'ALO', published: true }))
-
-    expect(row.resultsPublished).toEqual({ ALO: ['2026-09-12'], AVO: false })
   })
 
   // KOE-674: an own class is published as a class of its own, never as the whole event.

@@ -98,7 +98,7 @@ test('getOrganizerEventStats reads the day of an event as its key and leaves the
     JSON.stringify([
       {
         count: 3,
-        date: '2026-09-11T21:00:00.000Z',
+        date: '2026-09-12',
         PK: 'ORG#1',
         SK: '2026-09-12#e1',
         updatedAt: '2026-09-13T08:00:00.000Z',

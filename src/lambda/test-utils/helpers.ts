@@ -1,6 +1,5 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyEventPathParameters } from 'aws-lambda'
 import type { DeepPartial, JsonConfirmedEvent, JsonRegistration } from '../../types'
-import { legacyRegistrationDays, rekeyRegistrationDays } from '../../lib/storedDays'
 import { LambdaError } from '../lib/lambda'
 
 interface Options {
@@ -87,15 +86,11 @@ export const asJsonConfirmedEvent = (event: DeepPartial<JsonConfirmedEvent>) => 
 export const asJsonRegistration = (reg: DeepPartial<JsonRegistration>) => reg as JsonRegistration
 
 /**
- * A registration fixture (a browser-model mock, say) as the table stores it since KOE-1547: its JSON,
- * with every day as a key. `JSON.stringify` alone writes the Dates as instants, which is how a row not
- * yet migrated holds them.
+ * A registration fixture (a browser-model mock, say) as the table stores it: its JSON, the days the keys
+ * the model holds and the moments ISO strings.
  */
-export const storedRegistrationJson = (registration: object): JsonRegistration => {
-  const json: JsonRegistration = JSON.parse(JSON.stringify(registration))
-  rekeyRegistrationDays(json, legacyRegistrationDays)
-  return json
-}
+export const storedRegistrationJson = (registration: object): JsonRegistration =>
+  JSON.parse(JSON.stringify(registration))
 
 /** A deleted event as the admin reader (`getEvent`) still hands it out. */
 export const deletedEvent = <T extends object>(event: T) => ({ ...event, deletedAt: '2026-10-20T10:00:00.000Z' })

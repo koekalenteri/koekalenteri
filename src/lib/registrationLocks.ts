@@ -312,7 +312,8 @@ const membershipChanges = (existing: LockableRegistration, data: LockableRegistr
 }
 
 /**
- * The first locked section `data` changes from `existing`, or undefined. PutRegistration refuses such a change, and the participant's form puts a draft's locked sections back from the stored entry.
+ * The first locked section `data` changes from `existing`, or undefined. PutRegistration refuses such a
+ * change, and the participant's form puts a draft's locked sections back from the stored entry.
  */
 export const participantLockedChange = <R extends LockableRegistration>(
   locks: ParticipantFieldLocks,

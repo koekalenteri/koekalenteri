@@ -9,7 +9,6 @@ import {
   startNumberSavedAudit,
 } from '../../lib/audit'
 import {
-  eventDayKey,
   foldDayScope,
   getClassDays,
   getStartNumbersDayScope,
@@ -65,12 +64,9 @@ export const parseStartNumberEntries = (numbers: unknown): StartNumberEntry[] =>
 /** ` (ALO)` after a message about one class, nothing after one about the whole event. */
 const classSuffix = (eventClass?: ClassKey) => (eventClass ? ` (${eventClass})` : '')
 
-/** The day a placement falls on, in the event's time zone: the key the published-days list holds. */
-const placementDay = eventDayKey
-
 const inScope = (registration: JsonRegistration, eventClass?: ClassKey, date?: string, time?: StartNumbersTime) =>
   (!eventClass || registration.class === eventClass) &&
-  (!date || (!!registration.group?.date && placementDay(registration.group.date) === date)) &&
+  (!date || registration.group?.date === date) &&
   (!time || registration.group?.time === time)
 
 /**

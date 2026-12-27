@@ -10,7 +10,7 @@ import type {
   Registration,
   RegistrationMessage,
 } from '../types'
-import { arrayOf, converter, toCollection, toEmailTemplate, toEventClass, toRegistration } from '../lib/wire'
+import { arrayOf, converter, toCollection, toEmailTemplate, toRegistration } from '../lib/wire'
 import http, { withToken } from './http'
 
 const PATH = '/admin/email-templates'
@@ -61,7 +61,6 @@ interface EmailSendResponse extends Omit<JsonEmailSendResponse, 'classes' | 'reg
 }
 
 const toEmailSendResponse = converter<JsonEmailSendResponse, EmailSendResponse>()({
-  classes: arrayOf(toEventClass),
   registrations: arrayOf(toRegistration),
 })
 

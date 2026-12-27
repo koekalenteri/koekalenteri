@@ -42,13 +42,13 @@ test('getStationEntry reads the days of the trial, the post and the dogs as keys
   fetchMock.mockResponseOnce(
     JSON.stringify({
       event: {
-        classes: [{ class: 'ALO', date: '2026-09-11T21:00:00.000Z' }],
-        endDate: '2026-09-11T21:00:00.000Z',
+        classes: [{ class: 'ALO', date: '2026-09-12' }],
+        endDate: '2026-09-12',
         eventType: 'NOWT',
         id: 'e1',
         location: 'Tampere',
         name: '2026-09-12',
-        startDate: '2026-09-11T21:00:00.000Z',
+        startDate: '2026-09-12',
       },
       registrations: [
         {
@@ -56,11 +56,11 @@ test('getStationEntry reads the days of the trial, the post and the dogs as keys
           dog: { name: 'Hukka' },
           eventResult: wireResult,
           eventType: 'NOWT',
-          group: { date: '2026-09-11T21:00:00.000Z', key: '2026-09-12', number: 1, time: 'ap' },
+          group: { date: '2026-09-12', key: '2026-09-12', number: 1, time: 'ap' },
           id: 'r1',
         },
       ],
-      station: { date: '2026-09-11T21:00:00.000Z', id: '1', number: 1, tasks: 2 },
+      station: { date: '2026-09-12', id: '1', number: 1, tasks: 2 },
       turns: [wireTurn],
     })
   )

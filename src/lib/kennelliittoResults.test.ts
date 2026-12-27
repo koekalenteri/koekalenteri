@@ -62,7 +62,7 @@ const dog = (
 ): KcResultRegistration => ({
   dog: { name: 'Hukka', regNo: 'FI12345/21' },
   eventResult,
-  group: { date: legacyDayValue('2026-09-25T21:00:00.000Z'), key: '2026-09-26-ap', number: 3 },
+  group: { date: '2026-09-26', key: '2026-09-26-ap', number: 3 },
   id: 'reg-1',
   ...fields,
 })
@@ -212,7 +212,7 @@ describe('kennelliittoResults', () => {
 
     it('is the frozen start group where one exists', () => {
       const registration = dog(undefined, {
-        startGroup: { date: legacyDayValue('2026-09-26T21:00:00.000Z'), key: 'k', number: 1 },
+        startGroup: { date: '2026-09-27', key: 'k', number: 1 },
       })
       expect(kcResultDay(registration)).toEqual('2026-09-27')
     })
@@ -532,7 +532,7 @@ describe('kennelliittoResults', () => {
   describe('the day, in Finnish time', () => {
     it('is the next day for a winter evening instant that is already past midnight in Finland (UTC+2)', () => {
       const winter = dog(undefined, {
-        group: { date: legacyDayValue('2026-01-15T22:30:00.000Z'), key: 'k', number: 1 },
+        group: { date: '2026-01-16', key: 'k', number: 1 },
       })
 
       expect(kcResultDay(winter)).toEqual('2026-01-16')
@@ -542,7 +542,7 @@ describe('kennelliittoResults', () => {
 
     it('is the next day for a summer evening instant that is already past midnight in Finland (UTC+3)', () => {
       const summer = dog(undefined, {
-        group: { date: legacyDayValue('2026-09-26T21:30:00.000Z'), key: 'k', number: 1 },
+        group: { date: '2026-09-27', key: 'k', number: 1 },
       })
 
       expect(kcResultDay(summer)).toEqual('2026-09-27')

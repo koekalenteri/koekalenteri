@@ -1,5 +1,4 @@
-import type { ClassStartNumbers, JsonClassStartNumbers, JsonStartNumberPatch, StartNumberPatch } from '../types'
-import { toClassStartNumbers, toStartNumberPatch } from '../lib/wire'
+import type { ClassStartNumbers, StartNumberPatch } from '../types'
 import http, { withToken } from './http'
 
 /** One drawn number, the way both number entry screens send it. */
@@ -20,9 +19,7 @@ export async function getClassStartNumbers(
   token: string,
   signal?: AbortSignal
 ): Promise<ClassStartNumbers> {
-  return toClassStartNumbers(
-    await http.get<JsonClassStartNumbers>(classPath(eventId, eventClass), withToken({ signal }, token))
-  )
+  return http.get<ClassStartNumbers>(classPath(eventId, eventClass), withToken({ signal }, token))
 }
 
 export async function putClassStartNumbers(
@@ -33,13 +30,13 @@ export async function putClassStartNumbers(
   signal?: AbortSignal
 ): Promise<{ patches: StartNumberPatch[] }> {
   const { patches } = (
-    await http.post<{ numbers: StartNumberEntry[] }, { patches: JsonStartNumberPatch[] }>(
+    await http.post<{ numbers: StartNumberEntry[] }, { patches: StartNumberPatch[] }>(
       classPath(eventId, eventClass),
       { numbers },
       withToken({ signal }, token)
     )
   ).data
-  return { patches: patches.map(toStartNumberPatch) }
+  return { patches }
 }
 
 /** The token behind a class's draw link; the event secretary's side of the same mechanism. */

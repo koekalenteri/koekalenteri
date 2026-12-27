@@ -104,10 +104,10 @@ describe('runMigrationLambda', () => {
   ) => [
     { count: updatedAt, name: 'populateUpdatedAt' },
     { count: organizerId, name: 'backfillOrganizerId' },
+    { count: eventDays, name: 'storeEventDaysAsKeys' },
     { count: season, name: 'fixSeasonFromStartDate' },
     { count: startNumbers, name: 'backfillStartNumbersPublished' },
     { count: repointed, name: 'repointOrphanOrganizer' },
-    { count: eventDays, name: 'storeEventDaysAsKeys' },
     { count: roles, name: 'repointOrphanOrganizerRoles' },
     { count: 0, name: 'storeRegistrationDaysAsKeys' },
     { count: 0, name: 'storeOwnerSelections' },
@@ -851,10 +851,10 @@ describe('runMigrationLambda', () => {
     const allNames = [
       'populateUpdatedAt',
       'backfillOrganizerId',
+      'storeEventDaysAsKeys',
       'fixSeasonFromStartDate',
       'backfillStartNumbersPublished',
       'repointOrphanOrganizer',
-      'storeEventDaysAsKeys',
       'repointOrphanOrganizerRoles',
       'storeRegistrationDaysAsKeys',
       'storeOwnerSelections',
@@ -1228,6 +1228,30 @@ describe('runMigrationLambda', () => {
       )
       expect(mockResponse).toHaveBeenCalledWith(200, [{ count: 1, name: 'storeEventDaysAsKeys' }], directEvent)
       expect(mockMarkApplied).toHaveBeenCalledWith('storeEventDaysAsKeys', 1, hashes.get('storeEventDaysAsKeys'))
+    })
+
+    // KOE-1587: the season is read off the key, so the days are put into keys first.
+    it('gives a row its season in the same run that puts its start day into a key', async () => {
+      mockReadApplied.mockResolvedValue(
+        new Map([...hashes].filter(([name]) => !['fixSeasonFromStartDate', 'storeEventDaysAsKeys'].includes(name)))
+      )
+      mockReadAllEvents.mockResolvedValueOnce([
+        {
+          endDate: '2026-01-01',
+          id: 'event1',
+          season: '2025',
+          startDate: '2025-12-31T22:00:00.000Z',
+          updatedAt: 'read',
+        },
+      ])
+
+      await runMigrationLambda(directEvent)
+
+      expect(mockWriteMigratedEvent).toHaveBeenCalledWith(
+        'event1',
+        { set: { season: '2026', startDate: '2026-01-01', updatedAt: expect.any(String) } },
+        'read'
+      )
     })
 
     it('leaves an event whose days are keys as it is, so a second run changes nothing', async () => {

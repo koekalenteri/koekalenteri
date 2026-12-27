@@ -16,7 +16,6 @@ import type {
   PublicDogEvent,
   Replace,
 } from '../types'
-import { isDayKey } from '../lib/day'
 import { newEventDates } from '../lib/event'
 import { latestCollectionUpdate } from '../lib/incremental'
 import {
@@ -26,7 +25,6 @@ import {
   toAuditRecord,
   toDogEvent,
   toDogEventWithLiveTurns,
-  toEventKcIdChoice,
   toInvitationAttachmentVersion,
   toPublicDogEvent,
 } from '../lib/wire'
@@ -183,27 +181,18 @@ export async function putResultsPublished(
   )
 }
 
-/**
- * A one-day trial may come from Kennelliitto with the year 1 for its end: the end is the start then.
- * The server now sends the start instead (KOE-1545); an older server's 0001-01-01 is no day.
- */
-const normalizeEventKcIdChoice = (choice: EventKcIdChoice): EventKcIdChoice =>
-  isDayKey(choice.endDate) ? choice : { ...choice, endDate: choice.startDate }
-
 export async function searchEventKcIdChoices(
   request: SearchEventKcIdChoicesRequest,
   token?: string,
   signal?: AbortSignal
 ): Promise<SearchEventKcIdChoicesResponse> {
-  const response = (
-    await http.post<SearchEventKcIdChoicesRequest, { choices: EventKcIdChoice[] }>(
-      `${ADMIN_PATH}kcId/choices`,
-      request,
-      withToken({ signal }, token)
-    )
-  ).data
+  const { data } = await http.post<SearchEventKcIdChoicesRequest, SearchEventKcIdChoicesResponse>(
+    `${ADMIN_PATH}kcId/choices`,
+    request,
+    withToken({ signal }, token)
+  )
 
-  return { ...response, choices: response.choices.map((choice) => normalizeEventKcIdChoice(toEventKcIdChoice(choice))) }
+  return data
 }
 
 type JsonInvitationAttachmentResponse = {

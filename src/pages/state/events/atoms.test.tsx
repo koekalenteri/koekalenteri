@@ -7,7 +7,7 @@ const validEvent = {
   classes: [],
   cost: 0,
   description: '',
-  endDate: '2026-01-02T00:00:00.000Z',
+  endDate: '2026-01-02',
   entries: 0,
   eventType: 'NOME-B',
   id: 'event-1',
@@ -16,7 +16,7 @@ const validEvent = {
   name: 'Valid event',
   organizer: { id: 'org-1', name: 'Organizer' },
   places: 0,
-  startDate: '2026-01-01T00:00:00.000Z',
+  startDate: '2026-01-01',
   state: 'confirmed',
 }
 
@@ -45,7 +45,6 @@ describe('eventsAtom storage', () => {
     // Refined before converting, `isStoredPublicDogEvent` would drop the event for its string dates
     // and invalidate the metadata on every load.
     expect(result.current).toHaveLength(1)
-    // A calendar cached by the bundle before KOE-1547 holds instants: each is read as its Finnish day.
     expect(result.current[0]?.startDate).toBe('2026-01-01')
     expect(result.current[0]?.classes[0]?.date).toBe('2026-01-01')
     expect(result.current[0]?.description).toBe('2026-01-01')
@@ -60,11 +59,13 @@ describe('eventsAtom storage', () => {
         validEvent,
         { id: 'event-2', name: 'Broken event' },
         { ...validEvent, id: 'event-3', organizer: undefined },
-        // A day missing, or one with no day to read, which the converter passes on as it came (KOE-1547).
+        // A day missing, or one that is no day key, such as the instants cached before KOE-1547: the next
+        // fetch brings the event back.
         { ...validEvent, id: 'event-4', startDate: undefined },
         { ...validEvent, id: 'event-5', startDate: 'garbage' },
         { ...validEvent, endDate: undefined, id: 'event-6' },
         { ...validEvent, endDate: 'garbage', id: 'event-7' },
+        { ...validEvent, id: 'event-8', startDate: '2025-12-31T22:00:00.000Z' },
       ])
     )
     localStorage.setItem('eventMetadata', JSON.stringify({ lastSyncAt: Date.now(), singles: {} }))
