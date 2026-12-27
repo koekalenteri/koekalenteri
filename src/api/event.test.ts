@@ -340,13 +340,13 @@ const event: DogEvent = {
 }
 
 test.each([
-  { closing: false, date: '2021-01-01', open: false, upcoming: true },
-  { closing: false, date: '2021-01-02', open: true, upcoming: false },
-  { closing: false, date: '2021-01-05', open: true, upcoming: false },
-  { closing: true, date: '2021-01-06', open: true, upcoming: false },
-  { closing: true, date: '2021-01-13', open: true, upcoming: false },
-  { closing: true, date: '2021-01-13', open: true, upcoming: false },
-  { closing: false, date: '2021-01-14', open: false, upcoming: false },
+  { closing: false, date: '2021-01-01T23:59+02:00', open: false, upcoming: true },
+  { closing: false, date: '2021-01-02T00:00+02:00', open: true, upcoming: false },
+  { closing: false, date: '2021-01-05T00:00+02:00', open: true, upcoming: false },
+  { closing: true, date: '2021-01-06T00:00+02:00', open: true, upcoming: false },
+  { closing: true, date: '2021-01-13T00:00+02:00', open: true, upcoming: false },
+  { closing: true, date: '2021-01-13T23:59+02:00', open: true, upcoming: false },
+  { closing: false, date: '2021-01-14T00:00+02:00', open: false, upcoming: false },
 ])(
   `When entry is 2021-01-02 to 2021-01-13, @$date: isEntryOpen: $open, isEntryClosing: $closing, isEntryUpcoming: $upcoming`,
   ({ date, open, closing, upcoming }) => {
