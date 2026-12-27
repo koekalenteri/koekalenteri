@@ -1235,6 +1235,21 @@ describe('completeSuccessfulPayment', () => {
       expect(effects()).toEqual([...applied, ...confirmation, ...invitation, ...publication, ...finished])
     })
 
+    it('releases the payments lock and goes no further when the payment cannot be applied', async () => {
+      mockApplySuccessfulPayment.mockRejectedValueOnce(new Error('transaction table down'))
+
+      await expect(complete()).rejects.toThrow('transaction table down')
+
+      expect(effects()).toEqual([
+        'read the registration',
+        'take the payments lock',
+        'read the registration',
+        'look for a paid twin',
+        'apply the payment',
+        'release the payments lock',
+      ])
+    })
+
     it('releases the workflow and marks nothing when the receipt cannot be sent', async () => {
       mockSendTemplatedMail.mockRejectedValueOnce(new Error('Failed to send email'))
 
