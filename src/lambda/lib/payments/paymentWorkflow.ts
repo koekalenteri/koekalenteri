@@ -1,5 +1,17 @@
+import type { AuditActor } from '../../../lib/audit'
 import type { FormatOwner } from '../../../lib/event'
-import type { JsonRegistration, JsonTransaction } from '../../../types'
+import type {
+  CreatePaymentResponse,
+  JsonConfirmedEvent,
+  JsonPaymentTransaction,
+  JsonRefundTransaction,
+  JsonRegistration,
+  JsonTransaction,
+  PaymentItem,
+  TransactionItem,
+} from '../../../types'
+import type { PaymentCustomer } from '../../types/paytrail'
+import { nanoid } from 'nanoid'
 import { getFixedT } from '../../../i18n/lambda'
 import {
   auditUser,
@@ -10,20 +22,33 @@ import {
   paymentAudit,
 } from '../../../lib/audit'
 import { getCostSegmentName } from '../../../lib/cost'
-import { isEventOver } from '../../../lib/event'
+import { isEventOver, isPaymentWindowOpen } from '../../../lib/event'
 import { formatMoney, getNetPaidAmount } from '../../../lib/money'
 import {
   getPaymentPicture,
   getProviderName,
   getRegistrationPaymentDetails,
+  isEventOpenForPayment,
+  isPaymentInProgress,
+  isPaymentOpenForPlace,
+  isStalePendingPayment,
+  STALE_PENDING_PAYMENT_AGE_MS,
   transactionActor,
   transactionTemplateData,
 } from '../../../lib/payment'
-import { shouldSendInvitationAfterPayment } from '../../../lib/registration'
+import {
+  isDuplicatePayment,
+  registrationActor,
+  shouldSendInvitationAfterPayment,
+  trimmedName,
+} from '../../../lib/registration'
+import { splitName } from '../../../lib/string'
+import { mapWithConcurrency } from '../../../lib/utils'
 import { CONFIG } from '../../config'
 import { audit, registrationAuditKey } from '../audit'
 import { emailTo, registrationEmailTags, registrationEmailTemplateData, sendTemplatedMail } from '../email'
 import { fixRegistrationGroups, lockRegistrationGroups, lockRegistrationPayments, updateRegistrations } from '../event'
+import { httpError } from '../lambda'
 import {
   createRegistrationPatch,
   createRegistrationPatches,
@@ -33,17 +58,283 @@ import {
   getRegistrationEditToken,
   sendTemplatedEmailToEventRegistrations,
 } from '../registration'
-import { clearRegistrationEmailDeliveryStatus } from '../repositories/registrationRepository'
+import { readOrganizer } from '../repositories/organizerRepository'
+import {
+  claimTransactionCreation,
+  clearRegistrationEmailDeliveryStatus,
+  releaseTransactionCreation,
+} from '../repositories/registrationRepository'
 import {
   applySuccessfulPayment,
   claimPostPaymentWorkflow,
+  createPaymentTransaction,
+  failUnfinishedTransaction,
   markPostPaymentPhase,
+  readTransactionsByReference,
   recordDuplicatePayment,
 } from '../repositories/transactionRepository'
 import { publishEventCounts, publishEventCountsStrict, publishRegistrationPatchesStrict } from '../ws/actions'
-import { publishParticipantPaymentsOfEvent } from './payment'
+import { dropOpenTransaction, paymentDescription, publishParticipantPaymentsOfEvent } from './payment'
+import { paytrail } from './paytrail'
 
 const { frontendURL, emailFrom } = CONFIG
+
+/**
+ * Paytrail's line shape, built from ours. Units and VAT are its concerns, not the application's:
+ * one entry, one fee, and no VAT on a trial fee.
+ */
+const toPaytrailItem = (item: TransactionItem): PaymentItem => ({
+  description: item.description,
+  merchant: item.merchantId ?? '',
+  productCode: item.eventId ?? '',
+  reference: item.registrationId ?? '',
+  stamp: item.stamp,
+  unitPrice: item.amount ?? 0,
+  units: 1,
+  vatPercentage: 0,
+})
+
+const canReuseNewTransaction = (current: JsonPaymentTransaction | undefined, candidate: JsonPaymentTransaction) =>
+  !current || new Date(candidate.createdAt).getTime() > new Date(current.createdAt).getTime()
+
+// A refund shares the payment's reference; it is RefundCreate's to finish, never touched here. A
+// type predicate, not a plain boolean, so the rest of the loop below narrows without a cast.
+const isUnfinishedPayment = (tx: JsonPaymentTransaction | JsonRefundTransaction): tx is JsonPaymentTransaction =>
+  tx.type === 'payment' && (tx.status === 'new' || tx.status === 'pending')
+
+const inspectExistingTransactions = async (
+  reference: string,
+  registration: Pick<JsonRegistration, 'eventId' | 'id'>
+) => {
+  const existingTransactions = await readTransactionsByReference(reference)
+
+  if (!existingTransactions) {
+    return { freshPendingTransaction: false, reusableNewTransaction: undefined }
+  }
+
+  let freshPendingTransaction = false
+  let reusableNewTransaction: JsonPaymentTransaction | undefined
+  const staleTransactions: JsonPaymentTransaction[] = []
+
+  for (const tx of existingTransactions) {
+    if (!isUnfinishedPayment(tx)) continue
+
+    if (isStalePendingPayment(tx.createdAt, tx.statusAt)) {
+      staleTransactions.push(tx)
+      continue
+    }
+
+    if (isPaymentInProgress(tx)) {
+      freshPendingTransaction = true
+      continue
+    }
+
+    if (canReuseNewTransaction(reusableNewTransaction, tx)) {
+      reusableNewTransaction = tx
+    }
+  }
+
+  // Resolves each stale attempt and drops it from the open set, same as every other writer, but
+  // with no audit row: nothing failed here, the attempt was simply never finished (KOE-1529).
+  // One at a time, in order (AGENTS.md, Promises and async): a registration realistically has at
+  // most one or two stale transactions here, and each one's own pair of writes (the transaction
+  // row, then the registration's open set) is easiest to reason about settled fully before the
+  // next one starts, rather than interleaved with it.
+  await mapWithConcurrency(staleTransactions, 1, async (tx) => {
+    await failUnfinishedTransaction(tx.transactionId)
+    await dropOpenTransaction(registration, 'openPayments', tx.transactionId)
+  })
+
+  return { freshPendingTransaction, reusableNewTransaction }
+}
+
+/**
+ * The refusals the entry and the trial decide before any money is looked at: a cancelled entry, a
+ * trial that asks no fee (KOE-1526), and one whose week for paying after it has gone (KOE-1589).
+ */
+const assertOpenForPayment = (
+  confirmedEvent: JsonConfirmedEvent,
+  registration: Pick<JsonRegistration, 'cancelled'>
+) => {
+  if (registration.cancelled) {
+    throw httpError(404, 'Registration not found')
+  }
+
+  // A trial that is not confirmed, a cancelled one say, asks nothing of anyone (KOE-1526).
+  if (!isEventOpenForPayment(confirmedEvent)) {
+    throw httpError(404, 'Event is not open for payment')
+  }
+
+  // A fee is paid at the latest in the week after the trial, whatever the classes' state; a payment
+  // started in time is still settled after (PaymentSuccess, PaymentVerify).
+  if (!isPaymentWindowOpen(confirmedEvent)) {
+    throw httpError(404, 'Event is closed for payment')
+  }
+}
+
+/**
+ * The refusals the dog's own rows decide. Both come before the transactions are looked at, or an old
+ * unfinished one would hand back its Paytrail link (KOE-1693, KOE-1695), and neither touches them.
+ */
+const assertNotPaidElsewhere = async (registration: JsonRegistration) => {
+  // The mark, not the status: a duplicate whose fee went back reads `refunded`.
+  if (isDuplicatePayment(registration)) {
+    throw httpError(409, 'A payment charged twice cannot be paid again')
+  }
+
+  // Paying here would only be found a duplicate in PaymentSuccess, with the money charged (KOE-1695).
+  if (await findReadyTwin(registration)) {
+    throw httpError(410, { message: 'Gone: the dog already has another registration to this event' })
+  }
+}
+
+interface CreatePaymentOptions {
+  apiHost: string
+  confirmedEvent: JsonConfirmedEvent
+  origin: string
+  /** Names the logged-in user. Called only once Paytrail has answered, since it can write the user's row. */
+  readUser: () => Promise<AuditActor | null | undefined>
+  registration: JsonRegistration
+}
+
+/** `open` is a payment to go on with, `paid` an entry that owes nothing, `unanswered` Paytrail without one. */
+type CreatedPayment = { kind: 'open'; payment: CreatePaymentResponse } | { kind: 'paid' } | { kind: 'unanswered' }
+
+/** What is recorded of the payment and what Paytrail is asked for. */
+const buildPayment = (
+  confirmedEvent: JsonConfirmedEvent,
+  registration: JsonRegistration,
+  merchantId: string,
+  amount: number
+) => {
+  const items: TransactionItem[] = [
+    {
+      amount,
+      description: paymentDescription(confirmedEvent, 'fi'),
+      eventId: registration.eventId,
+      merchantId,
+      registrationId: registration.id,
+      stamp: nanoid(),
+    },
+  ]
+
+  const customer: PaymentCustomer = {
+    // We don't want to deliver the receipt from Paytrail to the customer, hence adding '.local' to the email. KOE-763
+    email: (registration.payer?.email && `${registration.payer.email}.local`) ?? '',
+    ...splitName(registration?.payer?.name),
+    phone: registration.payer?.phone,
+  }
+
+  return { customer, items }
+}
+
+/** Asks Paytrail for the payment, and gives up the claimed creation when no payment comes of it. */
+const requestPayment = async (
+  { eventId, id }: Pick<JsonRegistration, 'eventId' | 'id'>,
+  request: Parameters<typeof paytrail.createPayment>[0]
+) => {
+  let result: CreatePaymentResponse | undefined | null
+  try {
+    result = await paytrail.createPayment(request)
+  } catch (error: unknown) {
+    await releaseTransactionCreation('payment', eventId, id, request.stamp)
+    throw error
+  }
+  if (!result) await releaseTransactionCreation('payment', eventId, id, request.stamp)
+  return result
+}
+
+/**
+ * Starts the payment of what an entry owes, or hands back one already started. The refusals come in a
+ * fixed order, before anything is claimed. The creation is claimed before Paytrail is asked, so that two
+ * requests at once make one payment, and the claim is released when Paytrail makes none. A `PaytrailError`
+ * is the caller's to answer.
+ */
+export const createPayment = async ({
+  apiHost,
+  confirmedEvent,
+  origin,
+  readUser,
+  registration,
+}: CreatePaymentOptions): Promise<CreatedPayment> => {
+  const { eventId, id: registrationId } = registration
+
+  assertOpenForPayment(confirmedEvent, registration)
+
+  await assertNotPaidElsewhere(registration)
+
+  // Only the amount is read, and it does not depend on open payments (a payment in progress is
+  // answered 409 below, from the transactions themselves), so none are loaded.
+  const picture = getPaymentPicture(confirmedEvent, registration, [])
+
+  // Paying at confirmation, only a place pays: the rule the pay offer reads (KOE-1526).
+  if (!isPaymentOpenForPlace(confirmedEvent, registration)) {
+    throw httpError(403, 'Payment not allowed - registration must be picked first')
+  }
+
+  const organizer = await readOrganizer(confirmedEvent.organizer.id)
+  if (!organizer?.paytrailMerchantId) {
+    throw httpError(412, `Organizer ${confirmedEvent.organizer.id} does not have MerchantId!`)
+  }
+
+  const reference = `${eventId}:${registrationId}`
+  const { freshPendingTransaction, reusableNewTransaction } = await inspectExistingTransactions(reference, registration)
+
+  if (reusableNewTransaction?.paymentResponse) {
+    return { kind: 'open', payment: reusableNewTransaction.paymentResponse }
+  }
+
+  if (freshPendingTransaction) {
+    throw httpError(409, 'Payment already in progress')
+  }
+
+  // What is still owed of the fee as the entry reads now: the whole of it, or the part a corrected
+  // membership added after a member-price payment (KOE-722). A fee that went back is owed again only
+  // once the entry holds a place; a reserve's is settled, and gets 204 (KOE-1526).
+  const amount = Math.round(100 * picture.due)
+  if (amount <= 0) return { kind: 'paid' }
+
+  const stamp = nanoid()
+  const { customer, items } = buildPayment(confirmedEvent, registration, organizer.paytrailMerchantId, amount)
+  const language = registration.language === 'en' ? 'EN' : 'FI'
+
+  if (!(await claimTransactionCreation('payment', eventId, registrationId, stamp, STALE_PENDING_PAYMENT_AGE_MS))) {
+    throw httpError(409, 'Payment already in progress')
+  }
+
+  const result = await requestPayment(registration, {
+    amount,
+    apiHost,
+    customer,
+    items: items.map(toPaytrailItem),
+    language,
+    origin,
+    reference,
+    stamp,
+  })
+  if (!result) return { kind: 'unanswered' }
+
+  // The public route has no login to name; the registration's people name the payment then, and
+  // the audit rows say so.
+  const actor = (await readUser()) ?? registrationActor(registration)
+  const transaction: JsonPaymentTransaction = {
+    amount,
+    bankReference: result.reference,
+    createdAt: new Date().toISOString(),
+    items,
+    payerName: trimmedName(registration.payer),
+    paymentResponse: result,
+    reference,
+    stamp,
+    status: 'new',
+    transactionId: result.transactionId,
+    type: 'payment',
+    ...auditUser(actor),
+  }
+  await createPaymentTransaction(transaction, eventId, registrationId, new Date().toISOString())
+
+  return { kind: 'open', payment: result }
+}
 
 const handleDuplicatePayment = async (
   transaction: JsonTransaction,
