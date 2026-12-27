@@ -147,8 +147,8 @@ describe('EventForm', () => {
     expect(screen.getByRole('textbox', { name: 'judge 1' })).toBeVisible()
     for (const picker of screen.getAllByLabelText('event.judgesEditor.classes')) expect(picker).not.toBeVisible()
 
-    // The entry section offers NOWT's entry times: the whole day, and no half days.
-    await user.click(screen.getByRole('button', { name: 'event.entrySectionTitle' }))
+    // The classes section offers NOWT's entry times: the whole day, and no half days.
+    await user.click(screen.getByRole('button', { name: 'event.classesSectionTitle' }))
     await flushPromises()
     await user.click(screen.getByRole('combobox', { name: 'registration.dates' }))
     const times = screen.getAllByRole('option').map((option) => option.textContent)
@@ -188,7 +188,7 @@ describe('EventForm', () => {
       })
       await flushPromises()
 
-      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await user.click(screen.getByRole('button', { name: 'event.classesSectionTitle' }))
       await flushPromises()
 
       const officialClasses = screen.getByRole('combobox', { name: 'event.classes' })
@@ -202,7 +202,7 @@ describe('EventForm', () => {
       const { user } = await renderComponent(ownClassEvent)
       await flushPromises()
 
-      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await user.click(screen.getByRole('button', { name: 'event.classesSectionTitle' }))
       await flushPromises()
 
       expect(screen.getByRole('combobox', { name: 'event.classes' })).toBeVisible()
@@ -230,7 +230,7 @@ describe('EventForm', () => {
     const renderOpened = async (event: DogEvent, props?: Partial<RenderForm[0]>, fill?: RenderForm[1]) => {
       const { user } = await renderForm({ canSave: true, event, ...props }, fill)
       await flushPromises()
-      await user.click(screen.getByRole('button', { name: 'event.classes' }))
+      await user.click(screen.getByRole('button', { name: 'event.classesSectionTitle' }))
       await flushPromises()
       return user
     }
@@ -308,6 +308,92 @@ describe('EventForm', () => {
       await flushPromises()
 
       expect(field).not.toBeVisible()
+    })
+  })
+
+  // KOE-1788: the groups and the places are the classes section's, also on a trial that has no classes.
+  describe('the groups and the places', () => {
+    const groups = () => screen.queryAllByRole('combobox', { name: 'registration.dates' })
+    const places = () => screen.getByRole('textbox', { name: 'event.placesEditor.title' })
+
+    it.each([
+      { eventType: 'NOWT', groupPickers: 1, title: 'event.classesSectionTitle', trial: 'with classes' },
+      { classes: [], eventType: 'NOU', groupPickers: 1, title: 'event.placesSectionTitle', trial: 'without classes' },
+      // The type decides the times of day, so there are no groups to choose before it.
+      { classes: [], eventType: '', groupPickers: 0, title: 'event.placesSectionTitle', trial: 'without a type yet' },
+    ])('are in the section $title of a trial $trial', async ({ groupPickers, title, trial: _trial, ...trial }) => {
+      const { user } = await renderComponent({ ...eventWithEntryNotYetOpen, ...trial })
+      await flushPromises()
+
+      await user.click(screen.getByRole('button', { name: title }))
+      await flushPromises()
+
+      const fields = [places(), ...groups()]
+      expect(fields).toHaveLength(1 + groupPickers)
+      for (const field of fields) expect(field).toBeVisible()
+
+      await user.click(screen.getByRole('button', { name: 'event.entrySectionTitle' }))
+      await flushPromises()
+
+      expect(screen.getByRole('combobox', { name: 'event.priority' })).toBeVisible()
+      for (const field of fields) expect(field).not.toBeVisible()
+    })
+  })
+
+  // KOE-1788: a section's heading tells of an error in the fields it holds, and in no others.
+  describe('the heading that tells of an error', () => {
+    const { startDate } = eventWithEntryNotYetOpen
+    const nowt: DogEvent = {
+      ...eventWithEntryNotYetOpen,
+      classes: [{ class: 'AVO', date: startDate, groups: ['kp'] }],
+      eventType: 'NOWT',
+      state: 'confirmed',
+    }
+    const marked = (title: string) =>
+      !!within(screen.getByRole('button', { name: title }).parentElement as HTMLElement).queryByText(
+        'validation.event.errors'
+      )
+
+    it.each<[string, Partial<DogEvent>, { classes: boolean; entry: boolean }]>([
+      ['nothing', {}, { classes: false, entry: false }],
+      ['the classes', { classes: [] }, { classes: true, entry: false }],
+      ['the places', { places: 0 }, { classes: true, entry: false }],
+      [
+        "a class's groups",
+        { classes: [{ class: 'AVO', date: startDate, groups: [] }] },
+        { classes: true, entry: false },
+      ],
+      ['the entry start', { entryStartDate: undefined }, { classes: false, entry: true }],
+      ['the entry end', { entryEndDate: undefined }, { classes: false, entry: true }],
+    ])('is right when a published trial misses %s', async (_missing, change, { classes, entry }) => {
+      await renderComponent({ ...nowt, ...change })
+      await flushPromises()
+
+      expect(marked('event.classesSectionTitle')).toBe(classes)
+      expect(marked('event.entrySectionTitle')).toBe(entry)
+    })
+
+    it("names the class without groups beside its groups, not under the classes' picker", async () => {
+      await renderComponent({ ...nowt, classes: [{ class: 'AVO', date: startDate, groups: [] }] })
+      await flushPromises()
+
+      const error = /^validation\.event\.classesGroups/
+      expect(screen.getByLabelText('registration.dates')).toHaveAccessibleDescription(error)
+      expect(screen.getByLabelText(/^event\.classes/, { selector: 'input' })).not.toHaveAccessibleDescription(error)
+    })
+
+    // Neither is needed before the trial is published, so an earlier publication lacks nothing.
+    it('tells of nothing when a tentative trial has no classes, groups or places', async () => {
+      await renderComponent({ ...nowt, classes: [], places: 0, state: 'tentative' })
+      await flushPromises()
+      expect(marked('event.classesSectionTitle')).toBe(false)
+    })
+
+    it('tells of nothing when a tentative trial has classes but no groups or places', async () => {
+      const classes: DogEvent['classes'] = [{ class: 'AVO', date: startDate, groups: [] }]
+      await renderComponent({ ...nowt, classes, places: 0, state: 'tentative' })
+      await flushPromises()
+      expect(marked('event.classesSectionTitle')).toBe(false)
     })
   })
 

@@ -1,4 +1,3 @@
-import type { DayKey } from '@/types'
 import type { EntryEvent } from './types'
 import { TZDate } from '@date-fns/tz'
 import { ThemeProvider } from '@mui/material/styles'
@@ -21,26 +20,20 @@ const Frame = ({ children }: { readonly children: React.ReactNode }) => (
   </div>
 )
 
-const day: DayKey = '2026-06-06'
-
-// Pinned dates: the section renders the entry period and the trial dates, so nothing may follow the clock.
+// Pinned dates: the section renders the entry period, so nothing may follow the clock.
 const event: EntryEvent = {
-  classes: [{ class: 'AVO', date: day, places: 12 }],
   createdAt: new TZDate('2026-03-01', TIME_ZONE),
-  endDate: day,
   entryEndDate: '2026-05-17',
   entryStartDate: '2026-04-25',
-  eventType: 'NOME-B',
-  places: 12,
   priority: ['member'],
   restrictions: ['member', '111', '122'],
-  startDate: day,
+  startDate: '2026-06-06',
 }
 
 it('shows the entry restrictions as chips below the priorities (KOE-524)', async () => {
   const screen = await render(
     <Frame>
-      <EntrySection event={event} eventTypeClasses={['ALO', 'AVO', 'VOI']} open />
+      <EntrySection event={event} open />
     </Frame>
   )
 
@@ -52,7 +45,7 @@ it('shows the entry restrictions as chips below the priorities (KOE-524)', async
 it('locks the entry start, and says why, when an early-bird rate counts from it (KOE-1568)', async () => {
   const screen = await render(
     <Frame>
-      <EntrySection entryStartLocked event={event} eventTypeClasses={['ALO', 'AVO', 'VOI']} open />
+      <EntrySection entryStartLocked event={event} open />
     </Frame>
   )
 

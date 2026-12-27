@@ -9,6 +9,9 @@ import { eachDay } from '@/lib/day'
 import { applySingleDayNowtGroups, hasEntries as eventHasEntries, formatTypeOf, isOfficialEventType } from '@/lib/event'
 import CollapsibleSection from '@/pages/components/CollapsibleSection'
 import { getTypeClasses } from './classes'
+import { EventDates } from './classesSection/EventDates'
+import EventFormPlaces from './classesSection/EventFormPlaces'
+import { useClassesWithinEventDays } from './classesSection/useClassesWithinEventDays'
 import EventClasses from './components/EventClasses'
 import OwnClassesEditor from './components/OwnClassesEditor'
 import { classlessDays } from './places'
@@ -25,15 +28,17 @@ interface Props extends Readonly<Omit<SectionProps, 'event'>> {
 }
 
 /**
- * The trial's classes in one place (KOE-1766): the official classes by day, and for an unofficial trial
- * the classes of its own. A trial runs one or the other, so with own classes the official ones are empty
- * and cannot be chosen (KOE-1768): an own class may be coded ALO, and would read as the official one.
- * A trial that can have no classes has no such section, unless it holds some already.
+ * What the trial runs in one place: its classes (KOE-1766), its groups and its places (KOE-1788). The
+ * classes are the official ones by day, and for an unofficial trial the classes of its own. A trial runs
+ * one or the other, so with own classes the official ones are empty and cannot be chosen (KOE-1768): an
+ * own class may be coded ALO, and would read as the official one. A trial that can have no classes is
+ * offered none, unless it holds some already, and its section is titled by the places.
  */
 function ClassesSection({
   disabled,
   enteredClasses,
   errorStates,
+  errors,
   event,
   eventTypeClasses,
   fields,
@@ -45,6 +50,7 @@ function ClassesSection({
 }: Props) {
   const { t } = useTranslation()
   const { classes, endDate, eventType, ownClasses, startDate } = event
+  useClassesWithinEventDays(event, onChange)
   // The classes on offer are the format's: an unofficial trial following NOWT runs NOWT's (KOE-1718).
   const formatType = formatTypeOf(event)
   const handleClassesChange = useCallback(
@@ -55,52 +61,55 @@ function ClassesSection({
 
   const typeClasses = eventType ? getTypeClasses(formatType, eventTypeClasses, event.mockTrial) : []
   const mayHaveOwnClasses = !!eventType && !isOfficialEventType(eventType, selectedEventType?.official)
-  if (!typeClasses.length && !mayHaveOwnClasses && !classes.length) return null
+  const showClasses = !!typeClasses.length || mayHaveOwnClasses || !!classes.length
 
   const hasOwnClasses = !!ownClasses?.length
-  const error = !!errorStates?.classes || !!errorStates?.ownClasses
+  const groupsError = classesGroupsError(errors, t)
+  const error = !!errorStates?.classes || !!errorStates?.ownClasses || !!errorStates?.places || !!groupsError
   const warning = classDaysMissingText(event, t)
 
   return (
     <CollapsibleSection
-      title={t('event.classes')}
+      title={t(showClasses ? 'event.classesSectionTitle' : 'event.placesSectionTitle')}
       open={open}
       onOpenChange={onOpenChange}
       error={error}
       helperText={error ? t('validation.event.errors') : undefined}
     >
       <Grid container spacing={1} sx={{ maxWidth: 900 }}>
-        <Grid sx={{ width: 600 }}>
-          {hasOwnClasses ? (
-            <EventClasses
-              id="class"
-              disabled
-              eventStartDate={startDate}
-              eventEndDate={endDate}
-              helperTexts={{ classes: t('event.ownClasses.replaceOfficial') }}
-              value={[]}
-              classes={[]}
-              label={t('event.classes')}
-            />
-          ) : (
-            <EventClasses
-              id="class"
-              disabled={disabled}
-              eventStartDate={startDate}
-              eventEndDate={endDate}
-              required={fields?.required.classes}
-              errorStates={errorStates}
-              helperTexts={helperTexts}
-              requiredState={fields?.state.classes}
-              value={classes}
-              classes={eventClassOptions(event, typeClasses)}
-              label={t('event.classes')}
-              showCount
-              warning={warning}
-              onChange={(_e: SyntheticEvent, values) => handleClassesChange(values)}
-            />
-          )}
-        </Grid>
+        {showClasses && (
+          <Grid sx={{ width: 600 }}>
+            {hasOwnClasses ? (
+              <EventClasses
+                id="class"
+                disabled
+                eventStartDate={startDate}
+                eventEndDate={endDate}
+                helperTexts={{ classes: t('event.ownClasses.replaceOfficial') }}
+                value={[]}
+                classes={[]}
+                label={t('event.classes')}
+              />
+            ) : (
+              <EventClasses
+                id="class"
+                disabled={disabled}
+                eventStartDate={startDate}
+                eventEndDate={endDate}
+                required={fields?.required.classes}
+                errorStates={errorStates}
+                helperTexts={helperTexts}
+                requiredState={fields?.state.classes}
+                value={classes}
+                classes={eventClassOptions(event, typeClasses)}
+                label={t('event.classes')}
+                showCount
+                warning={warning}
+                onChange={(_e: SyntheticEvent, values) => handleClassesChange(values)}
+              />
+            )}
+          </Grid>
+        )}
         {(mayHaveOwnClasses || hasOwnClasses) && (
           <Grid sx={{ width: '100%' }}>
             <OwnClassesEditor
@@ -113,12 +122,31 @@ function ClassesSection({
             />
           </Grid>
         )}
+        <Grid sx={{ width: '100%' }}>
+          <EventDates
+            disabled={disabled}
+            event={event}
+            eventTypeClasses={eventTypeClasses?.[formatType ?? '']}
+            invalidClasses={groupsError?.classes}
+            invalidClassesHelperText={groupsError?.text}
+            onChange={onChange}
+          />
+        </Grid>
+        <Grid sx={{ width: '100%' }}>
+          <EventFormPlaces disabled={disabled} event={event} helperTexts={helperTexts} onChange={onChange} />
+        </Grid>
       </Grid>
     </CollapsibleSection>
   )
 }
 
 export default memo(ClassesSection)
+
+/** The classes left without a group they need and what to tell of it, shown beside the groups of each. */
+function classesGroupsError(errors: SectionProps['errors'], t: TFunction) {
+  const error = errors?.find((validationError) => validationError && validationError.key === 'classesGroups')
+  return error ? { classes: error.opts.list, text: t(`validation.event.${error.key}`, error.opts) } : undefined
+}
 
 function eventClassOptions(event: TrialClassesEvent, typeClasses: readonly ClassKey[]) {
   const result: EventClass[] = []

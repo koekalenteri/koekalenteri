@@ -24,7 +24,6 @@ import { objectsDiffer } from '@/lib/diff'
 import {
   datesFollowingDays,
   followTrialDays,
-  formatTypeOf,
   getEventSeason,
   isEventOver,
   placesFollowingDays,
@@ -164,9 +163,6 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     () => activeEventTypes.filter((et) => et.official).map((et) => et.eventType),
     [activeEventTypes]
   )
-  // The classes of the format the trial runs by: an unofficial trial following NOWT has NOWT's (KOE-1718).
-  const formatType = formatTypeOf(event)
-  const selectedEventTypeClasses = useMemo(() => eventTypeClasses?.[formatType], [formatType, eventTypeClasses])
 
   // Narrow slices of `event` for the sections below, memoized by the specific fields each
   // section actually reads. `event`'s sub-fields keep their previous reference when untouched
@@ -236,22 +232,31 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
   const classesEvent = useMemo(
     (): SectionSlice<TrialClassesEvent> => ({
       classes: event.classes,
+      createdAt: event.createdAt,
+      dates: event.dates,
       endDate: event.endDate,
       entries: event.entries,
       eventType: event.eventType,
       mockTrial: event.mockTrial,
       officialFormat: event.officialFormat,
+      // The places and the groups list the classes in the event's order (KOE-674).
       ownClasses: event.ownClasses,
+      places: event.places,
+      placesPerDay: event.placesPerDay,
       startDate: event.startDate,
     }),
     [
       event.classes,
+      event.createdAt,
+      event.dates,
       event.endDate,
       event.entries,
       event.eventType,
       event.mockTrial,
       event.officialFormat,
       event.ownClasses,
+      event.places,
+      event.placesPerDay,
       event.startDate,
     ]
   )
@@ -280,38 +285,14 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
   )
   const entryEvent = useMemo(
     (): SectionSlice<EntryEvent> => ({
-      classes: event.classes,
       createdAt: event.createdAt,
-      dates: event.dates,
-      endDate: event.endDate,
       entryEndDate: event.entryEndDate,
       entryStartDate: event.entryStartDate,
-      eventType: event.eventType,
-      officialFormat: event.officialFormat,
-      // The places and the entry times list the classes in the event's order (KOE-674).
-      ownClasses: event.ownClasses,
-      places: event.places,
-      placesPerDay: event.placesPerDay,
       priority: event.priority,
       restrictions: event.restrictions,
       startDate: event.startDate,
     }),
-    [
-      event.classes,
-      event.createdAt,
-      event.dates,
-      event.endDate,
-      event.entryEndDate,
-      event.entryStartDate,
-      event.eventType,
-      event.officialFormat,
-      event.ownClasses,
-      event.places,
-      event.placesPerDay,
-      event.priority,
-      event.restrictions,
-      event.startDate,
-    ]
+    [event.createdAt, event.entryEndDate, event.entryStartDate, event.priority, event.restrictions, event.startDate]
   )
   const paymentEvent = useMemo(
     (): SectionSlice<PaymentEvent> => ({
@@ -424,8 +405,8 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
     const errorStates: { [Property in keyof PartialEvent]?: boolean } = {}
     const helperTexts: { [Property in keyof PartialEvent]?: string } = {}
     for (const error of errors) {
-      // classesGroups is shown per class in the entry section, which is the only place it can be
-      // fixed. The class picker in the classes section has no groups to select, so leave it out of there.
+      // The classes section reads classesGroups from `errors` and shows it beside the groups of the class
+      // it names, where it is fixed. Here it would show under the class picker, which has no groups.
       if (error.key === 'classesGroups') continue
       helperTexts[error.opts.field] = t(`validation.event.${error.key}`, error.opts)
       errorStates[error.opts.field] = true
@@ -493,6 +474,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
           disabled={allDisabled}
           enteredClasses={enteredClasses}
           errorStates={errorStates}
+          errors={errors}
           event={classesEvent}
           eventTypeClasses={eventTypeClasses}
           fields={fields}
@@ -528,9 +510,7 @@ export default function EventForm({ event, changes, canSave, disabled, onSave, o
           entryDatesChanged={entryDatesChanged}
           entryStartLocked={entryStartLocked}
           errorStates={errorStates}
-          errors={errors}
           event={entryEvent}
-          eventTypeClasses={selectedEventTypeClasses}
           fields={fields}
           helperTexts={helperTexts}
           onChange={handleChange}

@@ -1,7 +1,9 @@
+import type { ComponentProps } from 'react'
 import { ThemeProvider } from '@mui/material/styles'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import i18next from 'i18next'
+import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import theme from '@/assets/Theme'
 import { locales } from '@/i18n'
@@ -13,8 +15,8 @@ import ClassesSection from './ClassesSection'
 import { requiredFields, validateEventField } from './validation'
 
 /** Wrapper the screenshot is taken of: a fixed width and an opaque background keep captures stable. */
-const Frame = ({ children }: { readonly children: React.ReactNode }) => (
-  <div data-testid="visual-root" style={{ background: '#fff', padding: 16, width: 1000 }}>
+const Frame = ({ children, width = 1000 }: { readonly children: React.ReactNode; readonly width?: number }) => (
+  <div data-testid="visual-root" style={{ background: '#fff', padding: width < 600 ? 0 : 16, width }}>
     <ThemeProvider theme={theme}>
       <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={locales.fi}>
         {children}
@@ -262,4 +264,51 @@ it('names the day of a longer trial that has no class (KOE-1756)', async () => {
     .element(screen.getByText('Päivälle su 4.7. ei ole valittu luokkaa, joten sille ei voi ilmoittautua.'))
     .toBeVisible()
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('classes-section-classless-day')
+})
+
+// KOE-1788: the groups and the places follow the classes, on a desktop and on a phone's width.
+describe.each([
+  { height: 1000, name: 'desktop', width: 1032 },
+  { height: 1000, name: 'phone', width: 390 },
+])('the groups and the places on a $name (KOE-1788)', ({ height, name, width }) => {
+  const renderSection = async (event: ComponentProps<typeof ClassesSection>['event']) => {
+    await page.viewport(width, height)
+    return render(
+      <TestProvider initializeState={({ set }) => set(idTokenAtom, 'id-token')}>
+        <Frame width={width < 600 ? width : undefined}>
+          <ClassesSection event={event} eventTypeClasses={EVENT_TYPE_CLASSES} open />
+        </Frame>
+      </TestProvider>
+    )
+  }
+  const days = { endDate: '2027-07-04' as const, startDate: '2027-07-03' as const }
+
+  it('come after the classes', async () => {
+    const screen = await renderSection({
+      ...days,
+      classes: [
+        { class: 'ALO', date: days.startDate, places: 12 },
+        { class: 'AVO', date: days.startDate, places: 10 },
+        { class: 'VOI', date: days.endDate, places: 8 },
+      ],
+      eventType: 'NOME-B',
+      places: 30,
+    })
+
+    await expect.element(screen.getByText('Luokat ja koepaikat')).toBeVisible()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot(`classes-section-groups-places-${name}`)
+  })
+
+  it('are all there is of a trial without classes', async () => {
+    const screen = await renderSection({
+      ...days,
+      classes: [],
+      eventType: 'NOU',
+      places: 30,
+      placesPerDay: { [days.endDate]: 14, [days.startDate]: 16 },
+    })
+
+    await expect.element(screen.getByText('Koepaikat', { exact: true })).toBeVisible()
+    await expect(screen.getByTestId('visual-root')).toMatchScreenshot(`classes-section-classless-${name}`)
+  })
 })

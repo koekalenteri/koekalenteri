@@ -45,7 +45,8 @@ osallistujiin, montako on varasijalla ja mitä koekalenteri odottaa seuraavaksi.
 
 Seuranta ei sinänsä vaadi toimenpiteitä. Jos ilmoittautumisia tulee niin paljon, että kokeeseen
 hankitaan lisätuomari, kokeen tietoja muokataan tapahtumalistauksen **{t:edit}**-painikkeella:
-tuomari lisätään Tuomarit-osioon ja koepaikkojen määrä nostetaan Ilmoittautuminen-osiossa.
+tuomari lisätään Tuomarit-osioon, ja koepaikkojen määrä nostetaan osiossa
+**{t:event.classesSectionTitle}**, jonka nimi on luokattomassa kokeessa **{t:event.placesSectionTitle}**.
 
 ## Peruutuksen kirjaaminen
 

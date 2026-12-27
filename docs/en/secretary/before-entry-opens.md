@@ -10,7 +10,7 @@ covers:
   - src/pages/admin/EventCreatePage.tsx
   - src/pages/admin/EventEditPage.tsx
   - src/pages/admin/OrganizerListPage.tsx
-sourceHash: b2eaab
+sourceHash: 1d92fe
 ---
 
 Once a trial has been created in the calendar, the secretary's job before entry opens is to make
@@ -35,9 +35,11 @@ top: *{t:edit}*, *{t:copy}*, *{t:delete}*, *{t:registrations}* and
 ## 1. Check the trial's details
 
 Pick the trial in the list and press **{t:edit}**. The form is divided into sections — event details,
-classes, the Kennel Club's trial id, judges, entry, payment, headquarters, contact details and
-additional information — and each opens and closes from its heading. The **{t:event.classes}** section
-shows once the event type is chosen and the trial can have classes.
+classes and places, the Kennel Club's trial id, judges, entry, payment, headquarters, contact details
+and additional information — and each opens and closes from its heading. The
+**{t:event.classesSectionTitle}** section holds the classes, the groups and the number of places. While
+the event type is not chosen yet, or when the trial can have no classes, the section is called
+**{t:event.placesSectionTitle}** and has no choice of classes.
 
 !shot[EventForm/event-form-desktop] The trial's details open for editing
 
@@ -53,7 +55,8 @@ required is in place. Go through the sections and check in particular:
   days that have a class; the form says under the classes which day has none. Once the classes of a
   NOME-B, or of a trial that follows NOME-B, have saved places, places are given per class, and the
   form says so beside the places. A day without a class takes no places until its classes are
-  chosen. The official classes and the trial's own are both in the **{t:event.classes}** section,
+  chosen. Neither classes nor places are required until the state is set to
+  *{t:event.states.confirmed}*,
 - **{t:event.officialFormat}**: an unofficial trial can follow an official one (NOU, NOME-B, NOME-A
   or NOWT). Its classes, entry times, places, reserve list, posts and result entry then work as in
   that trial, and a result is written under its name, for example NOU1. Such a trial asks for no

@@ -1,4 +1,4 @@
-import type { EntryEvent } from '../../types'
+import type { TrialClassesEvent } from '../../types'
 import { render, screen, within } from '@testing-library/react'
 import { eventWithStaticDatesAndClass } from '@/__mockData__/events'
 import { flushPromises, renderWithUserEvents } from '@/test-utils/utils'
@@ -77,7 +77,7 @@ describe('ClassPlacesTable', () => {
     // deselected. That day's cell must not be editable, and the value must not count
     // toward any total.
     const handleChange = vi.fn()
-    const event: EntryEvent = {
+    const event: TrialClassesEvent = {
       ...eventWithStaticDatesAndClass,
       classes: [
         { ...eventWithStaticDatesAndClass.classes[0], groups: ['kp'], places: 5 },
@@ -98,7 +98,7 @@ describe('ClassPlacesTable', () => {
   })
 
   it('says a day without a class has none, and where to choose one (KOE-1756)', () => {
-    const event: EntryEvent = {
+    const event: TrialClassesEvent = {
       ...eventWithStaticDatesAndClass,
       classes: [{ ...eventWithStaticDatesAndClass.classes[0], places: 5 }],
     }

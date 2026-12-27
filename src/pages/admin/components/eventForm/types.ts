@@ -44,10 +44,21 @@ export type JudgesEvent = Pick<
   'classes' | 'endDate' | 'eventType' | 'judges' | 'mockTrial' | 'officialFormat' | 'ownClasses' | 'startDate'
 >
 
-/** The trial's classes, official or its own, and what decides which it may run. */
+/** The trial's classes, official or its own, what decides which it may run, and its groups and places. */
 export type TrialClassesEvent = Pick<
   PartialEvent,
-  'classes' | 'endDate' | 'entries' | 'eventType' | 'mockTrial' | 'officialFormat' | 'ownClasses' | 'startDate'
+  | 'classes'
+  | 'createdAt'
+  | 'dates'
+  | 'endDate'
+  | 'entries'
+  | 'eventType'
+  | 'mockTrial'
+  | 'officialFormat'
+  | 'ownClasses'
+  | 'places'
+  | 'placesPerDay'
+  | 'startDate'
 >
 
 export type BasicInfoEvent = Pick<
@@ -85,20 +96,7 @@ export type PaymentEvent = Pick<PartialEvent, 'cost' | 'costMember' | 'entryStar
 
 export type EntryEvent = Pick<
   PartialEvent,
-  | 'classes'
-  | 'createdAt'
-  | 'dates'
-  | 'endDate'
-  | 'entryEndDate'
-  | 'entryStartDate'
-  | 'eventType'
-  | 'officialFormat'
-  | 'ownClasses'
-  | 'places'
-  | 'placesPerDay'
-  | 'priority'
-  | 'restrictions'
-  | 'startDate'
+  'createdAt' | 'entryEndDate' | 'entryStartDate' | 'priority' | 'restrictions' | 'startDate'
 >
 
 export interface SectionProps {
