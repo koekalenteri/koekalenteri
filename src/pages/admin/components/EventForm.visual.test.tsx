@@ -142,19 +142,15 @@ describe('event form on a phone (KOE-271)', () => {
   })
 
   it.each([
-    {
-      heading: 'Luokat ja koepaikat',
-      screenshot: 'event-form-phone-classes',
-      title: 'fits the classes, their groups and the places (KOE-1788)',
-    },
-    {
-      heading: 'Ilmoittautuminen',
-      screenshot: 'event-form-phone-entry',
-      title: 'shows one section at a time: opening the entry section folds the basic details',
-    },
-    { heading: 'Tuomarit', screenshot: 'event-form-phone-judges', title: 'lists the judges one under another' },
-    { heading: 'Maksutiedot', screenshot: 'event-form-phone-payment', title: 'fits the cost table' },
-  ])('$title', async ({ heading, screenshot }) => {
+    ['fits the classes, their groups and the places (KOE-1788)', 'Luokat ja koepaikat', 'event-form-phone-classes'],
+    [
+      'shows one section at a time: opening the entry section folds the basic details',
+      'Ilmoittautuminen',
+      'event-form-phone-entry',
+    ],
+    ['lists the judges one under another', 'Tuomarit', 'event-form-phone-judges'],
+    ['fits the cost table', 'Maksutiedot', 'event-form-phone-payment'],
+  ])('%s', async (_title, heading, screenshot) => {
     const screen = await renderAt(PHONE)
     await expect.element(screen.getByLabelText('Nimi (Suomeksi)')).toBeVisible()
 
