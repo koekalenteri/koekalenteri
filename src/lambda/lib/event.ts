@@ -71,8 +71,9 @@ const affectsPublicStartList = (patch: object) => START_LIST_EVENT_FIELDS.some((
 
 /**
  * What changed about an event, for whoever sends it on. The domain decides what happened and who
- * may see it; broadcasting is the handler's job, through `publishEventChange` -- which is what
- * keeps the WebSocket sender, and the AWS SDK behind it, out of the lambdas that only save.
+ * may see it; broadcasting is the job of the handler or the workflow that saves it, through
+ * `publishEventChange` -- which is what keeps the WebSocket sender, and the AWS SDK behind it, out of
+ * the lambdas that only save.
  */
 export interface EventChange {
   /** A draft event is the organizer's business alone until it is published. */

@@ -1,4 +1,6 @@
-const aTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
+// Held from the load of the module, so the steps go on also where a test fakes the timers.
+const nextTurn = setImmediate
+const aTurn = () => new Promise<void>((resolve) => nextTurn(resolve))
 
 /**
  * Records the steps of a workflow in the order they finish. A mock calls `finish` with the name of its

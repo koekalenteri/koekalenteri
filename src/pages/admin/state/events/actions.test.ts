@@ -32,7 +32,7 @@ describe('buildEventSavePatch', () => {
     })
   })
 
-  // The other half, the stored row without the value, is in putEventLambda.test.ts.
+  // The other half, the stored row without the value, is in lib/eventWorkflow.test.ts of the lambdas.
   it('takes out the game-or-dummies choice a change of type cleared (KOE-1505)', () => {
     const current = { ...eventWithStaticDates, eventType: 'NOME-B', retrieveType: 'game' as const }
     const event = merge<DogEvent>(current, { eventType: 'Koulutus', retrieveType: null })

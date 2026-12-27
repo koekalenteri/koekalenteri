@@ -1,5 +1,5 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyEventPathParameters } from 'aws-lambda'
-import type { DeepPartial, JsonConfirmedEvent, JsonRegistration } from '../../types'
+import type { DeepPartial, JsonConfirmedEvent, JsonDogEvent, JsonRegistration } from '../../types'
 import { LambdaError } from '../lib/lambda'
 
 interface Options {
@@ -82,7 +82,7 @@ export const constructPartialAPIGwEvent = (
  * only the fields the fixture carries; the deep-partial fixtures convert to the full json shapes
  * at these shared, named boundaries.
  */
-export const asJsonConfirmedEvent = (event: DeepPartial<JsonConfirmedEvent>) => event as JsonConfirmedEvent
+export const asJsonConfirmedEvent = (event: DeepPartial<JsonDogEvent>) => event as JsonConfirmedEvent
 export const asJsonRegistration = (reg: DeepPartial<JsonRegistration>) => reg as JsonRegistration
 
 /**
