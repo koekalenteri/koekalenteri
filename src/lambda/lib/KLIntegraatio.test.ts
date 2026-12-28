@@ -375,6 +375,22 @@ describe('KLIntegraatio', () => {
 
       expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/Yleista/Kennelpiirit`)
     })
+
+    it('luePaikkakunnat asks the towns', async () => {
+      replies.push(tokenReply(3600), { body: [] })
+
+      await expect(klint.luePaikkakunnat()).resolves.toEqual({ json: [], status: 200 })
+
+      expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/Yleista/Paikkakunnat`)
+    })
+
+    it('lueKoemuodot asks the formats in a language', async () => {
+      replies.push(tokenReply(3600), { body: [] })
+
+      await expect(klint.lueKoemuodot({ Kieli: 2 })).resolves.toEqual({ json: [], status: 200 })
+
+      expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/Koe/Koemuodot?Kieli=2`)
+    })
   })
 
   describe('lueKoemuoto', () => {

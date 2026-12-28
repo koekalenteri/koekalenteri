@@ -1,77 +1,40 @@
 import type { Location } from '../../types'
-import type { KLPaikkakunta } from '../types/KLAPI'
-import type KLAPI from './KLAPI'
+import type { KLIntPaikkakunta } from '../types/KLIntegraatio'
+import type KLIntegraatio from './KLIntegraatio'
 import { capitalize } from '../../lib/string'
 import { logger } from './log'
 import { readLocationSnapshot, writeLocationSnapshot } from './repositories/locationRepository'
 
-/** Only the calls this module makes, so a test double is a plain object rather than a cast. */
-type LocationApi = Pick<KLAPI, 'lueKennelpiirit' | 'luePaikkakunnat'>
+/** Only the call this module makes, so a test double is a plain object rather than a cast. */
+type LocationApi = Pick<KLIntegraatio, 'luePaikkakunnat'>
 
-const mapLocation = (item: KLPaikkakunta): Location => ({
+const mapLocation = (item: KLIntPaikkakunta): Location => ({
   district: capitalize(item.kennelpiiri),
-  id: item.paikkakuntaNumero,
-  name: capitalize(item.paikkakunta),
+  id: item.kuntanumero,
+  name: capitalize(item.paikkakunta_FI),
 })
 
-/**
- * Keyed by name, not by number: KL numbers the municipalities within the kennelpiiri, so the same
- * number comes back once per district. The name is the identity the option list needs anyway, and
- * a municipality listed under two districts is one option to the person filling in the form.
- */
-const collectLocations = (entries: Map<string, Location>, items: KLPaikkakunta[]) => {
-  for (const item of items) {
-    if (!item.paikkakunta) continue
-    const location = mapLocation(item)
-    const key = location.name.toLocaleLowerCase('fi')
-    if (!entries.has(key)) entries.set(key, location)
-  }
-}
-
-const sortLocations = (locations: Location[]) => {
-  locations.sort((a, b) => a.name.localeCompare(b.name, 'fi'))
-  return locations
-}
-
-export const fetchLocations = async (klapi: LocationApi): Promise<Location[] | undefined> => {
-  const entries = new Map<string, Location>()
-
-  // KennelpiirinNumero is optional in the KL API, but the district-less call has never been made in
-  // anger. When it comes back empty, fall back to looping the districts the way the official
-  // directory loops event types.
-  const all = await klapi.luePaikkakunnat({})
-  if (all.status === 200 && all.json?.length) {
-    collectLocations(entries, all.json)
-    return sortLocations([...entries.values()])
-  }
-  logger.warn('luePaikkakunnat returned nothing without a district, falling back to per district', {
-    error: all.error,
-    status: all.status,
-  })
-
-  const districts = await klapi.lueKennelpiirit()
-  if (districts.status !== 200 || !districts.json?.length) {
-    logger.error('fetchLocations: failed to fetch districts, aborting', {
-      error: districts.error,
-      status: districts.status,
-    })
+/** @returns the towns by name, or undefined when the Kennel Club did not answer with a list of them */
+export const fetchLocations = async (klint: LocationApi): Promise<Location[] | undefined> => {
+  const { error, json, status } = await klint.luePaikkakunnat()
+  if (status !== 200 || !Array.isArray(json)) {
+    logger.error('fetchLocations: failed to fetch locations, aborting', { error, status })
     return undefined
   }
 
-  for (const district of districts.json) {
-    const { status, json, error } = await klapi.luePaikkakunnat({ KennelpiirinNumero: district.numero })
-    if (status !== 200 || !json) {
-      logger.error('fetchLocations: failed to fetch locations for district, aborting', {
-        district: district.numero,
-        error,
-        status,
-      })
-      return undefined
-    }
-    collectLocations(entries, json)
+  const towns = json.filter((item) => item.paikkakunta_FI)
+  // A field that is not in the answer would take the stored one away.
+  if (towns.some(({ kennelpiiri, kuntanumero }) => !kennelpiiri || !kuntanumero)) {
+    logger.error('fetchLocations: a town without a number or a district, aborting')
+    return undefined
   }
 
-  return entries.size ? sortLocations([...entries.values()]) : undefined
+  // Keyed by name: a town listed under two districts is one option to the person filling in the form.
+  const byName = new Map<string, Location>()
+  for (const location of towns.map(mapLocation)) {
+    if (!byName.has(location.name)) byName.set(location.name, location)
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'fi'))
 }
 
 /**

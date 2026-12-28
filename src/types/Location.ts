@@ -5,7 +5,7 @@
 export interface Location {
   /** kennelpiiri the municipality belongs to */
   district: string
-  /** KL number of the municipality, numbered within the kennelpiiri */
+  /** KL number of the municipality */
   id: number
   name: string
 }

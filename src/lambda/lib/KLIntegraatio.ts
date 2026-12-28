@@ -17,6 +17,7 @@ import type {
   KLIntKoiraParametrit,
   KLIntKokeetParametrit,
   KLIntMaa,
+  KLIntPaikkakunta,
   KLIntTulosPoista,
   KLIntTulosTallenna,
   KLIntTulosTallennaVastaus,
@@ -299,6 +300,10 @@ export default class KLIntegraatio {
 
   lueKennelpiirit({ signal }: CallOptions = {}) {
     return this.request<KLIntKennelpiiri[]>('GET', 'Yleista/Kennelpiirit', undefined, undefined, signal)
+  }
+
+  luePaikkakunnat({ signal }: CallOptions = {}) {
+    return this.request<KLIntPaikkakunta[]>('GET', 'Yleista/Paikkakunnat', undefined, undefined, signal)
   }
 
   lueKoe(params: KLIntKoeLueParametrit, { signal }: CallOptions = {}) {

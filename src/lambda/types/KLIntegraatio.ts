@@ -112,6 +112,18 @@ export type KLIntKennelpiiri = {
   numero: number
 }
 
+/**
+ * One town of Yleista/Paikkakunnat (Testi2, 28.12.2026: 308). The API document (v1.02) spells the
+ * numbers `kennelpiiriNumero` and `paikkakuntaNumero`.
+ */
+export type KLIntPaikkakunta = {
+  kennelpiiri: string
+  kennelpiirinumero: number
+  kuntanumero: number
+  paikkakunta_FI: string
+  paikkakunta_SV: string
+}
+
 /** One format of Koe/Koemuodot (Testi2, 28.12.2026). Four of the 63 have an empty name in Swedish and English. */
 export type KLIntKoemuotoListassa = {
   /** The abbreviation, such as NOME-B. */
