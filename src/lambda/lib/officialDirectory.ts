@@ -1,8 +1,9 @@
 import type { AdminDataCollection } from '../../types'
-import type { KLAPIResult, KLKoeHenkilö } from '../types/KLAPI'
-import type KLAPI from './KLAPI'
+import type { KLIntegraatioResult, KLIntKoeHenkilö } from '../types/KLIntegraatio'
+import type KLIntegraatio from './KLIntegraatio'
 import { getChangedTopLevelKeys } from '../../lib/diff'
 import { capitalize } from '../../lib/string'
+import { mapWithConcurrency } from '../../lib/utils'
 import { authorize } from './auth'
 import { collectionChangesSince, parseDateParam } from './incremental'
 import { httpError, lambda, response } from './lambda'
@@ -27,51 +28,120 @@ interface StoredOfficialDirectoryEntry extends OfficialDirectoryEntry {
   modifiedBy: string
 }
 
-interface FetchOfficialDirectoryOptions<T extends OfficialDirectoryEntry> {
-  errorContext: string
-  errorLabel: string
-  fetch: (klapi: KLAPI, eventType: string) => KLAPIResult<KLKoeHenkilö[]>
-  map: (item: KLKoeHenkilö) => T
+/** A person as the Kennel Club's lists give them: a field that was not in the answer is left out. */
+export type FetchedPerson = Pick<OfficialDirectoryEntry, 'eventTypes' | 'id' | 'name'> & Partial<OfficialDirectoryEntry>
+
+/** What one round of reads tells of the directory. */
+export interface FetchedDirectory {
+  people: FetchedPerson[]
+  /** The event types whose list was read: who is not on it has no right to the type. */
+  read: string[]
+  /** The event types whose list could not be had. Nothing is known of their people. */
+  unread: string[]
 }
 
-export const mapOfficialDirectoryEntry = (item: KLKoeHenkilö): OfficialDirectoryEntry => ({
-  district: item.kennelpiiri,
-  email: item.sähköposti.toLocaleLowerCase(),
-  eventTypes: item.koemuodot.map((eventType) => eventType.lyhenne),
-  id: item.jäsennumero,
-  location: capitalize(item.paikkakunta),
-  name: capitalize(item.nimi),
-  phone: item.puhelin,
-})
+export type DirectoryApi = Pick<KLIntegraatio, 'lueKennelpiirit' | 'lueKoetoimitsijat' | 'lueYlituomarit'>
 
-export const fetchOfficialDirectory = async <T extends OfficialDirectoryEntry>(
-  klapi: KLAPI,
+interface FetchOfficialDirectoryOptions {
+  errorContext: string
+  errorLabel: string
+  fetch: (klint: DirectoryApi, eventType: string) => Promise<KLIntegraatioResult<KLIntKoeHenkilö[]>>
+}
+
+/** The lists are independent reads; a few at a time keep the refresh within the request's time. */
+const READ_CONCURRENCY = 3
+
+const isPerson = (row: Partial<KLIntKoeHenkilö> | null): boolean =>
+  typeof row?.jäsennumero === 'number' && typeof row.nimi === 'string' && row.nimi.trim() !== ''
+
+type ListOutcome = 'failed' | 'read' | 'unread'
+
+/**
+ * `unread` is a list the Kennel Club does not give us: a type our credentials have no right to (403;
+ * MEJÄ and VEPE on Testi2, 28.12.2026), one it does not know or has nobody for (404), or an empty list.
+ * Anything else that is not a list of people is a failure.
+ */
+const classifyList = ({ error, json, status }: KLIntegraatioResult<KLIntKoeHenkilö[]>): ListOutcome => {
+  if (status === 403 || status === 404) return 'unread'
+  if (status !== 200 || error || !Array.isArray(json) || !json.every(isPerson)) return 'failed'
+  return json.length ? 'read' : 'unread'
+}
+
+/** An empty string is an answer (the person has none); a missing field or a null is not. */
+const mapPerson = (item: KLIntKoeHenkilö, eventType: string, districts: Map<number, string>): FetchedPerson => {
+  const district = districts.get(item.kennelpiiri)
+  return {
+    eventTypes: [eventType],
+    id: item.jäsennumero,
+    name: capitalize(item.nimi),
+    ...(district === undefined ? {} : { district }),
+    ...(typeof item.sähköposti === 'string' ? { email: item.sähköposti.toLocaleLowerCase() } : {}),
+    ...(typeof item.paikkakunta === 'string' ? { location: capitalize(item.paikkakunta) } : {}),
+    ...(typeof item.puhelin === 'string' ? { phone: item.puhelin } : {}),
+  }
+}
+
+const readDistricts = async (klint: DirectoryApi): Promise<Map<number, string> | undefined> => {
+  const { error, json, status } = await klint.lueKennelpiirit()
+  if (status !== 200 || error || !Array.isArray(json) || !json.length) {
+    logger.error('failed to fetch districts, aborting', { error, status })
+    return undefined
+  }
+  return new Map(json.map(({ kennelpiiri, numero }) => [numero, kennelpiiri]))
+}
+
+/**
+ * Reads the list of every event type and puts each person's types together from the lists they are on.
+ * Undefined when a read failed: half a directory would delete the people of the other half.
+ */
+export const fetchOfficialDirectory = async (
+  klint: DirectoryApi,
   eventTypes: string[],
-  options: FetchOfficialDirectoryOptions<T>
-): Promise<T[] | undefined> => {
-  const entries = new Map<number, T>()
+  options: FetchOfficialDirectoryOptions
+): Promise<FetchedDirectory | undefined> => {
+  const directory: FetchedDirectory = { people: [], read: [], unread: [] }
+  const districts = await readDistricts(klint)
+  if (!districts) return undefined
 
-  for (const eventType of eventTypes) {
-    const { status, json, error } = await options.fetch(klapi, eventType)
-    if (status !== 200 || !json || error) {
+  const lists = await mapWithConcurrency(eventTypes, READ_CONCURRENCY, async (eventType) => {
+    const result = await options.fetch(klint, eventType)
+    return { eventType, outcome: classifyList(result), result }
+  })
+
+  const failed = lists.filter(({ outcome }) => outcome === 'failed')
+  if (failed.length) {
+    for (const { eventType, result } of failed) {
       logger.error('failed to fetch official directory, aborting', {
         context: options.errorContext,
-        error,
+        error: result.error,
         eventType,
         label: options.errorLabel,
-        status,
+        status: result.status,
       })
-      return undefined
     }
+    return undefined
+  }
 
-    for (const item of json) {
-      if (entries.has(item.jäsennumero)) continue
-      const entry = options.map(item)
-      entries.set(entry.id, entry)
+  const people = new Map<number, FetchedPerson>()
+  for (const { eventType, outcome, result } of lists) {
+    if (outcome === 'unread') {
+      logger.warn('no official directory for the event type, keeping its people', {
+        eventType,
+        label: options.errorLabel,
+        status: result.status,
+      })
+      directory.unread.push(eventType)
+      continue
+    }
+    directory.read.push(eventType)
+    for (const item of result.json ?? []) {
+      const known = people.get(item.jäsennumero)
+      if (known) known.eventTypes.push(eventType)
+      else people.set(item.jäsennumero, mapPerson(item, eventType, districts))
     }
   }
 
-  return [...entries.values()]
+  return { ...directory, people: [...people.values()] }
 }
 
 interface SyncOfficialDirectoryOptions<
@@ -83,6 +153,8 @@ interface SyncOfficialDirectoryOptions<
   partialize: (entry: TStored) => TIncoming
   /** The directory as stored, the deleted entries included, from the table's repository. */
   readAll: () => Promise<TStored[]>
+  /** The entry as this directory keeps it, with what the Kennel Club's list says by itself. */
+  toEntry: (entry: OfficialDirectoryEntry) => TIncoming
   /** Stores the new, changed, restored and deleted entries, through the table's repository. */
   writeAll: (entries: TStored[]) => Promise<void>
 }
@@ -116,18 +188,74 @@ const updateStoredEntry = <TIncoming extends OfficialDirectoryEntry, TStored ext
   return true
 }
 
+/**
+ * The event types of a person on the lists. One whose list was read is theirs only if they are on it;
+ * any other type they had stays, since nothing was learned of it. The stored order is kept, so that the
+ * same rights are not a change.
+ */
+const mergeEventTypes = (listed: string[], stored: string[], read: Set<string>): string[] => [
+  ...stored.filter((eventType) => listed.includes(eventType) || !read.has(eventType)),
+  ...listed.filter((eventType) => !stored.includes(eventType)),
+]
+
+/** What the lists left out of a person is taken from what is stored of them. */
+const completePerson = (
+  person: FetchedPerson,
+  stored: StoredOfficialDirectoryEntry | undefined,
+  read: Set<string>
+): OfficialDirectoryEntry => ({
+  district: person.district ?? stored?.district ?? '',
+  email: person.email ?? stored?.email ?? '',
+  // The rights a deleted entry had are not known to hold any more.
+  eventTypes:
+    stored && !stored.deletedAt ? mergeEventTypes(person.eventTypes, stored.eventTypes, read) : person.eventTypes,
+  id: person.id,
+  location: person.location ?? stored?.location,
+  name: person.name,
+  phone: person.phone ?? stored?.phone,
+})
+
+/**
+ * The people stored for an event type whose list could not be had, and on no list that was read. All that
+ * is stored of them stays but the types that were read without them.
+ */
+const unlistedPeople = (
+  { people, unread }: FetchedDirectory,
+  stored: StoredOfficialDirectoryEntry[]
+): FetchedPerson[] => {
+  const listedIds = new Set(people.map(({ id }) => id))
+  return stored
+    .filter(
+      ({ deletedAt, eventTypes, id }) =>
+        !deletedAt && !listedIds.has(id) && eventTypes.some((eventType) => unread.includes(eventType))
+    )
+    .map(({ id, name }) => ({ eventTypes: [], id, name }))
+}
+
+/** The people the users are brought in line with, once the directory is up to date. */
+export interface SyncedDirectory<TIncoming extends OfficialDirectoryEntry> {
+  /** On no list that was read, kept for a type whose list could not be had: only their types are current. */
+  kept: TIncoming[]
+  listed: TIncoming[]
+}
+
 export const syncOfficialDirectory = async <
   TIncoming extends OfficialDirectoryEntry,
   TStored extends StoredOfficialDirectoryEntry,
 >(
-  entries: TIncoming[],
+  directory: FetchedDirectory,
   options: SyncOfficialDirectoryOptions<TIncoming, TStored>
-): Promise<void> => {
-  if (!entries.length) return
+): Promise<SyncedDirectory<TIncoming>> => {
+  if (!directory.people.length) return { kept: [], listed: [] }
 
   const existingEntries = await options.readAll()
-  const incomingIds = new Set(entries.map((entry) => entry.id))
   const existingById = new Map(existingEntries.map((entry) => [entry.id, entry]))
+  const read = new Set(directory.read)
+  const complete = (person: FetchedPerson) => options.toEntry(completePerson(person, existingById.get(person.id), read))
+  const listed = directory.people.map(complete)
+  const kept = unlistedPeople(directory, existingEntries).map(complete)
+  const entries = [...listed, ...kept]
+  const incomingIds = new Set(entries.map((entry) => entry.id))
   const write: TStored[] = []
   const now = new Date().toISOString()
 
@@ -153,6 +281,7 @@ export const syncOfficialDirectory = async <
   }
 
   if (write.length) await options.writeAll(write)
+  return { kept, listed }
 }
 
 interface OfficialDirectoryLambdaOptions<
@@ -160,8 +289,8 @@ interface OfficialDirectoryLambdaOptions<
   TStored extends StoredOfficialDirectoryEntry,
 > {
   collection: 'judges' | 'officials'
-  fetch: (klapi: KLAPI, eventTypes: string[]) => Promise<TIncoming[] | undefined>
-  klapi: () => KLAPI
+  fetch: (klint: DirectoryApi, eventTypes: string[]) => Promise<FetchedDirectory | undefined>
+  klint: () => DirectoryApi
   /**
    * Tells open admin clients their copy of this collection is stale. Handed in rather than reached
    * for, so this module -- and every lambda built from it -- stays clear of the WebSocket sender
@@ -175,7 +304,7 @@ interface OfficialDirectoryLambdaOptions<
   readAll: () => Promise<TStored[]>
   role: 'judge' | 'officer'
   service: string
-  update: (entries: TIncoming[]) => Promise<void>
+  update: (directory: FetchedDirectory) => Promise<SyncedDirectory<TIncoming>>
 }
 
 export const createOfficialDirectoryLambda = <
@@ -193,14 +322,14 @@ export const createOfficialDirectoryLambda = <
 
       const allEventTypes = await readEventTypes()
       const eventTypes = allEventTypes.filter((eventType) => eventType.official && eventType.active)
-      const entries = await options.fetch(
-        options.klapi(),
+      const directory = await options.fetch(
+        options.klint(),
         eventTypes.map((eventType) => eventType.eventType)
       )
 
-      if (entries?.length) {
-        await options.update(entries)
-        await updateUsersFromOfficialsOrJudges(entries, options.role)
+      if (directory?.people.length) {
+        const { kept, listed } = await options.update(directory)
+        await updateUsersFromOfficialsOrJudges(listed, options.role, kept)
       }
       await options.onRefreshed([options.collection, 'users'])
     }

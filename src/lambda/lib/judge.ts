@@ -1,20 +1,18 @@
 import type { JsonJudge, Judge, RequireAllKeys } from '../../types'
-import type KLAPI from './KLAPI'
-import { KLKieli } from '../types/KLAPI'
-import { fetchOfficialDirectory, mapOfficialDirectoryEntry, syncOfficialDirectory } from './officialDirectory'
+import type { DirectoryApi, FetchedDirectory, SyncedDirectory } from './officialDirectory'
+import { fetchOfficialDirectory, syncOfficialDirectory } from './officialDirectory'
 import { readJudgesIncludingDeleted, writeJudges } from './repositories/judgeRepository'
 
 export type PartialJsonJudge = Omit<Judge, 'languages' | 'active' | 'mockTrial'>
 
 export const fetchJudgesForEventTypes = async (
-  klapi: KLAPI,
+  klint: DirectoryApi,
   eventTypes: string[]
-): Promise<PartialJsonJudge[] | undefined> =>
-  fetchOfficialDirectory(klapi, eventTypes, {
+): Promise<FetchedDirectory | undefined> =>
+  fetchOfficialDirectory(klint, eventTypes, {
     errorContext: 'fetchJudgesForEventTypes',
     errorLabel: 'judges',
-    fetch: (client, eventType) => client.lueKoemuodonYlituomarit({ Kieli: KLKieli.Suomi, Koemuoto: eventType }),
-    map: (item) => ({ ...mapOfficialDirectoryEntry(item), official: true }),
+    fetch: (client, eventType) => client.lueYlituomarit({ koemuoto: eventType }),
   })
 
 export const partializeJudge = (judge: JsonJudge): RequireAllKeys<PartialJsonJudge> => ({
@@ -28,8 +26,8 @@ export const partializeJudge = (judge: JsonJudge): RequireAllKeys<PartialJsonJud
   phone: judge.phone,
 })
 
-export const updateJudges = (judges: PartialJsonJudge[]): Promise<void> =>
-  syncOfficialDirectory(judges, {
+export const updateJudges = (directory: FetchedDirectory): Promise<SyncedDirectory<PartialJsonJudge>> =>
+  syncOfficialDirectory<PartialJsonJudge, JsonJudge>(directory, {
     create: (judge, now): JsonJudge => ({
       active: true,
       createdAt: now,
@@ -42,5 +40,6 @@ export const updateJudges = (judges: PartialJsonJudge[]): Promise<void> =>
     label: 'judge',
     partialize: partializeJudge,
     readAll: readJudgesIncludingDeleted,
+    toEntry: (entry): PartialJsonJudge => ({ ...entry, official: true }),
     writeAll: writeJudges,
   })

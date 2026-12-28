@@ -1,14 +1,13 @@
 import { fetchJudgesForEventTypes, updateJudges } from '../lib/judge'
-import KLAPI from '../lib/KLAPI'
+import { getKLIntegraatio } from '../lib/KLIntegraatio'
 import { createOfficialDirectoryLambda } from '../lib/officialDirectory'
 import { readJudgesIncludingDeleted } from '../lib/repositories/judgeRepository'
-import { getKLAPIConfig } from '../lib/secrets'
 import { publishAdminDataInvalidation } from '../lib/ws/actions'
 
 export default createOfficialDirectoryLambda({
   collection: 'judges',
   fetch: fetchJudgesForEventTypes,
-  klapi: () => new KLAPI(getKLAPIConfig),
+  klint: getKLIntegraatio,
   onRefreshed: publishAdminDataInvalidation,
   readAll: readJudgesIncludingDeleted,
   role: 'judge',

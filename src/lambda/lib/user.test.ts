@@ -930,6 +930,82 @@ describe('lib/user', () => {
       )
     })
 
+    describe('a person kept off the lists', () => {
+      const listed: Official = {
+        district: '',
+        email: 'l@example.com',
+        eventTypes: ['NOU'],
+        id: 1,
+        name: 'listed person',
+      }
+      const kept = { ...listed, email: 'stale@example.com', eventTypes: ['MEJÄ'], id: 777, phone: 'stale' }
+      const keptUser: JsonUser = {
+        ...defaults,
+        email: 'newer@example.com',
+        id: 'kept',
+        judge: ['NOU'],
+        kcId: 777,
+        name: 'Kept Person',
+        officer: ['NOME-B', 'MEJÄ'],
+        phone: '040',
+      }
+      const sync = async (users: JsonUser[], items: Official[], role: 'judge' | 'officer' = 'officer') => {
+        batchWriteArguments = undefined
+        mockReadAll.mockResolvedValueOnce(users)
+        await updateUsersFromOfficialsOrJudges(items, role, [kept])
+        return (batchWriteArguments?.[0] ?? []) as JsonUser[]
+      }
+
+      it('loses a withdrawn right from their user, whose contacts stay', async () => {
+        const written = await sync([keptUser], [listed])
+
+        expect(written).toHaveLength(2)
+        expect(written).toContainEqual({
+          ...keptUser,
+          modifiedAt: '2024-05-30T20:00:00.000Z',
+          modifiedBy: 'system',
+          officer: ['MEJÄ'],
+        })
+      })
+
+      it('writes nothing for the same rights, a deleted user or one who is not there', async () => {
+        const same = { ...keptUser, officer: ['MEJÄ'] }
+        const deleted = { ...keptUser, deletedAt: '2024-01-01T00:00:00.000Z' }
+
+        expect(await sync([same], [listed])).toEqual([expect.objectContaining({ kcId: 1 })])
+        expect(await sync([deleted], [listed])).toEqual([expect.objectContaining({ kcId: 1 })])
+        expect(await sync([], [listed])).toEqual([expect.objectContaining({ kcId: 1 })])
+      })
+
+      it('loses a withdrawn right to judge from the judge types alone', async () => {
+        const written = await sync([keptUser], [listed], 'judge')
+
+        expect(written).toContainEqual(
+          expect.objectContaining({ id: 'kept', judge: ['MEJÄ'], officer: keptUser.officer })
+        )
+      })
+
+      it('does not lose their user to a listed person with the same email', async () => {
+        const sameEmail = [{ ...listed, email: keptUser.email }]
+
+        expect(await sync([keptUser], sameEmail)).toEqual([
+          expect.objectContaining({ id: 'kept', kcId: 777, name: 'Kept Person' }),
+        ])
+        expect(await sync([{ ...keptUser, officer: ['MEJÄ'] }], sameEmail)).toEqual([])
+      })
+
+      it('has their duplicate users merged all the same', async () => {
+        mockReadAllEvents.mockResolvedValueOnce([])
+
+        const written = (await sync([keptUser, { ...keptUser, id: 'dupe' }], [listed])).filter(
+          ({ kcId }) => kcId === 777
+        )
+
+        expect(written).toHaveLength(2)
+        expect(written.filter(({ deletedAt }) => !deletedAt)).toEqual([expect.objectContaining({ officer: ['MEJÄ'] })])
+      })
+    })
+
     it('merges duplicate users by kcId when the event scan returns undefined', async () => {
       const canonical: JsonUser = {
         ...defaults,

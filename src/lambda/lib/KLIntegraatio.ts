@@ -3,7 +3,9 @@ import type {
   KLIntegraatioConfig,
   KLIntegraatioResult,
   KLIntegraatioToken,
+  KLIntKennelpiiri,
   KLIntKoe,
+  KLIntKoeHenkilö,
   KLIntKoeListassa,
   KLIntKoeListassaWire,
   KLIntKoeLueParametrit,
@@ -277,6 +279,20 @@ export default class KLIntegraatio {
       signal
     )
     return json ? { ...result, json: json.map(normalizeKoeListassa) } : result
+  }
+
+  /** The chief judges of one format. A format our credentials have no right to is a 403. */
+  lueYlituomarit(params: KLIntKoemuotoParametrit, { signal }: CallOptions = {}) {
+    return this.request<KLIntKoeHenkilö[]>('GET', 'Koe/Ylituomarit', params, undefined, signal)
+  }
+
+  /** The trial officials of one format, refused like {@link lueYlituomarit}. */
+  lueKoetoimitsijat(params: KLIntKoemuotoParametrit, { signal }: CallOptions = {}) {
+    return this.request<KLIntKoeHenkilö[]>('GET', 'Koe/Koetoimitsijat', params, undefined, signal)
+  }
+
+  lueKennelpiirit({ signal }: CallOptions = {}) {
+    return this.request<KLIntKennelpiiri[]>('GET', 'Yleista/Kennelpiirit', undefined, undefined, signal)
   }
 
   lueKoe(params: KLIntKoeLueParametrit, { signal }: CallOptions = {}) {
