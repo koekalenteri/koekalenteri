@@ -4,18 +4,19 @@ import type {
   KLIntegraatioResult,
   KLIntegraatioToken,
   KLIntKennelpiiri,
+  KLIntKieliParametrit,
   KLIntKoe,
   KLIntKoeHenkilö,
   KLIntKoeListassa,
   KLIntKoeListassaWire,
   KLIntKoeLueParametrit,
   KLIntKoemuoto,
+  KLIntKoemuotoListassa,
   KLIntKoemuotoParametrit,
   KLIntKoira,
   KLIntKoiraParametrit,
   KLIntKokeetParametrit,
   KLIntMaa,
-  KLIntMaatParametrit,
   KLIntTulosPoista,
   KLIntTulosTallenna,
   KLIntTulosTallennaVastaus,
@@ -263,6 +264,11 @@ export default class KLIntegraatio {
     }
   }
 
+  /** Every format Kennelliitto has, with its name in the language. */
+  lueKoemuodot(params: KLIntKieliParametrit, { signal }: CallOptions = {}) {
+    return this.request<KLIntKoemuotoListassa[]>('GET', 'Koe/Koemuodot', params, undefined, signal)
+  }
+
   lueKoemuoto(params: KLIntKoemuotoParametrit, { signal }: CallOptions = {}) {
     return this.request<KLIntKoemuoto>('GET', 'Koe/Koemuoto', params, undefined, signal)
   }
@@ -313,7 +319,7 @@ export default class KLIntegraatio {
   }
 
   /** The countries and their registries, which a foreign dog's country is derived from (KOE-1201). */
-  lueMaat(params: KLIntMaatParametrit, { signal }: CallOptions = {}) {
+  lueMaat(params: KLIntKieliParametrit, { signal }: CallOptions = {}) {
     return this.request<KLIntMaa[]>('GET', 'Yleista/Maat', params, undefined, signal)
   }
 

@@ -112,6 +112,17 @@ export type KLIntKennelpiiri = {
   numero: number
 }
 
+/** One format of Koe/Koemuodot (Testi2, 28.12.2026). Four of the 63 have an empty name in Swedish and English. */
+export type KLIntKoemuotoListassa = {
+  /** The abbreviation, such as NOME-B. */
+  koemuoto: string
+  nimi: string
+}
+
+export type KLIntKieliParametrit = {
+  Kieli: number
+}
+
 /** What both versions of the API call by the same name in a trial of the Koe/Kokeet list. */
 type KLIntKoeListassaYhteiset = {
   alku: string
@@ -293,10 +304,6 @@ export type KLIntMaa = {
   maaKoodi: string
   /** The registries whose prefix a dog's registration number of the country starts with. */
   rekisterit: string[]
-}
-
-export type KLIntMaatParametrit = {
-  Kieli: number
 }
 
 /**

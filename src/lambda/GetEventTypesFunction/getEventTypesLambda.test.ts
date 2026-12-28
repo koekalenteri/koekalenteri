@@ -1,5 +1,5 @@
 import type { JsonEventType, JsonUser } from '../../types'
-import type KLAPI from '../lib/KLAPI'
+import type KLIntegraatio from '../lib/KLIntegraatio'
 import { vi } from 'vitest'
 import { loggedLines } from '../test-utils/logs'
 
@@ -10,15 +10,9 @@ vi.doMock('../lib/ws/actions', () => ({
 
 import { constructAPIGwEvent } from '../test-utils/helpers'
 
-// @ts-expect-error partial mock
-const mockKLAPI: import('vitest').Mocked<KLAPI> = {
-  lueKoemuodot: vi.fn<KLAPI['lueKoemuodot']>(async () => ({ json: [], status: 200 })),
-}
-
-vi.doMock('../lib/KLAPI', () => ({
-  default: vi.fn(function MockKLAPI() {
-    return mockKLAPI
-  }),
+const mockLueKoemuodot = vi.fn<KLIntegraatio['lueKoemuodot']>()
+vi.doMock('../lib/KLIntegraatio', () => ({
+  getKLIntegraatio: () => ({ lueKoemuodot: mockLueKoemuodot }),
 }))
 
 vi.doMock('../lib/api-gw', () => ({
@@ -81,39 +75,39 @@ describe('getEventTypesLambda', () => {
     expect(res.statusCode).toEqual(401)
   })
 
-  it('should update eventTypes from KLAPI', async () => {
+  it('adds the new event types and takes the changed names from the Kennel Club', async () => {
     authorizeMock.mockResolvedValueOnce(mockAdminUser)
     mockReadEventTypes.mockResolvedValueOnce([
       { description: { en: 'old en', fi: 'old fi', sv: 'old sv' }, eventType: 'y' },
     ])
-    mockKLAPI.lueKoemuodot
+    mockLueKoemuodot
       .mockResolvedValueOnce({
         json: [
-          { koemuoto: 'fi', lyhenne: 'x' },
-          { koemuoto: 'new fi', lyhenne: 'y' },
+          { koemuoto: 'x', nimi: 'fi' },
+          { koemuoto: 'y', nimi: 'new fi' },
         ],
         status: 200,
       })
       .mockResolvedValueOnce({
         json: [
-          { koemuoto: 'sv', lyhenne: 'x' },
-          { koemuoto: 'old sv', lyhenne: 'y' },
+          { koemuoto: 'x', nimi: 'sv' },
+          { koemuoto: 'y', nimi: 'old sv' },
         ],
         status: 200,
       })
       .mockResolvedValueOnce({
         json: [
-          { koemuoto: 'en', lyhenne: 'x' },
-          { koemuoto: 'new en', lyhenne: 'y' },
+          { koemuoto: 'x', nimi: 'en' },
+          { koemuoto: 'y', nimi: 'new en' },
         ],
         status: 200,
       })
     const res = await getEventTypesLambda(constructAPIGwEvent({}, { query: { refresh: 'true' } }))
 
-    expect(mockKLAPI.lueKoemuodot).toHaveBeenCalledWith({ Kieli: 1 })
-    expect(mockKLAPI.lueKoemuodot).toHaveBeenCalledWith({ Kieli: 2 })
-    expect(mockKLAPI.lueKoemuodot).toHaveBeenCalledWith({ Kieli: 3 })
-    expect(mockKLAPI.lueKoemuodot).toHaveBeenCalledTimes(3)
+    expect(mockLueKoemuodot).toHaveBeenCalledWith({ Kieli: 1 })
+    expect(mockLueKoemuodot).toHaveBeenCalledWith({ Kieli: 2 })
+    expect(mockLueKoemuodot).toHaveBeenCalledWith({ Kieli: 3 })
+    expect(mockLueKoemuodot).toHaveBeenCalledTimes(3)
 
     expect(loggedLines(infoSpy)).toEqual([
       expect.objectContaining({ eventTypes: ['x'], message: 'new event types' }),
@@ -152,10 +146,10 @@ describe('getEventTypesLambda', () => {
     authorizeMock.mockResolvedValueOnce(mockAdminUser)
     const stored = { description: { en: 'en', fi: 'fi', sv: 'sv' }, eventType: 'x' }
     mockReadEventTypes.mockResolvedValue([stored])
-    mockKLAPI.lueKoemuodot
-      .mockResolvedValueOnce({ json: [{ koemuoto: 'fi', lyhenne: 'x' }], status: 200 })
-      .mockResolvedValueOnce({ json: [{ koemuoto: 'sv', lyhenne: 'x' }], status: 200 })
-      .mockResolvedValueOnce({ json: [{ koemuoto: 'en', lyhenne: 'x' }], status: 200 })
+    mockLueKoemuodot
+      .mockResolvedValueOnce({ json: [{ koemuoto: 'x', nimi: 'fi' }], status: 200 })
+      .mockResolvedValueOnce({ json: [{ koemuoto: 'x', nimi: 'sv' }], status: 200 })
+      .mockResolvedValueOnce({ json: [{ koemuoto: 'x', nimi: 'en' }], status: 200 })
 
     const res = await getEventTypesLambda(constructAPIGwEvent({}, { query: { refresh: 'true' } }))
 
@@ -163,6 +157,48 @@ describe('getEventTypesLambda', () => {
     expect(mockUpdateEventTypeDescription).not.toHaveBeenCalled()
     expect(JSON.parse(res.body)).toEqual([stored])
   })
+
+  const refresh = async (stored: Partial<JsonEventType>) => {
+    authorizeMock.mockResolvedValueOnce(mockAdminUser)
+    mockReadEventTypes.mockResolvedValue([stored])
+    return getEventTypesLambda(constructAPIGwEvent({}, { query: { refresh: 'true' } }))
+  }
+
+  it('keeps a stored name the Kennel Club has nothing for, and a type it does not list', async () => {
+    mockLueKoemuodot
+      .mockResolvedValueOnce({ json: [{ koemuoto: 'x', nimi: 'new fi' }], status: 200 })
+      .mockResolvedValue({ json: [{ koemuoto: 'x', nimi: '' }], status: 200 })
+    const own = { description: { en: 'own', fi: 'oma', sv: 'egen' }, eventType: 'own' }
+    authorizeMock.mockResolvedValueOnce(mockAdminUser)
+    mockReadEventTypes.mockResolvedValue([{ description: { en: 'en', fi: 'fi', sv: 'sv' }, eventType: 'x' }, own])
+
+    await getEventTypesLambda(constructAPIGwEvent({}, { query: { refresh: 'true' } }))
+
+    expect(mockUpdateEventTypeDescription.mock.calls).toEqual([
+      ['x', expect.objectContaining({ description: { en: 'en', fi: 'new fi', sv: 'sv' } })],
+    ])
+    expect(mockWriteEventTypes).not.toHaveBeenCalled()
+  })
+
+  it.each([{ status: 500 }, { error: 'timeout', status: 0 }, { status: 403 }, { json: [], status: 200 }])(
+    'writes nothing when one language fails: %j',
+    async (failure) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      mockLueKoemuodot
+        .mockResolvedValue({ json: [{ koemuoto: 'new', nimi: 'name' }], status: 200 })
+        .mockResolvedValueOnce({ json: [{ koemuoto: 'x', nimi: 'new fi' }], status: 200 })
+        .mockResolvedValueOnce(failure)
+
+      const res = await refresh({ description: { en: 'en', fi: 'fi', sv: 'sv' }, eventType: 'x' })
+
+      expect(mockWriteEventTypes).not.toHaveBeenCalled()
+      expect(mockUpdateEventTypeDescription).not.toHaveBeenCalled()
+      expect(res.statusCode).toEqual(200)
+      expect(loggedLines(errorSpy)).toEqual([
+        expect.objectContaining({ language: 2, message: 'lueKoemuodot failed, aborting', status: failure.status }),
+      ])
+    }
+  )
 
   it('should return all eventTypes', async () => {
     authorizeMock.mockResolvedValueOnce(mockUser)
