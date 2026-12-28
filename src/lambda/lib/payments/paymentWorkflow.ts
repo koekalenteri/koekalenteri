@@ -37,6 +37,7 @@ import {
   transactionTemplateData,
 } from '../../../lib/payment'
 import {
+  hasNotifiedPlace,
   isDuplicatePayment,
   registrationActor,
   shouldSendInvitationAfterPayment,
@@ -401,7 +402,8 @@ const applyPaymentToRegistration = async (
     // itself stays gross, as the database adds the payment to it.
     const storedPaid = registration.paidAmount ?? 0
     previouslyPaid = getNetPaidAmount(registration)
-    const confirmed = Boolean(registration.messagesSent?.picked || registration.confirmed)
+    // Paying confirms the place, by the rule the participant's own confirmation goes by (KOE-1791).
+    const confirmed = hasNotifiedPlace(registration) || Boolean(registration.confirmed)
     const applied = await applySuccessfulPayment(
       transaction,
       eventId,

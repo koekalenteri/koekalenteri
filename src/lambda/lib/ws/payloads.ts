@@ -2,6 +2,7 @@ import type { OpenPayment } from '../../../lib/payment'
 import type { JsonConfirmedEvent, JsonDogEvent, JsonEventPatch, JsonRegistration, Patch } from '../../../types'
 import type { EventViewerPayload, RegistrationPatchPayload, WebSocketConnection } from './types'
 import { getPaymentPicture } from '../../../lib/payment'
+import { hasNotifiedPlace } from '../../../lib/registration'
 
 /** The patch as sent, its own fields kept: the public half's `deleted` mark among them (KOE-1648). */
 export const buildEventPatchPayload = <P extends Patch<JsonDogEvent>>(
@@ -18,9 +19,9 @@ export const buildRegistrationPatchPayload = (
 ): RegistrationPatchPayload => ({ eventId, patch })
 
 /**
- * The payment state the participant's page shows: the picture, worked out here from the whole row
- * (`getPaymentPicture`) as the participant never receives the group (KOE-1526). The caller loads the
- * registration's open payments (`participantPaymentPatch` in `lib/payments/payment.ts`); the ids themselves
+ * The payment state the participant's page shows (`getPaymentPicture`) and whether the entry has a
+ * place (`hasPlace`): worked out here from the whole row, as the participant never receives the group
+ * (KOE-1526). The caller loads the registration's open payments (`participantPaymentPatch` in `lib/payments/payment.ts`); the ids themselves
  * are never part of this patch (KOE-1529). The picture always has every key, so a patch merged over
  * the last one leaves nothing of it behind.
  */
@@ -35,6 +36,8 @@ export const buildParticipantPaymentPatch = (
   cancelled: registration.cancelled ?? false,
   confirmed: registration.confirmed,
   eventId: registration.eventId,
+  // Always said, so a move to the reserve clears what the page holds (KOE-1791).
+  hasPlace: hasNotifiedPlace(registration),
   id: registration.id,
   messagesSent: registration.messagesSent,
   paidAmount: registration.paidAmount,

@@ -1211,6 +1211,19 @@ describe('registration access', () => {
       })
     })
 
+    // KOE-1791: whether there is a place to confirm, never which list or number the dog is on.
+    it.each([
+      ['a place it has been told of', { group, messagesSent: { picked: true } }, true],
+      ['the reserve after a place', { group: { key: 'reserve', number: 1 }, messagesSent: { picked: true } }, false],
+      ['a cancelled entry in a group', { cancelled: true, group, messagesSent: { picked: true } }, false],
+      ['a place it has not been told of', { group, messagesSent: undefined }, false],
+    ])('says whether the entry holds %s, without the group', (_label, fields, hasPlace) => {
+      const response = participantRegistrationResponse({ ...stored, ...fields }, 'raw-token', participantEvent, [])
+
+      expect(response).toMatchObject({ hasPlace })
+      expect(response).not.toHaveProperty('group')
+    })
+
     it('keeps them in the admin response', () => {
       expect(adminRegistrationResponse(stored, 'raw-token')).toMatchObject({
         editToken: 'raw-token',

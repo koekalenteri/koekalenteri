@@ -98,6 +98,12 @@ ikkunan **{t:registration.confirmDialog.title}**; sama ikkuna avautuu tilalaatik
 **{t:registration.confirmDialog.cta}**, kun vaihe on *{t:registration.status.placeOffered}*.
 Vahvistus kertoo koesihteerille, että otat paikan vastaan, ja näkyy hänelle rivilläsi väkäsenä.
 
+Paikan voi vahvistaa vain, kun koiralla on koepaikka. Jos koira on koepaikkailmoituksen jälkeen
+siirretty varasijalle, vaihe on *{t:registration.status.received}*, eikä vahvistuspainiketta ole.
+Vanhan koepaikkailmoituksen linkki avaa silloin sivun ja kertoo:
+*{t:registration.notifications.placeNotHeld}* Kun koira saa paikan takaisin,
+painike palaa, jos et ole vahvistanut paikkaa aiemmin.
+
 Jos maksu on sovittu vasta vahvistuksen yhteyteen, vahvistuksen jälkeen avautuu ikkuna
 **{t:registration.paymentDialog.title}**, jonka painike **{t:registration.paymentDialog.cta}**
 vie maksamaan. Koekutsu lähtee sinulle vasta, kun koepaikka on maksettu.

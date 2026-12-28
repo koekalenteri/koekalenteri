@@ -10,6 +10,7 @@ import {
   PUBLIC_REGISTRATION_OPERATION_FIELDS,
   withRegistrationOverrides,
 } from '@/lib/registration'
+import { isObject } from '@/lib/utils'
 import { validIdTokenAtom } from '../user/derivedAtoms'
 import { showRegistrationSaveConflict } from './registrationSaveError'
 
@@ -52,6 +53,10 @@ export function useRegistrationActions() {
       } catch (error) {
         if (error instanceof APIError && error.status === 304) {
           saved = mod
+        } else if (error instanceof APIError && isObject(error.body) && error.body.error === 'placeNotHeld') {
+          // The place went after the page was read (KOE-1791): the entry as it stands is what to show.
+          enqueueSnackbar(t('registration.notifications.placeNotHeld'), { variant: 'info' })
+          return getRegistration(reg.eventId, reg.id, reg.editToken)
         } else if (showRegistrationSaveConflict(error, { enqueueSnackbar, event, registration: reg, t })) {
           return undefined
         } else {

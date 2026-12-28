@@ -501,6 +501,12 @@ export interface JsonRegistration extends JsonDbRecord {
    * always present, as a patch merges objects key by key.
    */
   payment?: PaymentPicture
+  /**
+   * Whether the entry holds a place now and its place message has gone out (`hasNotifiedPlace`,
+   * KOE-1791). Not "is in a participant group": it is false for a place the entrant has not been told
+   * of. Only in the participant's responses and patches, which leave out the group; never stored.
+   */
+  hasPlace?: boolean
   totalAmount?: number
   selectedCost?: DogEventCostSegment
   /** Stored rows may hold it; nothing writes or reads it any more (`NEW_REGISTRATION_WORKFLOW_FIELDS`). */

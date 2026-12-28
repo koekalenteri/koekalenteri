@@ -63,6 +63,37 @@ it('says the fee was refunded to a reserve', async () => {
   await expect(screen.getByTestId('visual-root')).toMatchScreenshot('info-box-refunded')
 })
 
+// KOE-1791: the button and the status line follow the place the dog has now, not the message once sent.
+it.each([
+  ['offers confirming a place', true, 'Koepaikkasi odottaa vahvistustasi', 'info-box-place-offered'],
+  [
+    'offers nothing once the dog is back in the reserve',
+    false,
+    'Ilmoittautuminen vastaanotettu',
+    'info-box-place-lost',
+  ],
+])('%s', async (_name, hasPlace, status, shot) => {
+  const screen = await render(
+    <Frame>
+      <InfoBox
+        canConfirm={hasPlace}
+        event={eventWithStaticDates}
+        registration={{
+          ...registrationWithStaticDates,
+          hasPlace,
+          messagesSent: { picked: true },
+          payment: paymentPictureWith(),
+        }}
+        onConfirm={noop}
+      />
+    </Frame>
+  )
+
+  await expect.element(screen.getByText(status)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Vahvista koepaikka' }).elements()).toHaveLength(hasPlace ? 1 : 0)
+  await expect(screen.getByTestId('visual-root')).toMatchScreenshot(shot)
+})
+
 // The guide's English page shows the box in English (KOE-1437).
 describeInLanguage('en', () => {
   it('names the part of the fee still missing', async () => {

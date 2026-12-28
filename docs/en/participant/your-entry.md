@@ -12,7 +12,7 @@ covers:
   - src/pages/components/RegistrationEventInfo.tsx
   - src/pages/components/RegistrationForm.tsx
   - src/lib/registration.ts
-sourceHash: b8e56f
+sourceHash: 21b7c2
 ---
 
 The link in your confirmation email opens your entry's own page, headed **{t:entryList}**. The
@@ -101,6 +101,12 @@ page and the dialog **{t:registration.confirmDialog.title}**; the same dialog op
 box's **{t:registration.confirmDialog.cta}** button while the stage is
 *{t:registration.status.placeOffered}*. Accepting tells the secretary you are taking the place, and
 shows on your row as a tick.
+
+A place can be accepted only while the dog has one. If the dog has been moved to the reserve list
+after the place notification, the stage is *{t:registration.status.received}* and there is no button
+for accepting. The link of the old place notification then opens the page and says:
+*{t:registration.notifications.placeNotHeld}* Once the dog has a place again, the button
+comes back, unless you had already accepted the place.
 
 If payment was set for confirmation, accepting is followed by the dialog
 **{t:registration.paymentDialog.title}**, whose **{t:registration.paymentDialog.cta}** button

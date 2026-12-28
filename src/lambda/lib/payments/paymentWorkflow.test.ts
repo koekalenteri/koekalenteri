@@ -952,6 +952,7 @@ describe('completeSuccessfulPayment', () => {
   it('publishes confirmed registration patch when picked registration payment succeeds', async () => {
     mockGetRegistration.mockResolvedValue({
       eventId: 'event123',
+      group: { key: 'ALO-AP', number: 3 },
       id: 'reg456',
       language: 'fi',
       messagesSent: { picked: true },
@@ -991,6 +992,76 @@ describe('completeSuccessfulPayment', () => {
       'org-1'
     )
   })
+
+  // KOE-1791: a payment confirms the place by the rule the participant's own confirmation goes by.
+  it.each([
+    ['a first payment', 0, ''],
+    ['a payment on top of an earlier one', 20, 'update'],
+  ])(
+    'does not confirm the place of a dog moved to the reserve by %s, and the payer hears of the payment as before',
+    async (_label, paidBefore, context) => {
+      mockGetRegistration.mockResolvedValue({
+        class: 'ALO',
+        eventId: 'event123',
+        eventType: 'NOME-B',
+        group: { key: 'reserve', number: 1 },
+        id: 'reg456',
+        language: 'fi',
+        messagesSent: { picked: true },
+        paidAmount: paidBefore,
+        payer: { email: 'test@example.com' },
+        paymentStatus: 'PENDING',
+      })
+
+      await complete()
+
+      expect(mockApplySuccessfulPayment).toHaveBeenCalledWith(
+        expect.any(Object),
+        'event123',
+        'reg456',
+        'paytrail',
+        false,
+        true,
+        paidBefore
+      )
+      // The receipt and the registration's confirmation, by what was paid; neither says the place is confirmed.
+      expect(mockSendTemplatedMail).toHaveBeenCalledTimes(2)
+      expect(mockSendTemplatedMail).toHaveBeenNthCalledWith(
+        1,
+        'receipt',
+        'fi',
+        expect.any(String),
+        expect.any(Array),
+        expect.any(Object),
+        expect.any(Array)
+      )
+      expect(mockSendTemplatedMail).toHaveBeenNthCalledWith(
+        2,
+        'registration',
+        'fi',
+        expect.any(String),
+        expect.any(Array),
+        expect.any(Object),
+        expect.any(Array)
+      )
+      for (const sent of ['receipt', context]) {
+        expect(mockRegistrationEmailTemplateData).toHaveBeenCalledWith(
+          expect.not.objectContaining({ confirmed: true }),
+          expect.any(Object),
+          expect.any(String),
+          sent,
+          expect.any(String)
+        )
+      }
+      expect(mockSendTemplatedEmailToEventRegistrations).not.toHaveBeenCalled()
+      expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ messageKey: 'audit.messages.payment' }))
+      expect(mockPublishRegistrationPatches).toHaveBeenCalledWith(
+        'event123',
+        [expect.not.objectContaining({ confirmed: true })],
+        'org-1'
+      )
+    }
+  )
 
   describe('invitation held back until the place is paid (KOE-1191)', () => {
     const participant = {

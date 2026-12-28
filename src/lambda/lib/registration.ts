@@ -27,6 +27,7 @@ import { getPaymentPicture } from '../../lib/payment'
 import {
   getRegistrationClass,
   getRegistrationGroupKey,
+  hasNotifiedPlace,
   isRegistrationClass,
   isStarter,
   NEW_REGISTRATION_WORKFLOW_FIELDS,
@@ -239,8 +240,8 @@ export const refundRegistrationResponse = (registration: JsonRegistration): Json
  * must not see are decided here: the dog's result, the secretary's own notes, and the group and the
  * start number. No participant page reads them, and before their publication each would tell more
  * than the public start list does (KOE-1515). The caller derives what it needs from them before this:
- * the payment picture reads the group, so it is worked out here from the same row (KOE-1526,
- * KOE-1530). The row is the stored one, with the open payments loaded by the caller
+ * the payment picture and `hasPlace` (KOE-1791) read the group, so they are worked out here from the
+ * same row (KOE-1526, KOE-1530). The row is the stored one, with the open payments loaded by the caller
  * (`participantResponse` in `lib/payments/payment.ts`); `openPayments`/`openRefunds` are excluded below,
  * never sent as raw ids (KOE-1529).
  */
@@ -263,7 +264,7 @@ export const participantRegistrationResponse = <T extends JsonRegistration>(
     startGroup: _startGroup,
     ...visible
   } = adminRegistrationResponse(registration, editToken)
-  return { ...visible, payment }
+  return { ...visible, hasPlace: hasNotifiedPlace(registration), payment }
 }
 
 /** The registration, or a 404 when there is none. `consistent` as in `readRegistration`. */

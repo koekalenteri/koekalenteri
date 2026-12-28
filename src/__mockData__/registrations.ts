@@ -111,6 +111,7 @@ export const unpaidRegistrationWithStaticDates: Registration = {
 
 const unpaidPickedRegistrationWithStaticDates: Registration = {
   ...unpaidRegistrationWithStaticDates,
+  hasPlace: true,
   id: 'unpaid-picked-nou-registration',
   messagesSent: {
     picked: true,
@@ -118,6 +119,7 @@ const unpaidPickedRegistrationWithStaticDates: Registration = {
 }
 const paidAndPickedRegistrationWithStaticDates: Registration = {
   ...registrationWithStaticDates,
+  hasPlace: true,
   id: 'paid-and-picked-nou-registration',
   messagesSent: {
     picked: true,
