@@ -949,9 +949,10 @@ describe('lib/user', () => {
         officer: ['NOME-B', 'MEJÄ'],
         phone: '040',
       }
-      const sync = async (users: JsonUser[], items: Official[]) => {
+      const sync = async (users: JsonUser[], items: Official[], role: 'judge' | 'officer' = 'officer') => {
+        batchWriteArguments = undefined
         mockReadAll.mockResolvedValueOnce(users)
-        await updateUsersFromOfficialsOrJudges(items, 'officer', [kept])
+        await updateUsersFromOfficialsOrJudges(items, role, [kept])
         return (batchWriteArguments?.[0] ?? []) as JsonUser[]
       }
 
@@ -976,10 +977,32 @@ describe('lib/user', () => {
         expect(await sync([], [listed])).toEqual([expect.objectContaining({ kcId: 1 })])
       })
 
-      it('does not lose their user to a listed person with the same email', async () => {
-        const written = await sync([keptUser], [{ ...listed, email: keptUser.email }])
+      it('loses a withdrawn right to judge from the judge types alone', async () => {
+        const written = await sync([keptUser], [listed], 'judge')
 
-        expect(written).toEqual([expect.objectContaining({ id: 'kept', kcId: 777, name: 'Kept Person' })])
+        expect(written).toContainEqual(
+          expect.objectContaining({ id: 'kept', judge: ['MEJÄ'], officer: keptUser.officer })
+        )
+      })
+
+      it('does not lose their user to a listed person with the same email', async () => {
+        const sameEmail = [{ ...listed, email: keptUser.email }]
+
+        expect(await sync([keptUser], sameEmail)).toEqual([
+          expect.objectContaining({ id: 'kept', kcId: 777, name: 'Kept Person' }),
+        ])
+        expect(await sync([{ ...keptUser, officer: ['MEJÄ'] }], sameEmail)).toEqual([])
+      })
+
+      it('has their duplicate users merged all the same', async () => {
+        mockReadAllEvents.mockResolvedValueOnce([])
+
+        const written = (await sync([keptUser, { ...keptUser, id: 'dupe' }], [listed])).filter(
+          ({ kcId }) => kcId === 777
+        )
+
+        expect(written).toHaveLength(2)
+        expect(written.filter(({ deletedAt }) => !deletedAt)).toEqual([expect.objectContaining({ officer: ['MEJÄ'] })])
       })
     })
 
