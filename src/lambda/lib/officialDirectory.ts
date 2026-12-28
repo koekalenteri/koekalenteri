@@ -11,7 +11,7 @@ import { logger } from './log'
 import { readEventTypes } from './repositories/eventTypeRepository'
 import { updateUsersFromOfficialsOrJudges } from './user'
 
-export interface OfficialDirectoryEntry {
+interface OfficialDirectoryEntry {
   district: string
   email: string
   eventTypes: string[]
@@ -100,8 +100,6 @@ export const fetchOfficialDirectory = async (
   options: FetchOfficialDirectoryOptions
 ): Promise<FetchedDirectory | undefined> => {
   const directory: FetchedDirectory = { people: [], read: [], unread: [] }
-  if (!eventTypes.length) return directory
-
   const districts = await readDistricts(klint)
   if (!districts) return undefined
 
@@ -218,33 +216,26 @@ const completePerson = (
 })
 
 /**
- * The directory as it is after the reads: the people on the lists, and those stored for an event type
- * whose list could not be had, with all that is stored of them but the types that were read without them.
+ * The people stored for an event type whose list could not be had, and on no list that was read. All that
+ * is stored of them stays but the types that were read without them.
  */
-const completeDirectory = <TIncoming extends OfficialDirectoryEntry, TStored extends StoredOfficialDirectoryEntry>(
-  { people, read, unread }: FetchedDirectory,
-  storedEntries: TStored[],
-  options: Pick<SyncOfficialDirectoryOptions<TIncoming, TStored>, 'partialize' | 'toEntry'>
-): TIncoming[] => {
-  const readTypes = new Set(read)
-  const unreadTypes = new Set(unread)
+const unlistedPeople = (
+  { people, unread }: FetchedDirectory,
+  stored: StoredOfficialDirectoryEntry[]
+): FetchedPerson[] => {
   const listedIds = new Set(people.map(({ id }) => id))
-  const storedById = new Map(storedEntries.map((entry) => [entry.id, entry]))
-
-  const listed = people.map((person) => options.toEntry(completePerson(person, storedById.get(person.id), readTypes)))
-  const kept = storedEntries
+  return stored
     .filter(
       ({ deletedAt, eventTypes, id }) =>
-        !deletedAt && !listedIds.has(id) && eventTypes.some((eventType) => unreadTypes.has(eventType))
+        !deletedAt && !listedIds.has(id) && eventTypes.some((eventType) => unread.includes(eventType))
     )
-    .map((entry) => ({
-      ...options.partialize(entry),
-      eventTypes: entry.eventTypes.filter((eventType) => !readTypes.has(eventType)),
-    }))
-  return [...listed, ...kept]
+    .map(({ id, name }) => ({ eventTypes: [], id, name }))
 }
 
-/** @returns the directory's live entries, for the users to be brought in line with */
+/**
+ * @returns the people on the lists, for the users to be brought in line with. One kept off the lists is not
+ * among them: the other directory may have given their user a newer email or phone than this one holds.
+ */
 export const syncOfficialDirectory = async <
   TIncoming extends OfficialDirectoryEntry,
   TStored extends StoredOfficialDirectoryEntry,
@@ -255,9 +246,12 @@ export const syncOfficialDirectory = async <
   if (!directory.people.length) return []
 
   const existingEntries = await options.readAll()
-  const entries = completeDirectory(directory, existingEntries, options)
-  const incomingIds = new Set(entries.map((entry) => entry.id))
   const existingById = new Map(existingEntries.map((entry) => [entry.id, entry]))
+  const read = new Set(directory.read)
+  const complete = (person: FetchedPerson) => options.toEntry(completePerson(person, existingById.get(person.id), read))
+  const listed = directory.people.map(complete)
+  const entries = [...listed, ...unlistedPeople(directory, existingEntries).map(complete)]
+  const incomingIds = new Set(entries.map((entry) => entry.id))
   const write: TStored[] = []
   const now = new Date().toISOString()
 
@@ -283,7 +277,7 @@ export const syncOfficialDirectory = async <
   }
 
   if (write.length) await options.writeAll(write)
-  return entries
+  return listed
 }
 
 interface OfficialDirectoryLambdaOptions<

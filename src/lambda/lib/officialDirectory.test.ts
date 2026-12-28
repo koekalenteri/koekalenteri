@@ -200,11 +200,6 @@ describe('fetchOfficialDirectory', () => {
     readDistricts.mockResolvedValue({ json: [{ kennelpiiri: 'Helsingin kennelpiiri', numero: 5 }], status: 200 })
   })
 
-  it('asks nothing without event types', async () => {
-    await expect(read({})).resolves.toEqual({ people: [], read: [], unread: [] })
-    expect(readDistricts).not.toHaveBeenCalled()
-  })
-
   it('gives each person once, with every type whose list they are on and the name of their district', async () => {
     const other = { ...row, jäsennumero: 2 }
 
@@ -273,6 +268,7 @@ describe('fetchOfficialDirectory', () => {
 
   it.each<[string, ListResult]>([
     ['a server error', { status: 500 }],
+    ['a refusal for too many calls', { status: 429 }],
     ['a call that got no answer', { error: 'timeout', status: 0 }],
     ['an answer that is not JSON', { error: 'Response is not JSON', status: 200 }],
     ['an answer without a body', { status: 200 }],
@@ -379,6 +375,34 @@ describe('syncOfficialDirectory', () => {
     await expect(sync([structuredClone(stored)], [entry])).resolves.toEqual([])
   })
 
+  it('restores a deleted entry with the contacts it had, when the answer has none', async () => {
+    const row = { ...returning, location: 'Espoo', phone: '040' }
+
+    const written = await sync([row], [{ eventTypes: ['NOME-B'], id: entry.id, name: entry.name }])
+
+    expect(written).toEqual([expect.objectContaining({ email: stored.email, location: 'Espoo', phone: '040' })])
+  })
+
+  it('takes the right to a type away from a person who is no longer on its list', async () => {
+    const { live } = await run([{ ...stored, eventTypes: ['NOME-B', 'NOU'] }], {
+      people: [entry],
+      read: ['NOME-B', 'NOU'],
+      unread: [],
+    })
+
+    expect(live).toEqual([entry])
+  })
+
+  it('leaves a type nobody asked for with a person who stays', async () => {
+    const listed: JsonJudge = { ...stored, eventTypes: ['NOME-B', 'NKM'] }
+    const unlisted: JsonJudge = { ...stored, eventTypes: ['MEJÄ', 'NKM'], id: 789 }
+
+    const { live, written } = await run([listed, unlisted], { people: [entry], read: ['NOME-B'], unread: ['MEJÄ'] })
+
+    expect(written).toEqual([])
+    expect(live).toEqual([{ ...entry, eventTypes: ['NOME-B', 'NKM'] }])
+  })
+
   it('leaves an entry deleted earlier alone while it stays off the list', async () => {
     const written = await sync([structuredClone(returning)], [{ ...entry, id: 789 }])
 
@@ -389,13 +413,13 @@ describe('syncOfficialDirectory', () => {
     const read = { read: ['NOME-B', 'NOU'], unread: ['MEJÄ'] }
     const other: FetchedPerson = { ...entry, id: 789 }
 
-    it('keeps a person known for it alone as they are', async () => {
+    it('keeps a person known for it alone as they are, and their user out of it', async () => {
       const row: JsonJudge = { ...stored, eventTypes: ['MEJÄ'], phone: '040' }
 
       const { live, written } = await run([structuredClone(row)], { people: [other], ...read })
 
       expect(written).toEqual([expect.objectContaining({ id: 789 })])
-      expect(live).toContainEqual({ ...entry, eventTypes: ['MEJÄ'], phone: '040' })
+      expect(live).toEqual([expect.objectContaining({ id: 789 })])
     })
 
     it('stays with a person who is on another list', async () => {
