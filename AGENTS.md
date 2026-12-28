@@ -486,9 +486,8 @@ and say which part of the aim the change serves when it adds something new.
   the statement out, or add one that grants no table, SES or SSM to `OTHER_POLICY_TEMPLATES` in
   `templateGrants.ts`. It also refuses a statement with `Action: '*'`, `NotAction` or `NotResource`.
   A function that reaches a secrets reader carries its policy from
-  `template/policies/parameter-policies.yaml` (`KLAPIParametersPolicy`,
-  `KLIntegraatioParametersPolicy`, `PaytrailParametersPolicy`); a new parameter goes into the
-  reader's policy. A function that sends email carries `- !Ref SendEmailPolicy`
+  `template/policies/parameter-policies.yaml` (`KLIntegraatioParametersPolicy`,
+  `PaytrailParametersPolicy`); a new parameter goes into the reader's policy. A function that sends email carries `- !Ref SendEmailPolicy`
   (`template/policies/send-email-policy.yaml`), whose resources must be the ones `email.ts` sends
   with: `CONFIG.emailFrom` and its domain, `sesTemplateName` (`src/lib/emailTemplate.ts`) and
   `CONFIG.emailConfigurationSet`, the set whose events `ses-notification.yaml` takes. The test

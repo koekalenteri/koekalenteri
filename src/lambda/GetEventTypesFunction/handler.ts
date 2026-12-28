@@ -7,7 +7,7 @@ import { httpError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
 import { readEventTypes, updateEventTypeDescription, writeEventTypes } from '../lib/repositories/eventTypeRepository'
 import { publishAdminDataInvalidation } from '../lib/ws/actions'
-import { KLKieli, KLKieliToLang } from '../types/KLAPI'
+import { KLKieli, KLKieliToLang } from '../types/KLIntegraatio'
 
 type Description = JsonEventType['description']
 

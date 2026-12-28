@@ -4,21 +4,6 @@
   # GetParameters is the only call secrets.ts sends. The REGISTRATION_EDIT_TOKEN_SECRET references
   # in the functions' environments are resolved by CloudFormation with the deployer's role, and need
   # nothing here.
-  KLAPIParametersPolicy:
-    Type: AWS::IAM::ManagedPolicy
-    Properties:
-      ManagedPolicyName: !Sub 'KLAPIParametersPolicy-${AWS::StackName}'
-      PolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          # getKLAPIConfig: the old Kennelliitto API, shared by every stack.
-          - Effect: Allow
-            Action: ssm:GetParameters
-            Resource:
-              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/KL_API_URL
-              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/KL_API_UID
-              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/KL_API_PWD
-
   KLIntegraatioParametersPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -26,7 +11,7 @@
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          # getKLIntegraatioConfig: the old API's credentials, and the stack's own addresses (KOE-1533).
+          # getKLIntegraatioConfig: the credentials every stack shares, and the stack's own addresses (KOE-1533).
           - Effect: Allow
             Action: ssm:GetParameters
             Resource:

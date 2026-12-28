@@ -9,7 +9,7 @@ import { getParam, LambdaError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
 import { readDog, writeDog } from '../lib/repositories/dogRepository'
 import { readEventTypes } from '../lib/repositories/eventTypeRepository'
-import { KLKieli } from '../types/KLAPI'
+import { KLKieli } from '../types/KLIntegraatio'
 
 export const filterDogResults = (
   dog: JsonDog,

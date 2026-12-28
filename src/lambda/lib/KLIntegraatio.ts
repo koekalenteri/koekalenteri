@@ -157,8 +157,8 @@ export const isNoResult = ({ status, virheet }: Pick<KLIntegraatioResult<unknown
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'unknown error')
 
 /**
- * Client for Kennelliitto's Integraatio API: OAuth client_credentials instead of the header
- * credentials of {@link KLAPI}, and every path under `Integraatio/`.
+ * Client for Kennelliitto's Integraatio API: OAuth client_credentials, and every path under
+ * `Integraatio/`.
  *
  * Nothing here throws on a bad answer. A failed call returns its status, and the reasons KL gave
  * (`{ "virheet": [...] }` on 400, 403 and 404, or the `title` of a refusal without them as the one
