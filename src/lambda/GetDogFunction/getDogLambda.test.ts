@@ -748,6 +748,27 @@ describe('getDogHandler', () => {
     expect(JSON.parse(res.body)).toEqual(refreshedDog)
   })
 
+  // One after another, the calls' limits would add up to more than the gateway's 29 s.
+  it('asks the parents and the results at the same time', async () => {
+    mockReadDog.mockResolvedValueOnce(undefined)
+    const answers: (() => void)[] = []
+    const pending = () => new Promise<{ status: number }>((resolve) => answers.push(() => resolve({ status: 500 })))
+    klint.lueKoira
+      .mockResolvedValueOnce({
+        json: { id: 123, id_Emä: 789, id_Isä: 456, rekisterinumero: 'FI12345/24' } as KLIntKoira,
+        status: 200,
+      })
+      .mockImplementation(pending)
+    klint.lueKoiranKoetulokset.mockImplementationOnce(pending)
+
+    const answer = getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answers).toHaveLength(3)
+    for (const give of answers) give()
+
+    expect((await answer).statusCode).toBe(200)
+  })
+
   it('asks the results by the number Kennelliitto gives, and no parent it does not know', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
     klint.lueKoira.mockResolvedValueOnce({
