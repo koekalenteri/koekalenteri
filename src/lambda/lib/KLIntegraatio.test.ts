@@ -367,6 +367,19 @@ describe('KLIntegraatio', () => {
       expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/${path}?koemuoto=MEJ%C3%84`)
     })
 
+    it('lueKoiranKoetulokset asks the results of one dog', async () => {
+      replies.push(tokenReply(3600), { body: [] })
+
+      await expect(klint.lueKoiranKoetulokset({ Kieli: 1, rekisterinumero: 'FI1/20' })).resolves.toEqual({
+        json: [],
+        status: 200,
+      })
+
+      expect(requests[1].url).toBe(
+        `${config.KL_INT_API_URL}Integraatio/Koira/Koetulokset?Kieli=1&rekisterinumero=FI1%2F20`
+      )
+    })
+
     it('lueKennelpiirit asks the districts', async () => {
       const rows = [{ kennelpiiri: 'Etelä-Hämeen kennelpiiri ry.', numero: 1 }]
       replies.push(tokenReply(3600), { body: rows })
@@ -604,7 +617,7 @@ describe('KLIntegraatio', () => {
 
       const result = await klint.lueKoira({ rekisterinumero: 'FI99999/99' })
 
-      expect(result).toEqual({ error: 'not found', status: 404 })
+      expect(result).toEqual({ status: 404, virheet: ['Ei tulosta'] })
     })
 
     it('returns the 404 Testi2 answers for both of them since v1.02 as it is', async () => {
@@ -615,13 +628,24 @@ describe('KLIntegraatio', () => {
       expect(result).toEqual({ status: 404, virheet: ['Ei tulosta'] })
     })
 
-    it('turns a 200 without a body into a 404', async () => {
+    it('turns a 200 without a body, which says nothing of the dog, into a failure', async () => {
       replies.push(tokenReply(3600), { status: 200 })
 
       const result = await klint.lueKoira({ rekisterinumero: 'FI99999/99' })
 
-      expect(result).toEqual({ error: 'not found', status: 404 })
+      expect(result).toEqual({ error: 'Response is not a dog', status: 502 })
     })
+
+    it.each([{ virheet: ['Virhe'] }, { title: 'Palvelu ei ole käytössä' }, []])(
+      'turns the 200 %j, which is no dog, into a failure',
+      async (body) => {
+        replies.push(tokenReply(3600), { body })
+
+        const result = await klint.lueKoira({ rekisterinumero: 'FI99999/99' })
+
+        expect(result).toEqual({ error: 'Response is not a dog', status: 502 })
+      }
+    )
 
     it('leaves a failed call as it was', async () => {
       replies.push(tokenReply(3600), { body: { virheet: ['Annettava vain yksi.'] }, status: 400 })
@@ -808,7 +832,7 @@ describe('KLIntegraatio', () => {
     }
 
     it('is given up as unanswered after the time limit, with status 0', async () => {
-      const slow = new KLIntegraatio(loadConfig, { timeoutMs: 20 })
+      const slow = new KLIntegraatio(loadConfig, { tokenTimeoutMs: 20 })
       vi.stubGlobal('fetch', hangingFetch)
 
       const result = await slow.lueKoemuoto({ koemuoto: 'NOU' })
@@ -830,6 +854,19 @@ describe('KLIntegraatio', () => {
       const result = await slow.lueKoemuoto({ koemuoto: 'NOU' })
 
       expect(result.status).toBe(0)
+    })
+
+    it('waits longer for the sign-in than for a call, and at most 29 s for a dog lookup', async () => {
+      const timeout = vi.spyOn(AbortSignal, 'timeout')
+      replies.push(tokenReply(3600), { body: koemuotoNOWT })
+
+      await klint.lueKoemuoto({ koemuoto: 'NOU' })
+
+      const [token, call] = timeout.mock.calls.map(([ms]) => ms)
+      timeout.mockRestore()
+      expect(token).toBe(12_000)
+      expect(call).toBe(8_000)
+      expect(token + 2 * call).toBeLessThan(29_000)
     })
 
     it("gives up a call when the caller's own time is spent, whatever the call's limit", async () => {
@@ -927,7 +964,7 @@ describe('KLIntegraatio', () => {
     })
 
     it('gives up a token request that is never answered as well', async () => {
-      const slow = new KLIntegraatio(loadConfig, { timeoutMs: 20 })
+      const slow = new KLIntegraatio(loadConfig, { tokenTimeoutMs: 20 })
       vi.stubGlobal('fetch', hangingFetch)
 
       const result = await slow.tallennaTulos({

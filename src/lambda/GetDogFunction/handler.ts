@@ -1,13 +1,14 @@
-import type { BreedCode, JsonDog, JsonEventType, JsonTestResult } from '../../types'
-import type { KLKoira } from '../types/KLAPI'
+import type { BreedCode, DogName, JsonDog, JsonEventType, JsonTestResult } from '../../types'
+import type KLIntegraatio from '../lib/KLIntegraatio'
+import type { KLIntKoetulos, KLIntKoira } from '../types/KLIntegraatio'
 import { differenceInMinutes } from 'date-fns/differenceInMinutes'
 import { klDay } from '../../lib/day'
-import KLAPI from '../lib/KLAPI'
+import { dogGenderOfKc } from '../../lib/kennelliittoResults'
+import { getKLIntegraatio, isNoResult } from '../lib/KLIntegraatio'
 import { getParam, LambdaError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
-import { deleteDog, readDog, writeDog } from '../lib/repositories/dogRepository'
+import { readDog, writeDog } from '../lib/repositories/dogRepository'
 import { readEventTypes } from '../lib/repositories/eventTypeRepository'
-import { getKLAPIConfig } from '../lib/secrets'
 import { KLKieli } from '../types/KLAPI'
 
 export const filterDogResults = (
@@ -20,130 +21,111 @@ export const filterDogResults = (
   return { ...dog, results: dog.results.filter(({ type }) => activeEventTypes.has(type)) }
 }
 
-const GENDER: Record<KLKoira['sukupuoli'], 'F' | 'M'> = {
-  female: 'F',
-  hane: 'M',
-  male: 'M',
-  narttu: 'F',
-  tik: 'F',
-  uros: 'M',
+const mapResult = (result: KLIntKoetulos): JsonTestResult => {
+  const notes = (result.lisämerkinnät || '').toLocaleLowerCase().trim()
+  const resCert = /vara[ -]sert/.test(notes)
+  const cert = !resCert && /sert/.test(notes)
+  const resCacit = /vara[ -]cacit/.test(notes)
+  const cacit = !resCacit && /cacit/.test(notes)
+
+  return {
+    cacit,
+    cert,
+    class: result.luokka,
+    // A result with no day is stored with an empty date, which every reader takes as none.
+    date: klDay(result.aika) ?? '',
+    ext: result.tarkenne,
+    judge: result.tuomari,
+    location: result.paikkakunta,
+    notes: result.lisämerkinnät,
+    points: result.pisteet,
+    rank: result.sijoitus,
+    resCacit,
+    resCert,
+    result: result.tulos,
+    subType: result.tapahtumantyyppiNimi,
+    type: result.koemuoto,
+  }
 }
 
-const readDogResultsFromKlapi = async (klapi: KLAPI, regNo: string): Promise<JsonTestResult[]> => {
-  // Luetaan koetulokset käyttäen palautettua rekisterinumeroa.
-  // Jos koiralla on useampi rekkari, niin palautettu on se mille tulokset on kirjattu.
-  const apiResult = await klapi.lueKoiranKoetulokset({ Kieli: KLKieli.Suomi, Rekisterinumero: regNo })
+/** @returns the dog's results, or undefined when they could not be read */
+const readResults = async (klint: KLIntegraatio, regNo: string): Promise<JsonTestResult[] | undefined> => {
+  const answer = await klint.lueKoiranKoetulokset({ Kieli: KLKieli.Suomi, rekisterinumero: regNo })
+  if (answer.status === 200 && Array.isArray(answer.json)) return answer.json.map(mapResult)
+  // The dog itself was just found, so this says it has no results.
+  if (isNoResult(answer)) return []
 
-  if (apiResult.status !== 200) {
-    logger.error('lueKoiranKoetulokset failed', { error: apiResult.error, regNo, status: apiResult.status })
-
-    return []
-  }
-
-  const results: JsonTestResult[] = []
-
-  for (const result of apiResult.json || []) {
-    const notes = (result.lisämerkinnät || '').toLocaleLowerCase().trim()
-    const resCert = /vara[ -]sert/.test(notes)
-    const cert = !resCert && /sert/.test(notes)
-    const resCacit = /vara[ -]cacit/.test(notes)
-    const cacit = !resCacit && /cacit/.test(notes)
-
-    results.push({
-      cacit,
-
-      cert,
-      class: result.luokka,
-      // A result with no day is stored with an empty date, which every reader takes as none.
-      date: klDay(result.aika) ?? '',
-
-      ext: result.tarkenne,
-      judge: result.tuomari,
-      location: result.paikkakunta,
-      notes: result.lisämerkinnät,
-      points: result.pisteet,
-      rank: result.sijoitus,
-      resCacit,
-      resCert,
-      result: result.tulos,
-      subType: result.tapahtumanTyyppi,
-      type: result.koemuoto,
-    })
-  }
-
-  return results
-}
-
-const createDogFromJson = (json: KLKoira, existing?: JsonDog): JsonDog => ({
-  ...existing, // keep refined info on refresh
-  breedCode: json.rotukoodi as BreedCode,
-  // No day leaves no birth date: the put replaces the row, so an earlier one does not linger.
-  dob: klDay(json.syntymäaika),
-  gender: GENDER[json.sukupuoli],
-  kcId: json.id,
-  name: json.nimi,
-  refreshDate: new Date().toISOString(),
-  regNo: json.rekisterinumero,
-  rfid: json.tunnistusmerkintä,
-  titles: json.tittelit,
-})
-
-const readParentFromKlapi = async (klapi: KLAPI, id: number): Promise<{ name: string } | undefined> => {
-  const parent = await klapi.lueKoiranPerustiedot(
-    {
-      id,
-      Kieli: KLKieli.Suomi,
-    },
-    true
-  )
-  if (parent.status === 200 && parent.json?.rekisterinumero) {
-    return {
-      name: [parent.json.tittelit, parent.json.nimi]
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .join(' '),
-    }
-  }
+  logger.error('lueKoiranKoetulokset failed', { error: answer.error, regNo, status: answer.status })
   return undefined
 }
 
-const readDogFromKlapi = async (regNo: string, existing?: JsonDog) => {
-  const klapi = new KLAPI(getKLAPIConfig)
-  const { status, json, error } = await klapi.lueKoiranPerustiedot({
-    Kieli: KLKieli.Suomi,
-    Rekisterinumero: regNo,
-  })
+/** @returns the parent's name, or undefined when Kennelliitto gives none */
+const readParent = async (klint: KLIntegraatio, id?: number | null): Promise<DogName | undefined> => {
+  if (!id) return undefined
+  const { json, status } = await klint.lueKoira({ id })
+  if (status !== 200 || !json) return undefined
+  return {
+    name: [json.tittelit, json.nimi]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(' '),
+  }
+}
 
-  let dog = existing
+/** The stored dog with what Kennelliitto answers of it. A field that is null or not in the answer stays as stored. */
+const mergeDog = (json: KLIntKoira, stored?: JsonDog): JsonDog => ({
+  ...stored,
+  breedCode: (json.rotukoodi as BreedCode | undefined) ?? stored?.breedCode,
+  // Kennelliitto's empty date is an answer: no birth date.
+  dob: json.syntymäaika ? klDay(json.syntymäaika) : stored?.dob,
+  gender: dogGenderOfKc(json.id_Sukupuoli) ?? stored?.gender,
+  kcId: json.id ?? stored?.kcId,
+  name: json.nimi ?? stored?.name,
+  refreshDate: new Date().toISOString(),
+  regNo: json.rekisterinumero,
+  rfid: json.tunnistusmerkintä ?? stored?.rfid,
+  titles: json.tittelit ?? stored?.titles,
+})
 
-  if (status === 200 && json?.rekisterinumero) {
-    dog = createDogFromJson(json, existing)
+/**
+ * The dog as Kennelliitto has it now, stored. A dog it says it does not have, unknown or dead, is not found,
+ * whatever is stored of it. When it fails to answer, the stored dog stands in, however old. Nothing stored
+ * is deleted, and only an answer renews its date.
+ */
+const refreshDog = async (regNo: string, stored?: JsonDog): Promise<JsonDog> => {
+  const klint = getKLIntegraatio()
+  const answer = await klint.lueKoira({ rekisterinumero: regNo })
+  if (isNoResult(answer)) throw new LambdaError(404, 'not found')
 
-    try {
-      dog.results = await readDogResultsFromKlapi(klapi, dog.regNo)
-    } catch (err) {
-      logger.error('readDogResultsFromKlapi failed', { error: err, regNo: dog.regNo })
-      dog.results = []
-    }
-
-    // sire & dam
-    if (json.id_Isä) {
-      dog.sire = await readParentFromKlapi(klapi, json.id_Isä)
-    }
-    if (json.id_Emä) {
-      dog.dam = await readParentFromKlapi(klapi, json.id_Emä)
-    }
-  } else {
-    logger.error('lueKoiranPerustiedot failed', { error, regNo, status })
+  const { error, json, status } = answer
+  if (status !== 200 || !json) {
+    logger.error('lueKoira failed', { error, regNo, status })
+    if (stored) return stored
+    // The form lets the details be typed for a dog that is not found, and only then.
+    throw new LambdaError(404, `Upstream error: ${error ?? status}`)
   }
 
-  return { dog, error, status }
+  const [dam, sire, results] = await Promise.all([
+    readParent(klint, json.id_Emä),
+    readParent(klint, json.id_Isä),
+    // Of a dog with several numbers, the results are under the one the answer has.
+    readResults(klint, json.rekisterinumero),
+  ])
+  const dog: JsonDog = {
+    ...mergeDog(json, stored),
+    // A parent's name stays when the parent is not found: it may only have died.
+    dam: dam ?? stored?.dam,
+    results: results ?? stored?.results ?? [],
+    sire: sire ?? stored?.sire,
+  }
+  await writeDog(dog)
+  return dog
 }
 
 const getDogLambda = lambda('getDog', async (event) => {
   const regNo = getParam(event, 'regNo').replaceAll('~', '/')
 
-  let item = await readDog(regNo)
+  const item = await readDog(regNo)
 
   const itemAge = item?.refreshDate ? differenceInMinutes(new Date(), new Date(item.refreshDate)) : 0
   // A row stored before the lookup stamped its time (43c705280, 2022) is as stale as can be: the form
@@ -156,25 +138,9 @@ const getDogLambda = lambda('getDog', async (event) => {
 
   logger.debug('cached dog', { cached: Boolean(item), itemAge, refresh, regNo })
 
-  if (!item || refresh) {
-    const { dog, status, error } = await readDogFromKlapi(regNo, item)
+  const dog = !item || refresh ? await refreshDog(regNo, item) : item
 
-    if (!dog) {
-      throw new LambdaError(status, `Upstream error: ${error}`)
-    }
-
-    if (status === 404 && error === 'diseased') {
-      await deleteDog(regNo)
-
-      throw new LambdaError(status, `Upstream error: ${error}`)
-    }
-
-    await writeDog(dog)
-
-    item = dog
-  }
-
-  return response(200, filterDogResults(item, await readEventTypes()), event)
+  return response(200, filterDogResults(dog, await readEventTypes()), event)
 })
 
 export default getDogLambda

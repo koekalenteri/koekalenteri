@@ -5,6 +5,7 @@ import { addDays, klDay } from '../../lib/day'
 import { compareRegistrationClasses, OFFICIAL_EVENT_TYPES } from '../../lib/event'
 import { kcFormatOfEventType } from '../../lib/results'
 import { mapWithConcurrency } from '../../lib/utils'
+import { isNoResult } from './KLIntegraatio'
 import { LambdaError } from './lambda'
 import { logger } from './log'
 
@@ -20,8 +21,6 @@ type Candidate = { koe?: KLIntKoe; listed: KLIntKoeListassa }
 
 /** Koe/Lue is asked for a few candidates at a time. */
 const LUE_CONCURRENCY = 3
-
-const NO_RESULT = 'Ei tulosta'
 
 /**
  * Koe/Kokeet does not know every format the old API lists (v1.01 on Testi2 refused NOTO, NOTO-M, NOVA,
@@ -171,8 +170,9 @@ const toChoice = (koemuoto: string, candidate: Candidate) => {
 const sortCandidates = (event: KcIdLookupCriteria, candidates: Candidate[]) =>
   [...candidates].sort((a, b) => scoreMatch(event, b) - scoreMatch(event, a))
 
-const isNoResults = ({ status, virheet }: KLIntegraatioResult<unknown>) =>
-  status === 404 && Boolean(virheet?.some((virhe) => virhe.includes(NO_RESULT) || virhe.includes(UNSUPPORTED_KOEMUOTO)))
+const isNoResults = (result: KLIntegraatioResult<unknown>) =>
+  isNoResult(result) ||
+  (result.status === 404 && Boolean(result.virheet?.some((virhe) => virhe.includes(UNSUPPORTED_KOEMUOTO))))
 
 /**
  * A 403 for a format outside the app's own is the same empty result as v1.01's 404. For one of its own it

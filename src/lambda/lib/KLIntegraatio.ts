@@ -13,6 +13,7 @@ import type {
   KLIntKoemuoto,
   KLIntKoemuotoListassa,
   KLIntKoemuotoParametrit,
+  KLIntKoetulos,
   KLIntKoira,
   KLIntKoiraParametrit,
   KLIntKokeetParametrit,
@@ -34,6 +35,8 @@ type Options = {
   now?: () => number
   /** How long one call to KL may take before it is given up as unanswered. */
   timeoutMs?: number
+  /** The same for the sign-in, which is slower. */
+  tokenTimeoutMs?: number
 }
 
 /** What a caller may ask of one call: to be given up when the caller's own time is used up. */
@@ -55,11 +58,18 @@ const SCOPE = 'kennelapi'
 
 /**
  * One call's time limit. The reads of Testi2 took 0.1 to 0.3 s warm and 2.7 s at the very first call of
- * a cold session, the token 5.7 s once (15.10.2026), and a request through the API gateway has 29 s in
- * all. Eight seconds is ten times the warm read and three times the worst cold one: a call that takes
- * longer has hung, and waiting for it would use up the answer the secretary is waiting for.
+ * a cold session (15.10.2026), and a request through the API gateway has 29 s in all. Eight seconds is
+ * ten times the warm read and three times the worst cold one: a call that takes longer has hung, and
+ * waiting for it would use up the answer the secretary is waiting for.
  */
 const CALL_TIMEOUT_MS = 8000
+
+/**
+ * The token's own limit. Kennelliitto's sign-in is slow when nobody has used it for a while: 5.7 and 6.5 s
+ * when measured on Testi2, and over eight seconds twice on dev in December 2026, otherwise 0.2 s. A dog
+ * lookup makes two rounds of calls after it, and all three limits together stay under the gateway's 29 s.
+ */
+const TOKEN_TIMEOUT_MS = 12_000
 
 /** One call's own limit, and the caller's if it has one: whichever ends first. */
 const limitOf = (timeoutMs: number, signal?: AbortSignal): AbortSignal =>
@@ -135,6 +145,15 @@ const normalizeKoeListassa = ({
   tilaNimi: tilaNimi ?? tilanNimi ?? '',
 })
 
+const NO_RESULT = 'Ei tulosta'
+
+/**
+ * Whether Kennelliitto answered that it has nothing for the request. The status alone does not say so: a
+ * wrong address is a 404 too, with an empty body (Testi2, 28.12.2026).
+ */
+export const isNoResult = ({ status, virheet }: Pick<KLIntegraatioResult<unknown>, 'status' | 'virheet'>): boolean =>
+  status === 404 && Boolean(virheet?.some((virhe) => virhe.includes(NO_RESULT)))
+
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'unknown error')
 
 /**
@@ -156,16 +175,18 @@ export default class KLIntegraatio {
   private readonly _loadConfig: () => Promise<KLIntegraatioConfig>
   private readonly _now: () => number
   private readonly _timeoutMs: number
+  private readonly _tokenTimeoutMs: number
   private _token?: { expiresAt: number; token: string }
   private _tokenRequest?: Promise<TokenOutcome>
 
   public constructor(
     loadConfig: () => Promise<KLIntegraatioConfig>,
-    { now = Date.now, timeoutMs = CALL_TIMEOUT_MS }: Options = {}
+    { now = Date.now, timeoutMs = CALL_TIMEOUT_MS, tokenTimeoutMs = TOKEN_TIMEOUT_MS }: Options = {}
   ) {
     this._loadConfig = loadConfig
     this._now = now
     this._timeoutMs = timeoutMs
+    this._tokenTimeoutMs = tokenTimeoutMs
   }
 
   private async _fetchToken(cfg: KLIntegraatioConfig, signal?: AbortSignal): Promise<TokenOutcome> {
@@ -179,7 +200,7 @@ export default class KLIntegraatio {
         }),
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         method: 'POST',
-        signal: limitOf(this._timeoutMs, signal),
+        signal: limitOf(this._tokenTimeoutMs, signal),
       })
       if (!res.ok) {
         logger.error('KLIntegraatio token request was not ok', { status: res.status })
@@ -316,16 +337,24 @@ export default class KLIntegraatio {
   }
 
   /**
-   * v1.01 answers 200 with empty fields for a dog it does not find (and for a dead one): that is a 404
-   * here, as v1.02 answers it.
+   * v1.01 answers 200 with empty fields for a dog it does not find (and for a dead one): that is the 404
+   * `Ei tulosta` here, as v1.02 answers it. A 200 that is no dog at all says nothing of the dog, so it is
+   * a failure.
    */
   async lueKoira(params: KLIntKoiraParametrit, { signal }: CallOptions = {}): Promise<KLIntegraatioResult<KLIntKoira>> {
     const result = await this.request<KLIntKoira>('GET', 'Koira', params, undefined, signal)
-    if (result.status === 200 && !result.json?.rekisterinumero) {
+    if (result.status !== 200 || result.json?.rekisterinumero) return result
+    if (result.json?.rekisterinumero === '') {
       logger.warn('KLIntegraatio returned a dog without rekisterinumero, converting to 404')
-      return { error: 'not found', status: 404 }
+      return { status: 404, virheet: [NO_RESULT] }
     }
-    return result
+    logger.error('KLIntegraatio answered something else than a dog', { error: result.error })
+    return { error: result.error ?? 'Response is not a dog', status: 502 }
+  }
+
+  /** The dog's official results. A dog without any is a 404, as is one KL does not find. */
+  lueKoiranKoetulokset(params: KLIntKieliParametrit & { rekisterinumero: string }, { signal }: CallOptions = {}) {
+    return this.request<KLIntKoetulos[]>('GET', 'Koira/Koetulokset', params, undefined, signal)
   }
 
   /** The countries and their registries, which a foreign dog's country is derived from (KOE-1201). */

@@ -1,16 +1,14 @@
 import type { JsonDog, JsonEventType, JsonTestResult } from '../../types'
-import type KLAPI from '../lib/KLAPI'
-import type { KLKoetulos, KLKoira } from '../types/KLAPI'
+import type KLIntegraatio from '../lib/KLIntegraatio'
+import type { KLIntKoetulos, KLIntKoira } from '../types/KLIntegraatio'
 import { vi } from 'vitest'
 import { constructAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
 
 const mockReadDog = vi.fn<(regNo: string) => Promise<JsonDog | undefined>>()
 const mockWriteDog = vi.fn<(dog: JsonDog) => Promise<void>>()
-const mockDeleteDog = vi.fn<(regNo: string) => Promise<void>>()
 
 vi.doMock('../lib/repositories/dogRepository', () => ({
-  deleteDog: mockDeleteDog,
   readDog: mockReadDog,
   writeDog: mockWriteDog,
 }))
@@ -22,22 +20,21 @@ vi.doMock('../lib/repositories/eventTypeRepository', () => ({
   readEventTypes: mockReadAll,
 }))
 
-// @ts-expect-error partial mock
-const mockKLAPI: import('vitest').Mocked<KLAPI> = {
-  lueKoiranKoetulokset: vi.fn(),
-  lueKoiranPerustiedot: vi.fn(),
+const klint = {
+  lueKoira: vi.fn<KLIntegraatio['lueKoira']>(),
+  lueKoiranKoetulokset: vi.fn<KLIntegraatio['lueKoiranKoetulokset']>(),
 }
-
-vi.doMock('../lib/KLAPI', () => ({
-  default: vi.fn(function MockKLAPI() {
-    return mockKLAPI
-  }),
+vi.doMock('../lib/KLIntegraatio', async () => ({
+  ...(await vi.importActual<typeof import('../lib/KLIntegraatio')>('../lib/KLIntegraatio')),
+  getKLIntegraatio: () => klint,
 }))
 
 const { default: getDogHandler, filterDogResults } = await import('./handler')
 
 describe('getDogHandler', () => {
   vi.spyOn(console, 'debug').mockImplementation(() => undefined)
+  const noDog = { status: 404, virheet: ['Ei tulosta'] }
+  const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
   const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => undefined)
   const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
@@ -48,6 +45,8 @@ describe('getDogHandler', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    klint.lueKoira.mockReset()
+    klint.lueKoiranKoetulokset.mockReset()
     mockReadAll.mockResolvedValue([
       { active: true, eventType: 'NOU' },
       { active: true, eventType: 'NOME-B' },
@@ -57,6 +56,7 @@ describe('getDogHandler', () => {
   })
 
   afterAll(() => {
+    infoSpy.mockRestore()
     vi.useRealTimers()
   })
 
@@ -91,23 +91,20 @@ describe('getDogHandler', () => {
   })
 
   it('should handle basic 404', async () => {
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({ error: 'not found', status: 404 })
+    klint.lueKoira.mockResolvedValueOnce(noDog)
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     expect(mockReadDog).toHaveBeenCalledWith('FI12345/24')
     expect(mockReadDog).toHaveBeenCalledTimes(1)
 
     expect(res.statusCode).toBe(404)
-    expect(res.body).toBe(JSON.stringify({ error: 'Upstream error: not found' }))
+    expect(res.body).toBe(JSON.stringify({ error: 'not found' }))
 
     expect(loggedLines(debugSpy)).toContainEqual(
       expect.objectContaining({ cached: false, itemAge: 0, message: 'cached dog', refresh: false })
     )
-    expect(loggedLines(errorSpy)).toContainEqual(
-      expect.objectContaining({ error: 'not found', message: 'lueKoiranPerustiedot failed', status: 404 })
-    )
-    // The upstream failure is logged; the 404 it becomes is the request's answer, not an error of ours.
-    expect(errorSpy).toHaveBeenCalledTimes(1)
+    // An unknown dog is an answer, not an error.
+    expect(errorSpy).not.toHaveBeenCalled()
   })
 
   it('should handle multiple tildes in regNo', async () => {
@@ -116,55 +113,22 @@ describe('getDogHandler', () => {
     expect(mockReadDog).toHaveBeenCalledWith('FI123/45/67')
   })
 
-  it('should handle cached dog that has been marked diseased', async () => {
-    mockReadDog.mockResolvedValueOnce({ refreshDate: '2023-01-01', regNo: 'FI12345/24' })
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({ error: 'diseased', status: 404 })
-    const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
-
-    expect(mockReadDog).toHaveBeenCalledWith('FI12345/24')
-    expect(mockReadDog).toHaveBeenCalledTimes(1)
-    expect(mockDeleteDog).toHaveBeenCalledWith('FI12345/24')
-    expect(mockDeleteDog).toHaveBeenCalledTimes(1)
-
-    expect(res.statusCode).toBe(404)
-    expect(res.body).toBe(JSON.stringify({ error: 'Upstream error: diseased' }))
-
-    expect(loggedLines(debugSpy)).toContainEqual(
-      expect.objectContaining({ cached: true, itemAge: 772440, message: 'cached dog', refresh: true })
-    )
-    expect(loggedLines(errorSpy)).toContainEqual(
-      expect.objectContaining({ error: 'diseased', message: 'lueKoiranPerustiedot failed', status: 404 })
-    )
-    expect(errorSpy).toHaveBeenCalledTimes(1)
-  })
-
-  it('should answer 500 when the diseased dog cannot be deleted', async () => {
-    mockReadDog.mockResolvedValueOnce({ refreshDate: '2023-01-01', regNo: 'FI12345/24' })
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({ error: 'diseased', status: 404 })
-    mockDeleteDog.mockRejectedValueOnce(new Error('delete failed'))
-
-    const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
-
-    expect(res.statusCode).toBe(500)
-    expect(JSON.parse(res.body)).toEqual(expect.objectContaining({ error: 'Internal server error' }))
-  })
-
   it('should refresh data', async () => {
     mockReadDog.mockResolvedValueOnce({ refreshDate: '2023-01-01', regNo: 'FI12345/24' })
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 102,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'female',
         syntymäaika: '2021-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: '456',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     const refreshedDog = {
@@ -193,25 +157,24 @@ describe('getDogHandler', () => {
     )
   })
 
-  // Kennelliitto's days are stored as day keys (KOE-1548); its empty date and a missing one leave no
-  // birth date, and the put replaces the row, so a birth date stored earlier does not linger.
+  // Kennelliitto's days are stored as day keys (KOE-1548). Its empty date is an answer, no birth date, and
+  // replaces the stored one; a missing date says nothing and does not.
   describe("Kennelliitto's days", () => {
     const refreshWith = async (syntymäaika: string | null, aika: string) => {
       mockReadDog.mockResolvedValueOnce({ dob: '2020-05-05', refreshDate: '2023-01-01', regNo: 'FI12345/24' })
-      mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+      klint.lueKoira.mockResolvedValueOnce({
         json: {
           id: 123,
+          id_Sukupuoli: 102,
           nimi: 'koera',
           rekisterinumero: 'FI12345/24',
           rotukoodi: '122',
-          sukupuoli: 'female',
-          // @ts-expect-error the old API's type says string; a missing birth date comes as null
           syntymäaika,
-        },
+        } as KLIntKoira,
         status: 200,
       })
-      mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({
-        json: [{ aika, koemuoto: 'NOU', luokka: '', paikkakunta: 'L', tulos: 'NOU1', tuomari: 'J' } as KLKoetulos],
+      klint.lueKoiranKoetulokset.mockResolvedValueOnce({
+        json: [{ aika, koemuoto: 'NOU', luokka: '', paikkakunta: 'L', tulos: 'NOU1', tuomari: 'J' } as KLIntKoetulos],
         status: 200,
       })
       await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
@@ -229,33 +192,33 @@ describe('getDogHandler', () => {
     })
 
     it.each([
-      ['its empty date', '0001-01-01T00:00:00'],
-      ['no birth date', null],
-    ])('stores no birth date for %s, whatever the row held', async (_name, syntymäaika) => {
+      ['no birth date for its empty date', '0001-01-01T00:00:00', undefined],
+      ['the birth date it held for a missing one', null, '2020-05-05'],
+    ])('stores %s', async (_name, syntymäaika, dob) => {
       await refreshWith(syntymäaika, '0001-01-01T00:00:00')
 
       expect(mockWriteDog).toHaveBeenLastCalledWith(
-        expect.objectContaining({ dob: undefined, results: [expect.objectContaining({ date: '' })] })
+        expect.objectContaining({ dob, results: [expect.objectContaining({ date: '' })] })
       )
     })
   })
 
   it('should return dog with empty results when lueKoiranKoetulokset fails', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 102,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'female',
         syntymäaika: '2021-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: '456',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockRejectedValueOnce(new Error('KLAPI error'))
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ error: 'timeout', status: 0 })
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     const refreshedDog = {
@@ -280,35 +243,31 @@ describe('getDogHandler', () => {
     expect(JSON.parse(res.body)).toEqual(refreshedDog)
 
     expect(loggedLines(errorSpy)).toContainEqual(
-      expect.objectContaining({
-        error: expect.objectContaining({ message: 'KLAPI error' }),
-        message: 'readDogResultsFromKlapi failed',
-        regNo: 'FI12345/24',
-      })
+      expect.objectContaining({ error: 'timeout', message: 'lueKoiranKoetulokset failed', regNo: 'FI12345/24' })
     )
   })
 
   it('re-reads a stored dog that has no refreshDate and stamps it (KOE-1650)', async () => {
     mockReadDog.mockResolvedValueOnce({ regNo: 'FI12345/24', rfid: 'FIN12345' })
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 102,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'female',
         syntymäaika: '2010-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: 'FIN12345',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
 
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     expect(res.statusCode).toBe(200)
-    expect(mockKLAPI.lueKoiranPerustiedot).toHaveBeenCalledTimes(1)
+    expect(klint.lueKoira).toHaveBeenCalledTimes(1)
     expect(mockWriteDog).toHaveBeenCalledWith(
       expect.objectContaining({ refreshDate: '2024-06-20T10:00:00.000Z', regNo: 'FI12345/24', rfid: 'FIN12345' })
     )
@@ -323,7 +282,7 @@ describe('getDogHandler', () => {
     mockReadDog.mockResolvedValueOnce(cachedDog)
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
-    expect(mockKLAPI.lueKoiranPerustiedot).not.toHaveBeenCalled()
+    expect(klint.lueKoira).not.toHaveBeenCalled()
 
     expect(mockReadDog).toHaveBeenCalledWith('FI12345/24')
     expect(mockReadDog).toHaveBeenCalledTimes(1)
@@ -339,23 +298,17 @@ describe('getDogHandler', () => {
 
   // `?refresh` needs no sign-in, and each one used to cost a Kennelliitto call (KOE-1620).
   describe('a forced refresh', () => {
-    const klDog: KLKoira = {
+    const klDog = {
       id: 123,
-      id_Alkuperä: 1,
-      id_Rotu: 1,
-      id_Sukupuoli: 1,
-      id_Tila: 1,
-      kokonimi: 'koera',
+      id_Sukupuoli: 102,
       nimi: 'koera',
       rekisterinumero: 'FI12345/24',
       rotukoodi: '122',
-      rotunimi: 'labradorinnoutaja',
-      sukupuoli: 'female',
       syntymäaika: '2010-01-01T00:00:00',
       tittelit: '',
       tunnistusmerkintä: 'FIN12345',
       väri: 'musta',
-    }
+    } as KLIntKoira
     const refreshDog = () =>
       getDogHandler(
         constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' }, query: { refresh: 'true' } })
@@ -367,7 +320,7 @@ describe('getDogHandler', () => {
 
       const res = await refreshDog()
 
-      expect(mockKLAPI.lueKoiranPerustiedot).not.toHaveBeenCalled()
+      expect(klint.lueKoira).not.toHaveBeenCalled()
       expect(mockWriteDog).not.toHaveBeenCalled()
       expect(res.statusCode).toBe(200)
       expect(JSON.parse(res.body)).toEqual(cachedDog)
@@ -375,13 +328,13 @@ describe('getDogHandler', () => {
 
     it('reads Kennelliitto again once a minute has passed', async () => {
       mockReadDog.mockResolvedValueOnce({ refreshDate: '2024-06-20T09:58:00.000Z', regNo: 'FI12345/24' })
-      mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({ json: klDog, status: 200 })
-      mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+      klint.lueKoira.mockResolvedValueOnce({ json: klDog, status: 200 })
+      klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
 
       const res = await refreshDog()
 
       expect(res.statusCode).toBe(200)
-      expect(mockKLAPI.lueKoiranPerustiedot).toHaveBeenCalledTimes(1)
+      expect(klint.lueKoira).toHaveBeenCalledTimes(1)
       expect(mockWriteDog).toHaveBeenCalledWith(expect.objectContaining({ refreshDate: '2024-06-20T10:00:00.000Z' }))
     })
   })
@@ -417,20 +370,20 @@ describe('getDogHandler', () => {
 
   it('should return dog with empty results when lueKoiranKoetulokset returns non-200', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 102,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'female',
         syntymäaika: '2021-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: '456',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 500 })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 500 })
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     const refreshedDog = {
@@ -452,22 +405,22 @@ describe('getDogHandler', () => {
     )
   })
 
-  it('should parse results from KLAPI', async () => {
+  it('should parse results from Kennelliitto', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 102,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'female',
         syntymäaika: '2021-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: '456',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({
       json: [
         {
           aika: '2024-01-01',
@@ -477,7 +430,7 @@ describe('getDogHandler', () => {
           paikkakunta: 'Helsinki',
           pisteet: 95,
           sijoitus: 1,
-          tapahtumanTyyppi: 'kansainvälinen',
+          tapahtumantyyppiNimi: 'kansainvälinen',
           tarkenne: '',
           tulos: 'ALO1',
           tuomari: 'Tuomari A',
@@ -490,7 +443,7 @@ describe('getDogHandler', () => {
           paikkakunta: 'Espoo',
           pisteet: 85,
           sijoitus: 2,
-          tapahtumanTyyppi: 'kansallinen',
+          tapahtumantyyppiNimi: 'kansallinen',
           tarkenne: '',
           tulos: 'AVO2',
           tuomari: 'Tuomari B',
@@ -503,7 +456,7 @@ describe('getDogHandler', () => {
           paikkakunta: 'Vantaa',
           pisteet: 98,
           sijoitus: 1,
-          tapahtumanTyyppi: 'kansainvälinen',
+          tapahtumantyyppiNimi: 'kansainvälinen',
           tarkenne: '',
           tulos: 'VOI1',
           tuomari: 'Tuomari C',
@@ -516,7 +469,7 @@ describe('getDogHandler', () => {
           paikkakunta: 'Turku',
           pisteet: 97,
           sijoitus: 2,
-          tapahtumanTyyppi: 'kansallinen',
+          tapahtumantyyppiNimi: 'kansallinen',
           tarkenne: '',
           tulos: 'VOI1',
           tuomari: 'Tuomari D',
@@ -529,7 +482,7 @@ describe('getDogHandler', () => {
           paikkakunta: 'Tampere',
           pisteet: 90,
           sijoitus: 1,
-          tapahtumanTyyppi: 'kansallinen',
+          tapahtumantyyppiNimi: 'kansallinen',
           tarkenne: '',
           tulos: 'ALO1',
           tuomari: 'Tuomari E',
@@ -629,22 +582,22 @@ describe('getDogHandler', () => {
     )
   })
 
-  it('should handle null results from KLAPI', async () => {
+  it('should handle null results from Kennelliitto', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 102,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'female',
         syntymäaika: '2021-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: '456',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({
       // The wire can carry a literal null where the type says optional
       json: null as unknown as undefined,
       status: 200,
@@ -669,20 +622,20 @@ describe('getDogHandler', () => {
 
   it('should refresh data when refresh query parameter is present', async () => {
     mockReadDog.mockResolvedValueOnce({ refreshDate: '2024-06-20T09:55:00.000Z', regNo: 'FI12345/24' })
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 102,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'female',
         syntymäaika: '2021-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: '456',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
     const res = await getDogHandler(
       constructAPIGwEvent('test', {
         pathParameters: { regNo: 'FI12345~24' },
@@ -700,25 +653,25 @@ describe('getDogHandler', () => {
 
   it('should handle sire and dam API failures', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
-    mockKLAPI.lueKoiranPerustiedot
+    klint.lueKoira
       .mockResolvedValueOnce({
         json: {
           id: 123,
           id_Emä: 789,
           id_Isä: 456,
+          id_Sukupuoli: 102,
           nimi: 'koera',
           rekisterinumero: 'FI12345/24',
           rotukoodi: '122',
-          sukupuoli: 'female',
           syntymäaika: '2021-01-01T00:00:00',
           tittelit: '',
           tunnistusmerkintä: '456',
-        } as KLKoira,
+        } as KLIntKoira,
         status: 200,
       })
       .mockResolvedValueOnce({ status: 404 }) // sire fails
       .mockResolvedValueOnce({ status: 404 }) // dam fails
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     const refreshedDog = {
@@ -740,39 +693,39 @@ describe('getDogHandler', () => {
 
   it('should fetch and include sire and dam successfully', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
-    mockKLAPI.lueKoiranPerustiedot
+    klint.lueKoira
       .mockResolvedValueOnce({
         json: {
           id: 123,
           id_Emä: 789,
           id_Isä: 456,
+          id_Sukupuoli: 102,
           nimi: 'koera',
           rekisterinumero: 'FI12345/24',
           rotukoodi: '122',
-          sukupuoli: 'female',
           syntymäaika: '2021-01-01T00:00:00',
           tittelit: '',
           tunnistusmerkintä: '456',
-        } as KLKoira,
-        status: 200,
-      })
-      .mockResolvedValueOnce({
-        json: {
-          nimi: ' Sire Name ',
-          rekisterinumero: 'FI99999/20',
-          tittelit: ' CH ',
-        } as KLKoira,
+        } as KLIntKoira,
         status: 200,
       })
       .mockResolvedValueOnce({
         json: {
           nimi: ' Dam Name ',
-          rekisterinumero: 'FI88888/19',
+          rekisterinumero: 'FI99999/20',
           tittelit: ' ',
-        } as KLKoira,
+        } as KLIntKoira,
         status: 200,
       })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+      .mockResolvedValueOnce({
+        json: {
+          nimi: ' Sire Name ',
+          rekisterinumero: 'FI88888/19',
+          tittelit: ' CH ',
+        } as KLIntKoira,
+        status: 200,
+      })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     const refreshedDog = {
@@ -790,51 +743,171 @@ describe('getDogHandler', () => {
       titles: '',
     }
 
+    expect(klint.lueKoira).toHaveBeenNthCalledWith(2, { id: 789 })
+    expect(klint.lueKoira).toHaveBeenNthCalledWith(3, { id: 456 })
     expect(JSON.parse(res.body)).toEqual(refreshedDog)
+  })
+
+  // One after another, the calls' limits would add up to more than the gateway's 29 s.
+  it('asks the parents and the results at the same time', async () => {
+    mockReadDog.mockResolvedValueOnce(undefined)
+    const answers: (() => void)[] = []
+    const pending = () => new Promise<{ status: number }>((resolve) => answers.push(() => resolve({ status: 500 })))
+    klint.lueKoira
+      .mockResolvedValueOnce({
+        json: { id: 123, id_Emä: 789, id_Isä: 456, rekisterinumero: 'FI12345/24' } as KLIntKoira,
+        status: 200,
+      })
+      .mockImplementation(pending)
+    klint.lueKoiranKoetulokset.mockImplementationOnce(pending)
+
+    const answer = getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answers).toHaveLength(3)
+    for (const give of answers) give()
+
+    expect((await answer).statusCode).toBe(200)
+  })
+
+  it('asks the results by the number Kennelliitto gives, and no parent it does not know', async () => {
+    mockReadDog.mockResolvedValueOnce(undefined)
+    klint.lueKoira.mockResolvedValueOnce({
+      json: { id: 123, id_Emä: null, id_Isä: null, rekisterinumero: 'FI99999/24' } as KLIntKoira,
+      status: 200,
+    })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+
+    await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+
+    expect(klint.lueKoira.mock.calls).toEqual([[{ rekisterinumero: 'FI12345/24' }]])
+    expect(klint.lueKoiranKoetulokset).toHaveBeenCalledWith({ Kieli: 1, rekisterinumero: 'FI99999/24' })
   })
 
   it('should handle different gender mappings', async () => {
     mockReadDog.mockResolvedValueOnce(undefined)
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
+    klint.lueKoira.mockResolvedValueOnce({
       json: {
         id: 123,
+        id_Sukupuoli: 101,
         nimi: 'koera',
         rekisterinumero: 'FI12345/24',
         rotukoodi: '122',
-        sukupuoli: 'uros',
         syntymäaika: '2021-01-01T00:00:00',
         tittelit: '',
         tunnistusmerkintä: '456',
-      } as KLKoira,
+      } as KLIntKoira,
       status: 200,
     })
-    mockKLAPI.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
     const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
     expect(JSON.parse(res.body).gender).toBe('M')
   })
 
-  it('should handle KLAPI 200 response without rekisterinumero', async () => {
-    mockReadDog.mockResolvedValueOnce({ name: 'existing', regNo: 'FI12345/24' })
-    mockKLAPI.lueKoiranPerustiedot.mockResolvedValueOnce({
-      json: {
-        id: 123,
-        nimi: 'koera',
-        rotukoodi: '122',
-        sukupuoli: 'female',
-        syntymäaika: '2021-01-01T00:00:00',
-        tittelit: '',
-        tunnistusmerkintä: '456',
-        // no rekisterinumero
-      } as KLKoira,
-      status: 200,
-    })
-    const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+  describe('a dog Kennelliitto does not give', () => {
+    type Answer = Awaited<ReturnType<KLIntegraatio['lueKoira']>>
+    const anHourOld = '2024-06-20T09:00:00.000Z'
+    const overAnHourOld = '2024-06-20T08:59:00.000Z'
 
-    // The row has no refreshDate, so Kennelliitto is asked (KOE-1650); an answer without a number
-    // leaves the stored dog as it was.
-    expect(mockKLAPI.lueKoiranPerustiedot).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(res.body)).toEqual({ name: 'existing', regNo: 'FI12345/24' })
-    expect(mockWriteDog).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'koera' }))
+    const storedAt = (refreshDate?: string) => ({ name: 'Stored', refreshDate, regNo: 'FI12345/24', results: [] })
+    const lookup = async (refreshDate: string | undefined, answer: Answer, query?: Record<string, string>) => {
+      mockReadDog.mockResolvedValueOnce(storedAt(refreshDate))
+      klint.lueKoira.mockResolvedValueOnce(answer)
+      const res = await getDogHandler(
+        constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' }, ...(query ? { query } : {}) })
+      )
+      // The stored row stays as it was: a date that moved would show a dog Kennelliitto does not have.
+      expect(mockWriteDog).not.toHaveBeenCalled()
+      return { body: JSON.parse(res.body), status: res.statusCode }
+    }
+
+    it('is the stored dog for an hour after it was last given, without asking', async () => {
+      expect(await lookup(anHourOld, noDog)).toEqual({ body: storedAt(anHourOld), status: 200 })
+      expect(klint.lueKoira).not.toHaveBeenCalled()
+    })
+
+    it.each([overAnHourOld, undefined])('is not found when it has no such dog, stored at %s', async (date) => {
+      expect(await lookup(date, noDog)).toEqual({ body: { error: 'not found' }, status: 404 })
+      expect(errorSpy).not.toHaveBeenCalled()
+    })
+
+    it('is not found on the refresh the user asks for either', async () => {
+      expect(await lookup(anHourOld, noDog, { refresh: 'true' })).toEqual({ body: { error: 'not found' }, status: 404 })
+    })
+
+    describe.each<Answer>([
+      { error: 'timeout', status: 0 },
+      { status: 500 },
+      { status: 503 },
+      { status: 401, virheet: ['Virheelliset kirjautumistiedot'] },
+      { status: 403, virheet: ['Ei käyttöoikeutta.'] },
+      { status: 404 },
+      { error: 'Response is not a dog', status: 502 },
+    ])('when it fails with %j', (failure) => {
+      it.each([overAnHourOld, '2020-01-01T00:00:00.000Z', undefined])(
+        'is the stored dog of %s, and the failure is logged as an error',
+        async (date) => {
+          expect(await lookup(date, failure)).toEqual({ body: storedAt(date), status: 200 })
+          expect(loggedLines(errorSpy)).toContainEqual(
+            expect.objectContaining({ message: 'lueKoira failed', status: failure.status })
+          )
+        }
+      )
+
+      it('is the stored dog on the refresh the user asks for too', async () => {
+        const answer = await lookup(anHourOld, failure, { refresh: 'true' })
+
+        expect(answer).toEqual({ body: storedAt(anHourOld), status: 200 })
+      })
+
+      it('is not found when no dog is stored, so that it can be typed in the form', async () => {
+        mockReadDog.mockResolvedValueOnce(undefined)
+        klint.lueKoira.mockResolvedValueOnce(failure)
+
+        const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+
+        expect(res.statusCode).toBe(404)
+      })
+    })
+  })
+
+  describe('a found dog keeps what is stored', () => {
+    const stored = {
+      breedCode: '122',
+      dam: { name: 'Dam' },
+      gender: 'F',
+      name: 'Stored',
+      refreshDate: '2024-06-19T10:00:00.000Z',
+      regNo: 'FI12345/24',
+      results: [{ class: 'ALO', date: '2024-01-01', judge: 'J', location: 'L', result: 'ALO1', type: 'NOME-B' }],
+      rfid: '456',
+      sire: { name: 'Sire' },
+      titles: 'CH',
+    } as const satisfies Omit<JsonDog, 'results'> & { results: readonly JsonTestResult[] }
+    const lookup = async (resultAnswer: { status: number; virheet?: string[] }) => {
+      mockReadDog.mockResolvedValueOnce({ ...stored, results: [...stored.results] })
+      klint.lueKoira
+        .mockResolvedValueOnce({
+          json: { id: 1, id_Emä: 2, id_Isä: 3, rekisterinumero: 'FI12345/24' } as KLIntKoira,
+          status: 200,
+        })
+        .mockResolvedValueOnce(noDog)
+        .mockResolvedValueOnce({ status: 500 })
+      klint.lueKoiranKoetulokset.mockResolvedValueOnce(resultAnswer)
+      const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+      return JSON.parse(res.body)
+    }
+
+    it('of a field not in the answer, a parent not found or not read, and results that failed', async () => {
+      const kept = { ...stored, kcId: 1, refreshDate: '2024-06-20T10:00:00.000Z' }
+
+      expect(await lookup({ status: 500 })).toEqual(kept)
+      expect(await lookup({ status: 404 })).toEqual(kept)
+      expect(mockWriteDog).toHaveBeenCalledWith({ ...kept, dob: undefined })
+    })
+
+    it('but not of the results when Kennelliitto has none for the dog', async () => {
+      expect((await lookup(noDog)).results).toEqual([])
+    })
   })
 })
