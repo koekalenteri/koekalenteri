@@ -11,18 +11,19 @@ vi.doMock('./repositories/locationRepository', () => ({
 
 const { fetchLocations, syncLocations } = await import('./location')
 
-const klapiResult = <T>(json: T | undefined, status = 200, error?: string) => ({ error, json, status })
-
-const createKlapi = () => {
-  const luePaikkakunnat = vi.fn()
-  const lueKennelpiirit = vi.fn()
-  return { klapi: { lueKennelpiirit, luePaikkakunnat }, lueKennelpiirit, luePaikkakunnat }
-}
+const town = (paikkakunta_FI: string, kuntanumero: number, kennelpiiri = 'Uudenmaan kennelpiiri') => ({
+  kennelpiiri,
+  kennelpiirinumero: 1,
+  kuntanumero,
+  paikkakunta_FI,
+  paikkakunta_SV: `${paikkakunta_FI} sv`,
+})
 
 describe('fetchLocations', () => {
+  const luePaikkakunnat = vi.fn()
+  const fetch = () => fetchLocations({ luePaikkakunnat })
+
   beforeEach(() => {
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
 
@@ -30,87 +31,34 @@ describe('fetchLocations', () => {
     vi.restoreAllMocks()
   })
 
-  // Espoo and Ähtäri share paikkakuntaNumero 1 because KL numbers them within the kennelpiiri:
-  // keying the collection by the number kept one municipality out of the whole country.
   it('capitalizes, dedupes by name and sorts the municipalities', async () => {
-    const { klapi, luePaikkakunnat } = createKlapi()
-    luePaikkakunnat.mockResolvedValueOnce(
-      klapiResult([
-        { kennelpiiri: 'UUDENMAAN KENNELPIIRI', kennelpiirinNumero: 2, paikkakunta: 'VANTAA', paikkakuntaNumero: 2 },
-        { kennelpiiri: 'POHJANMAAN KENNELPIIRI', kennelpiirinNumero: 5, paikkakunta: 'ÄHTÄRI', paikkakuntaNumero: 1 },
-        { kennelpiiri: 'UUDENMAAN KENNELPIIRI', kennelpiirinNumero: 2, paikkakunta: 'ESPOO', paikkakuntaNumero: 1 },
-        { kennelpiiri: 'UUDENMAAN KENNELPIIRI', kennelpiirinNumero: 2, paikkakunta: 'ESPOO', paikkakuntaNumero: 1 },
-      ])
-    )
+    luePaikkakunnat.mockResolvedValueOnce({
+      json: [
+        town('VANTAA', 2),
+        town('Ähtäri', 3, 'POHJANMAAN KENNELPIIRI'),
+        town('Espoo', 1),
+        town('ESPOO', 1, 'Pohjanmaan kennelpiiri'),
+        town('', 4),
+      ],
+      status: 200,
+    })
 
-    await expect(fetchLocations(klapi)).resolves.toEqual([
+    await expect(fetch()).resolves.toEqual([
       { district: 'Uudenmaan Kennelpiiri', id: 1, name: 'Espoo' },
       { district: 'Uudenmaan Kennelpiiri', id: 2, name: 'Vantaa' },
-      { district: 'Pohjanmaan Kennelpiiri', id: 1, name: 'Ähtäri' },
-    ])
-    expect(luePaikkakunnat).toHaveBeenCalledTimes(1)
-  })
-
-  it('falls back to fetching per district when the district-less call returns nothing', async () => {
-    const { klapi, lueKennelpiirit, luePaikkakunnat } = createKlapi()
-    luePaikkakunnat.mockResolvedValueOnce(klapiResult([]))
-    lueKennelpiirit.mockResolvedValueOnce(
-      klapiResult([
-        { kennelpiiri: 'Uudenmaan kennelpiiri', numero: 10 },
-        { kennelpiiri: 'Pohjanmaan kennelpiiri', numero: 20 },
-      ])
-    )
-    luePaikkakunnat
-      .mockResolvedValueOnce(
-        klapiResult([
-          { kennelpiiri: 'Uudenmaan kennelpiiri', kennelpiirinNumero: 10, paikkakunta: 'espoo', paikkakuntaNumero: 1 },
-        ])
-      )
-      .mockResolvedValueOnce(
-        klapiResult([
-          {
-            kennelpiiri: 'Pohjanmaan kennelpiiri',
-            kennelpiirinNumero: 20,
-            paikkakunta: 'ähtäri',
-            paikkakuntaNumero: 3,
-          },
-        ])
-      )
-
-    await expect(fetchLocations(klapi)).resolves.toEqual([
-      { district: 'Uudenmaan Kennelpiiri', id: 1, name: 'Espoo' },
       { district: 'Pohjanmaan Kennelpiiri', id: 3, name: 'Ähtäri' },
     ])
-    expect(luePaikkakunnat).toHaveBeenNthCalledWith(2, { KennelpiirinNumero: 10 })
-    expect(luePaikkakunnat).toHaveBeenNthCalledWith(3, { KennelpiirinNumero: 20 })
   })
 
-  it('returns undefined when the districts can not be fetched', async () => {
-    const { klapi, lueKennelpiirit, luePaikkakunnat } = createKlapi()
-    luePaikkakunnat.mockResolvedValueOnce(klapiResult(undefined, 500, 'oh no'))
-    lueKennelpiirit.mockResolvedValueOnce(klapiResult(undefined, 500, 'oh no'))
+  it.each([
+    { status: 403 },
+    { error: 'timeout', status: 0 },
+    { json: [town('Espoo', 1)], status: 500 },
+    { status: 200 },
+  ])('returns undefined when the list can not be fetched: %j', async (answer) => {
+    luePaikkakunnat.mockResolvedValueOnce(answer)
 
-    await expect(fetchLocations(klapi)).resolves.toBeUndefined()
-  })
-
-  it('returns undefined when a single district fails, instead of a partial list', async () => {
-    const { klapi, lueKennelpiirit, luePaikkakunnat } = createKlapi()
-    luePaikkakunnat.mockResolvedValueOnce(klapiResult([]))
-    lueKennelpiirit.mockResolvedValueOnce(
-      klapiResult([
-        { kennelpiiri: 'Uudenmaan kennelpiiri', numero: 10 },
-        { kennelpiiri: 'Pohjanmaan kennelpiiri', numero: 20 },
-      ])
-    )
-    luePaikkakunnat
-      .mockResolvedValueOnce(
-        klapiResult([
-          { kennelpiiri: 'Uudenmaan kennelpiiri', kennelpiirinNumero: 10, paikkakunta: 'espoo', paikkakuntaNumero: 1 },
-        ])
-      )
-      .mockResolvedValueOnce(klapiResult(undefined, 500, 'oh no'))
-
-    await expect(fetchLocations(klapi)).resolves.toBeUndefined()
+    await expect(fetch()).resolves.toBeUndefined()
   })
 })
 

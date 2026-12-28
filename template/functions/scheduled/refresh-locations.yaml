@@ -8,7 +8,7 @@
       Handler: handler.default
       Timeout: 300
       Policies:
-        - !Ref KLAPIParametersPolicy
+        - !Ref KLIntegraatioParametersPolicy
         - DynamoDBCrudPolicy:
             TableName: !Ref LocationTable
         - DynamoDBWritePolicy:

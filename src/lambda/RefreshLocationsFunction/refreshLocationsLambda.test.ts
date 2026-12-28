@@ -13,15 +13,7 @@ vi.doMock('../lib/ws/actions', () => ({
   publishAdminDataInvalidation: mockPublishAdminDataInvalidation,
 }))
 
-vi.doMock('../lib/KLAPI', () => ({
-  default: vi.fn(function MockKLAPI() {
-    return {}
-  }),
-}))
-
-vi.doMock('../lib/secrets', () => ({
-  getKLAPIConfig: vi.fn(),
-}))
+vi.doMock('../lib/KLIntegraatio', () => ({ getKLIntegraatio: vi.fn() }))
 
 const { default: refreshLocations } = await import('./handler')
 
@@ -51,10 +43,10 @@ describe('refreshLocations', () => {
     expect(mockPublishAdminDataInvalidation).not.toHaveBeenCalled()
   })
 
-  it('throws and leaves the stored snapshot alone when KLAPI returns nothing', async () => {
+  it('throws and leaves the stored snapshot alone when Kennelliitto returns nothing', async () => {
     mockFetchLocations.mockResolvedValueOnce(undefined)
 
-    await expect(refreshLocations()).rejects.toThrow('refreshLocations: KLAPI returned no locations')
+    await expect(refreshLocations()).rejects.toThrow('refreshLocations: Kennelliitto returned no locations')
 
     expect(mockSyncLocations).not.toHaveBeenCalled()
     expect(mockPublishAdminDataInvalidation).not.toHaveBeenCalled()
