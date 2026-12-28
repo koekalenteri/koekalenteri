@@ -1,5 +1,4 @@
 import type { Parameter } from '@aws-sdk/client-ssm'
-import type { KLAPIConfig } from '../types/KLAPI'
 import type { KLIntegraatioConfig } from '../types/KLIntegraatio'
 import type { PaytrailConfig } from '../types/paytrail'
 import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm'
@@ -118,16 +117,8 @@ export async function getSSMParams<T extends Record<string, string>>(names: Extr
   return resolved
 }
 
-export async function getKLAPIConfig(): Promise<KLAPIConfig> {
-  const cfg = await getSSMParams<KLAPIConfig>(['KL_API_URL', 'KL_API_UID', 'KL_API_PWD'])
-  if (!cfg.KL_API_URL) {
-    throw new Error('Missing KLAPI Config!')
-  }
-  return cfg
-}
-
 /**
- * The Integraatio API shares its credentials with the old one, but its addresses are per stack: a
+ * The credentials of Kennelliitto's API are shared by every stack, but its addresses are per stack: a
  * writing call from dev or test must never reach production (KOE-1533).
  */
 export const getKLIntegraatioConfig = async (): Promise<KLIntegraatioConfig> => {

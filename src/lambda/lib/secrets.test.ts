@@ -23,14 +23,8 @@ vi.doMock('../config', () => ({
 }))
 
 // Import the module after mocking
-const {
-  getKLAPIConfig,
-  getKLIntegraatioConfig,
-  getPaytrailConfig,
-  getRegistrationEditTokenSecret,
-  getSSMParams,
-  resetCache,
-} = await import('./secrets')
+const { getKLIntegraatioConfig, getPaytrailConfig, getRegistrationEditTokenSecret, getSSMParams, resetCache } =
+  await import('./secrets')
 
 describe('secrets', () => {
   beforeEach(() => {
@@ -250,46 +244,6 @@ describe('secrets', () => {
       expect(mockSend).toHaveBeenCalledTimes(2) // Now 2, fetched again
       expect(mockSend).toHaveBeenCalledWith({ Names: ['param1'], WithDecryption: true })
       expect(result3).toEqual({ param1: 'updated-value1' })
-    })
-  })
-
-  describe('getKLAPIConfig', () => {
-    it('should retrieve KLAPI configuration', async () => {
-      // Setup mock response
-      mockSend.mockImplementationOnce(() =>
-        Promise.resolve({
-          Parameters: [
-            { Name: 'KL_API_URL', Value: 'https://api.example.com' },
-            { Name: 'KL_API_UID', Value: 'test-uid' },
-            { Name: 'KL_API_PWD', Value: 'test-pwd' },
-          ],
-        } as GetParametersCommandOutput)
-      )
-
-      // Call the function
-      const result = await getKLAPIConfig()
-
-      // Verify the result
-      expect(result).toEqual({
-        KL_API_PWD: 'test-pwd',
-        KL_API_UID: 'test-uid',
-        KL_API_URL: 'https://api.example.com',
-      })
-    })
-
-    it('should throw error when KL_API_URL is missing', async () => {
-      // Setup mock response with missing URL
-      mockSend.mockImplementationOnce(() =>
-        Promise.resolve({
-          Parameters: [
-            { Name: 'KL_API_UID', Value: 'test-uid' },
-            { Name: 'KL_API_PWD', Value: 'test-pwd' },
-          ],
-        } as GetParametersCommandOutput)
-      )
-
-      // Verify that the function throws an error
-      await expect(getKLAPIConfig()).rejects.toThrow('Missing KLAPI Config!')
     })
   })
 

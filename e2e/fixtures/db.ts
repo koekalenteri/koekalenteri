@@ -83,8 +83,8 @@ export const seedOrganizer = async (overrides: Partial<Organizer> = {}): Promise
 }
 
 /**
- * A two-year-old Labrador with no results, fetched from KLAPI "just now": GetDogFunction goes back
- * to KLAPI, which the tests cannot reach, only for a row older than an hour. It always has a name, the
+ * A two-year-old Labrador with no results, fetched from Kennelliitto "just now": GetDogFunction goes back
+ * to Kennelliitto, which the tests cannot reach, only for a row older than an hour. It always has a name, the
  * one given or its own, as the pages name a dog by it.
  */
 export const seedDog = async (overrides: Partial<JsonDog> = {}): Promise<JsonDog & { name: string }> => {

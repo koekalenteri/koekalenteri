@@ -23,7 +23,7 @@ type Candidate = { koe?: KLIntKoe; listed: KLIntKoeListassa }
 const LUE_CONCURRENCY = 3
 
 /**
- * Koe/Kokeet does not know every format the old API lists (v1.01 on Testi2 refused NOTO, NOTO-M, NOVA,
+ * Koe/Kokeet does not know every format the old API listed (v1.01 on Testi2 refused NOTO, NOTO-M, NOVA,
  * AJO and KVA, 15.10.2026): there is nothing to find for those, which is an empty result, not a failure.
  */
 const UNSUPPORTED_KOEMUOTO = 'Virheellinen koemuoto'

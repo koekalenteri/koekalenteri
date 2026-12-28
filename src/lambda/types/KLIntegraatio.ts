@@ -9,6 +9,18 @@ import type { JsonObject } from '../../types'
  * document and are exercised with mocked fetch only.
  */
 
+export enum KLKieli {
+  Suomi = 1,
+  Ruotsi,
+  Englanti,
+}
+
+export const KLKieliToLang: Record<number, 'fi' | 'sv' | 'en'> = {
+  1: 'fi',
+  2: 'sv',
+  3: 'en',
+}
+
 export type KLIntegraatioConfig = {
   KL_API_PWD: string
   KL_API_UID: string
