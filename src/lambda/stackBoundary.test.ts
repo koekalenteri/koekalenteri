@@ -81,7 +81,10 @@ const unneededIn = (statements: PolicyStatement[], grants: Grant[]) => {
  * the boundary until no stack runs such a version (aws/README.md). The resource is written as the
  * template granted it, with the account and region below, for one stage or `*`.
  */
-const STILL_DEPLOYED: Grant[] = []
+const STILL_DEPLOYED: Grant[] = [
+  // The address of Kennelliitto's old API, which versions before 2.4.0 read (KOE-1754).
+  { action: 'ssm:GetParameters', resource: 'arn:aws:ssm:eu-north-1:123456789012:parameter/KL_API_URL' },
+]
 
 const TABLES = 'arn:aws:dynamodb:eu-north-1:123456789012:table'
 
