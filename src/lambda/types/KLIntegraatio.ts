@@ -283,6 +283,24 @@ export type KLIntKoira = {
   väri: string
 }
 
+/** One result of Koira/Koetulokset (Testi2, 28.12.2026: 386 results of 18 dogs, every field in each). */
+export type KLIntKoetulos = {
+  /** yyyy-MM-ddT00:00:00 */
+  aika: string
+  /** The abbreviation, such as NOME-B. */
+  koemuoto: string
+  lisämerkinnät: string
+  luokka: string
+  paikkakunta: string
+  pisteet: number
+  sijoitus: number
+  /** Such as "yleinen" or "piirimestaruuskoe". The old API and v1.01 called it `tapahtumanTyyppi`. */
+  tapahtumantyyppiNimi: string
+  tarkenne: string
+  tulos: string
+  tuomari: string
+}
+
 /**
  * Request body of Koe/Tulos/Tallenna, from the API document. Testi2 took it on 2.11.2026 (AVO3 with
  * pisteet 63.75: 200), so decimals are accepted.

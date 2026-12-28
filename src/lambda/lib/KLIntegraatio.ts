@@ -13,6 +13,7 @@ import type {
   KLIntKoemuoto,
   KLIntKoemuotoListassa,
   KLIntKoemuotoParametrit,
+  KLIntKoetulos,
   KLIntKoira,
   KLIntKoiraParametrit,
   KLIntKokeetParametrit,
@@ -134,6 +135,15 @@ const normalizeKoeListassa = ({
   tapahtumantyyppiNimi: tapahtumantyyppiNimi ?? tyyppi ?? '',
   tilaNimi: tilaNimi ?? tilanNimi ?? '',
 })
+
+const NO_RESULT = 'Ei tulosta'
+
+/**
+ * Whether Kennelliitto answered that it has nothing for the request. The status alone does not say so: a
+ * wrong address is a 404 too, with an empty body (Testi2, 28.12.2026).
+ */
+export const isNoResult = ({ status, virheet }: Pick<KLIntegraatioResult<unknown>, 'status' | 'virheet'>): boolean =>
+  status === 404 && Boolean(virheet?.some((virhe) => virhe.includes(NO_RESULT)))
 
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'unknown error')
 
@@ -316,16 +326,24 @@ export default class KLIntegraatio {
   }
 
   /**
-   * v1.01 answers 200 with empty fields for a dog it does not find (and for a dead one): that is a 404
-   * here, as v1.02 answers it.
+   * v1.01 answers 200 with empty fields for a dog it does not find (and for a dead one): that is the 404
+   * `Ei tulosta` here, as v1.02 answers it. A 200 that is no dog at all says nothing of the dog, so it is
+   * a failure.
    */
   async lueKoira(params: KLIntKoiraParametrit, { signal }: CallOptions = {}): Promise<KLIntegraatioResult<KLIntKoira>> {
     const result = await this.request<KLIntKoira>('GET', 'Koira', params, undefined, signal)
-    if (result.status === 200 && !result.json?.rekisterinumero) {
+    if (result.status !== 200 || result.json?.rekisterinumero) return result
+    if (result.json?.rekisterinumero === '') {
       logger.warn('KLIntegraatio returned a dog without rekisterinumero, converting to 404')
-      return { error: 'not found', status: 404 }
+      return { status: 404, virheet: [NO_RESULT] }
     }
-    return result
+    logger.error('KLIntegraatio answered something else than a dog', { error: result.error })
+    return { error: result.error ?? 'Response is not a dog', status: 502 }
+  }
+
+  /** The dog's official results. A dog without any is a 404, as is one KL does not find. */
+  lueKoiranKoetulokset(params: KLIntKieliParametrit & { rekisterinumero: string }, { signal }: CallOptions = {}) {
+    return this.request<KLIntKoetulos[]>('GET', 'Koira/Koetulokset', params, undefined, signal)
   }
 
   /** The countries and their registries, which a foreign dog's country is derived from (KOE-1201). */

@@ -604,7 +604,7 @@ describe('KLIntegraatio', () => {
 
       const result = await klint.lueKoira({ rekisterinumero: 'FI99999/99' })
 
-      expect(result).toEqual({ error: 'not found', status: 404 })
+      expect(result).toEqual({ status: 404, virheet: ['Ei tulosta'] })
     })
 
     it('returns the 404 Testi2 answers for both of them since v1.02 as it is', async () => {
@@ -615,13 +615,24 @@ describe('KLIntegraatio', () => {
       expect(result).toEqual({ status: 404, virheet: ['Ei tulosta'] })
     })
 
-    it('turns a 200 without a body into a 404', async () => {
+    it('turns a 200 without a body, which says nothing of the dog, into a failure', async () => {
       replies.push(tokenReply(3600), { status: 200 })
 
       const result = await klint.lueKoira({ rekisterinumero: 'FI99999/99' })
 
-      expect(result).toEqual({ error: 'not found', status: 404 })
+      expect(result).toEqual({ error: 'Response is not a dog', status: 502 })
     })
+
+    it.each([{ virheet: ['Virhe'] }, { title: 'Palvelu ei ole käytössä' }, []])(
+      'turns the 200 %j, which is no dog, into a failure',
+      async (body) => {
+        replies.push(tokenReply(3600), { body })
+
+        const result = await klint.lueKoira({ rekisterinumero: 'FI99999/99' })
+
+        expect(result).toEqual({ error: 'Response is not a dog', status: 502 })
+      }
+    )
 
     it('leaves a failed call as it was', async () => {
       replies.push(tokenReply(3600), { body: { virheet: ['Annettava vain yksi.'] }, status: 400 })

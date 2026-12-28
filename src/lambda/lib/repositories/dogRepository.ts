@@ -13,11 +13,6 @@ export const writeDog = async (dog: JsonDog) => {
   await dynamoDB.write(dog)
 }
 
-/** Forgets a dog the Kennel Club reports deceased. */
-export const deleteDog = async (regNo: string) => {
-  await dynamoDB.delete({ regNo })
-}
-
 /**
  * The dog's official results as the Kennel Club last reported them, from the dog table the lookup
  * fills. A registration request carries a copy of these too, but a copy the client wrote is not

@@ -29,7 +29,8 @@ vi.doMock('../lib/auth', () => ({
   authorizeWithMemberOf: mockAuthorizeWithMemberOf,
 }))
 
-vi.doMock('../lib/KLIntegraatio', () => ({
+vi.doMock('../lib/KLIntegraatio', async () => ({
+  ...(await vi.importActual<typeof import('../lib/KLIntegraatio')>('../lib/KLIntegraatio')),
   getKLIntegraatio: mockGetKLIntegraatio,
 }))
 

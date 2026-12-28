@@ -4,7 +4,6 @@ import { legacyDayValue } from '../../../test-utils/finnishDays'
 
 const mockRead = vi.fn()
 const mockWrite = vi.fn()
-const mockDelete = vi.fn()
 const mockReadAll = vi.fn()
 const mockUpdate = vi.fn()
 const mockConstructor = vi.fn()
@@ -20,15 +19,12 @@ vi.doMock('../../utils/CustomDynamoClient', () => ({
     }
     read = (...args: unknown[]) => mockRead(...args)
     write = (...args: unknown[]) => mockWrite(...args)
-    delete = (...args: unknown[]) => mockDelete(...args)
     readAll = (...args: unknown[]) => mockReadAll(...args)
     update = (...args: unknown[]) => mockUpdate(...args)
   },
 }))
 
-const { deleteDog, readAllDogs, readDog, readOfficialResults, writeDog, writeMigratedDog } = await import(
-  './dogRepository'
-)
+const { readAllDogs, readDog, readOfficialResults, writeDog, writeMigratedDog } = await import('./dogRepository')
 
 const result: JsonTestResult = {
   class: 'ALO',
@@ -44,7 +40,6 @@ describe('dogRepository', () => {
   beforeEach(() => {
     mockRead.mockReset()
     mockWrite.mockReset()
-    mockDelete.mockReset()
   })
 
   it('opens its client on the dog table', () => {
@@ -70,13 +65,6 @@ describe('dogRepository', () => {
 
     await expect(writeDog(dog)).resolves.toBeUndefined()
     expect(mockWrite).toHaveBeenCalledWith(dog)
-  })
-
-  it('deleteDog deletes the dog by its registration number', async () => {
-    mockDelete.mockResolvedValueOnce(true)
-
-    await expect(deleteDog('FI12345/24')).resolves.toBeUndefined()
-    expect(mockDelete).toHaveBeenCalledWith({ regNo: 'FI12345/24' })
   })
 
   it.each([
