@@ -391,6 +391,14 @@ describe('KLIntegraatio', () => {
 
       expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/Koe/Koemuodot?Kieli=2`)
     })
+
+    it('lueYhdistykset asks the associations', async () => {
+      replies.push(tokenReply(3600), { body: [] })
+
+      await expect(klint.lueYhdistykset()).resolves.toEqual({ json: [], status: 200 })
+
+      expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/Yleista/Yhdistykset`)
+    })
   })
 
   describe('lueKoemuoto', () => {

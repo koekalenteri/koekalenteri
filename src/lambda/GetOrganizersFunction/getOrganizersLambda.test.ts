@@ -15,18 +15,7 @@ const mockAddOrganizers = vi.fn()
 const mockRenameOrganizer = vi.fn()
 const mockAuthorize = vi.fn()
 const mockNanoid = vi.fn()
-const mockGetKLAPIConfig = vi.fn()
 const mockLueYhdistykset = vi.fn()
-
-// Mock KLAPI class
-class MockKLAPI {
-  constructor() {
-    // biome-ignore lint/correctness/noConstructorReturn: its a test
-    return {
-      lueYhdistykset: mockLueYhdistykset,
-    }
-  }
-}
 
 vi.doMock('../lib/lambda', async () => ({
   ...(await vi.importActual<typeof import('../lib/lambda')>('../lib/lambda')),
@@ -54,12 +43,8 @@ vi.doMock('nanoid', () => ({
   nanoid: mockNanoid,
 }))
 
-vi.doMock('../lib/secrets', () => ({
-  getKLAPIConfig: mockGetKLAPIConfig,
-}))
-
-vi.doMock('../lib/KLAPI', () => ({
-  default: MockKLAPI,
+vi.doMock('../lib/KLIntegraatio', () => ({
+  getKLIntegraatio: () => ({ lueYhdistykset: mockLueYhdistykset }),
 }))
 
 const { default: getOrganizersLambda } = await import('./handler')
@@ -125,9 +110,9 @@ describe('getOrganizersLambda', () => {
     mockAuthorize.mockResolvedValueOnce(user)
     mockLueYhdistykset.mockResolvedValueOnce({
       json: [
-        { jäsennumero: '123', strYhdistys: 'Organizer 1' },
-        { jäsennumero: '456', strYhdistys: 'Organizer 2' },
-        { jäsennumero: '789', strYhdistys: 'Organizer 3' },
+        { jäsennumero: '123', yhdistys: 'Organizer 1' },
+        { jäsennumero: '456', yhdistys: 'Organizer 2' },
+        { jäsennumero: '789', yhdistys: 'Organizer 3' },
       ],
       status: 200,
     })
@@ -167,7 +152,7 @@ describe('getOrganizersLambda', () => {
     expect(mockReadOrganizers).not.toHaveBeenCalled()
   })
 
-  it('updates organizer name if changed in KLAPI', async () => {
+  it('updates organizer name if changed at the Kennel Club', async () => {
     const eventWithRefresh = {
       ...event,
       queryStringParameters: { refresh: '' },
@@ -178,7 +163,7 @@ describe('getOrganizersLambda', () => {
 
     mockAuthorize.mockResolvedValueOnce(user)
     mockLueYhdistykset.mockResolvedValueOnce({
-      json: [{ jäsennumero: '123', strYhdistys: 'New Name' }],
+      json: [{ jäsennumero: '123', yhdistys: 'New Name' }],
       status: 200,
     })
     mockReadOrganizers.mockResolvedValueOnce(organizers) // First call for existing organizers
@@ -218,10 +203,12 @@ describe('getOrganizersLambda', () => {
     mockAuthorize.mockResolvedValueOnce({ admin: true, id: 'admin1' })
     mockLueYhdistykset.mockResolvedValueOnce({
       json: [
-        { jäsennumero: '123', strYhdistys: 'New 1' },
-        { jäsennumero: '456', strYhdistys: 'Same' },
-        { jäsennumero: '789', strYhdistys: 'New 3' },
-        { jäsennumero: '999', strYhdistys: 'Added' },
+        { jäsennumero: '123', yhdistys: 'New 1' },
+        { jäsennumero: '456', yhdistys: ' Same ' },
+        { yhdistys: 'No number' },
+        { jäsennumero: '5' },
+        { jäsennumero: '789', yhdistys: ' New 3 ' },
+        { jäsennumero: '999', yhdistys: ' Added ' },
       ],
       status: 200,
     })
@@ -240,5 +227,29 @@ describe('getOrganizersLambda', () => {
       expect.objectContaining({ kcId: '123', name: 'New 1', previous: 'Old 1' }),
       expect.objectContaining({ kcId: '789', name: 'New 3', previous: 'Old 3' }),
     ])
+  })
+
+  it.each([
+    { status: 403 },
+    { error: 'timeout', status: 0 },
+    { json: {}, status: 200 },
+    { json: [], status: 200 },
+    { json: [{ jäsennumero: 123, yhdistys: '' }, { yhdistys: 'No number' }], status: 200 },
+  ])('changes no organizer for the answer %j', async (answer) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const organizers = [
+      { id: 'org1', kcId: 123, name: 'Organizer 1' },
+      { id: 'own', name: 'Not at the Kennel Club' },
+    ]
+    mockAuthorize.mockResolvedValueOnce({ admin: true, id: 'admin1' })
+    mockLueYhdistykset.mockResolvedValueOnce(answer)
+    mockReadOrganizers.mockResolvedValue(organizers)
+
+    await getOrganizersLambda({ ...event, queryStringParameters: { refresh: '' } })
+
+    expect(mockRenameOrganizer).not.toHaveBeenCalled()
+    expect(mockAddOrganizers).not.toHaveBeenCalled()
+    expect(mockResponse).toHaveBeenCalledWith(200, organizers, expect.anything())
+    expect(errorSpy).toHaveBeenCalledTimes(Array.isArray(answer.json) ? 0 : 1)
   })
 })

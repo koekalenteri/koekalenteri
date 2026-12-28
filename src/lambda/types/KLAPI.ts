@@ -203,7 +203,7 @@ export type KLYhdistys = {
   strYhdistys: string
 }
 
-export enum KLYhdistysRajaus {
+enum KLYhdistysRajaus {
   Koejärjestätä = 1,
   // Näyttelyjärjestäjä,
 }

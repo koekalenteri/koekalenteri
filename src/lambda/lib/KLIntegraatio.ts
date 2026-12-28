@@ -22,6 +22,7 @@ import type {
   KLIntTulosTallenna,
   KLIntTulosTallennaVastaus,
   KLIntUlkomainenKoira,
+  KLIntYhdistys,
 } from '../types/KLIntegraatio'
 import { logger } from './log'
 import { getKLIntegraatioConfig } from './secrets'
@@ -304,6 +305,10 @@ export default class KLIntegraatio {
 
   luePaikkakunnat({ signal }: CallOptions = {}) {
     return this.request<KLIntPaikkakunta[]>('GET', 'Yleista/Paikkakunnat', undefined, undefined, signal)
+  }
+
+  lueYhdistykset({ signal }: CallOptions = {}) {
+    return this.request<KLIntYhdistys[]>('GET', 'Yleista/Yhdistykset', undefined, undefined, signal)
   }
 
   lueKoe(params: KLIntKoeLueParametrit, { signal }: CallOptions = {}) {
