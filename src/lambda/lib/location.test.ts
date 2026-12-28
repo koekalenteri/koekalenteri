@@ -55,6 +55,8 @@ describe('fetchLocations', () => {
     { error: 'timeout', status: 0 },
     { json: [town('Espoo', 1)], status: 500 },
     { status: 200 },
+    { json: [town('Espoo', 1), { ...town('Vantaa', 2), kuntanumero: undefined }], status: 200 },
+    { json: [town('Espoo', 1), town('Vantaa', 2, '')], status: 200 },
   ])('returns undefined when the list can not be fetched: %j', async (answer) => {
     luePaikkakunnat.mockResolvedValueOnce(answer)
 

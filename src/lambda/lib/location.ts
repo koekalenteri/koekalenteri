@@ -22,9 +22,16 @@ export const fetchLocations = async (klint: LocationApi): Promise<Location[] | u
     return undefined
   }
 
+  const towns = json.filter((item) => item?.paikkakunta_FI)
+  // A field that is not in the answer would take the stored one away.
+  if (towns.some(({ kennelpiiri, kuntanumero }) => !kennelpiiri || !kuntanumero)) {
+    logger.error('fetchLocations: a town without a number or a district, aborting')
+    return undefined
+  }
+
   // Keyed by name: a town listed under two districts is one option to the person filling in the form.
   const byName = new Map<string, Location>()
-  for (const location of json.filter((item) => item.paikkakunta_FI).map(mapLocation)) {
+  for (const location of towns.map(mapLocation)) {
     if (!byName.has(location.name)) byName.set(location.name, location)
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'fi'))

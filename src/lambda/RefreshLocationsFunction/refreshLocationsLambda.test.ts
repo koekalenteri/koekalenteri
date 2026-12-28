@@ -43,12 +43,15 @@ describe('refreshLocations', () => {
     expect(mockPublishAdminDataInvalidation).not.toHaveBeenCalled()
   })
 
-  it('throws and leaves the stored snapshot alone when Kennelliitto returns nothing', async () => {
-    mockFetchLocations.mockResolvedValueOnce(undefined)
+  it.each([undefined, []])(
+    'throws and leaves the stored snapshot alone when Kennelliitto returns %j',
+    async (nothing) => {
+      mockFetchLocations.mockResolvedValueOnce(nothing)
 
-    await expect(refreshLocations()).rejects.toThrow('refreshLocations: Kennelliitto returned no locations')
+      await expect(refreshLocations()).rejects.toThrow('refreshLocations: Kennelliitto returned no locations')
 
-    expect(mockSyncLocations).not.toHaveBeenCalled()
-    expect(mockPublishAdminDataInvalidation).not.toHaveBeenCalled()
-  })
+      expect(mockSyncLocations).not.toHaveBeenCalled()
+      expect(mockPublishAdminDataInvalidation).not.toHaveBeenCalled()
+    }
+  )
 })
