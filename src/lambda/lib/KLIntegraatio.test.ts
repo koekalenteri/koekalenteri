@@ -367,6 +367,19 @@ describe('KLIntegraatio', () => {
       expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/${path}?koemuoto=MEJ%C3%84`)
     })
 
+    it('lueKoiranKoetulokset asks the results of one dog', async () => {
+      replies.push(tokenReply(3600), { body: [] })
+
+      await expect(klint.lueKoiranKoetulokset({ Kieli: 1, rekisterinumero: 'FI1/20' })).resolves.toEqual({
+        json: [],
+        status: 200,
+      })
+
+      expect(requests[1].url).toBe(
+        `${config.KL_INT_API_URL}Integraatio/Koira/Koetulokset?Kieli=1&rekisterinumero=FI1%2F20`
+      )
+    })
+
     it('lueKennelpiirit asks the districts', async () => {
       const rows = [{ kennelpiiri: 'Etelä-Hämeen kennelpiiri ry.', numero: 1 }]
       replies.push(tokenReply(3600), { body: rows })

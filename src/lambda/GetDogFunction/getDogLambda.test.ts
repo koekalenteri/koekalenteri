@@ -743,7 +743,23 @@ describe('getDogHandler', () => {
       titles: '',
     }
 
+    expect(klint.lueKoira).toHaveBeenNthCalledWith(2, { id: 789 })
+    expect(klint.lueKoira).toHaveBeenNthCalledWith(3, { id: 456 })
     expect(JSON.parse(res.body)).toEqual(refreshedDog)
+  })
+
+  it('asks the results by the number Kennelliitto gives, and no parent it does not know', async () => {
+    mockReadDog.mockResolvedValueOnce(undefined)
+    klint.lueKoira.mockResolvedValueOnce({
+      json: { id: 123, id_Emä: null, id_Isä: null, rekisterinumero: 'FI99999/24' } as KLIntKoira,
+      status: 200,
+    })
+    klint.lueKoiranKoetulokset.mockResolvedValueOnce({ json: [], status: 200 })
+
+    await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
+
+    expect(klint.lueKoira.mock.calls).toEqual([[{ rekisterinumero: 'FI12345/24' }]])
+    expect(klint.lueKoiranKoetulokset).toHaveBeenCalledWith({ Kieli: 1, rekisterinumero: 'FI99999/24' })
   })
 
   it('should handle different gender mappings', async () => {
@@ -772,29 +788,30 @@ describe('getDogHandler', () => {
     const anHourOld = '2024-06-20T09:00:00.000Z'
     const overAnHourOld = '2024-06-20T08:59:00.000Z'
 
+    const storedAt = (refreshDate?: string) => ({ name: 'Stored', refreshDate, regNo: 'FI12345/24', results: [] })
     const lookup = async (refreshDate: string | undefined, answer: Answer, query?: Record<string, string>) => {
-      mockReadDog.mockResolvedValueOnce({ name: 'Stored', refreshDate, regNo: 'FI12345/24', results: [] })
+      mockReadDog.mockResolvedValueOnce(storedAt(refreshDate))
       klint.lueKoira.mockResolvedValueOnce(answer)
       const res = await getDogHandler(
         constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' }, ...(query ? { query } : {}) })
       )
       // The stored row stays as it was: a date that moved would show a dog Kennelliitto does not have.
       expect(mockWriteDog).not.toHaveBeenCalled()
-      return { name: JSON.parse(res.body).name, status: res.statusCode }
+      return { body: JSON.parse(res.body), status: res.statusCode }
     }
 
     it('is the stored dog for an hour after it was last given, without asking', async () => {
-      expect(await lookup(anHourOld, noDog)).toEqual({ name: 'Stored', status: 200 })
+      expect(await lookup(anHourOld, noDog)).toEqual({ body: storedAt(anHourOld), status: 200 })
       expect(klint.lueKoira).not.toHaveBeenCalled()
     })
 
     it.each([overAnHourOld, undefined])('is not found when it has no such dog, stored at %s', async (date) => {
-      expect(await lookup(date, noDog)).toEqual({ name: undefined, status: 404 })
+      expect(await lookup(date, noDog)).toEqual({ body: { error: 'not found' }, status: 404 })
       expect(errorSpy).not.toHaveBeenCalled()
     })
 
     it('is not found on the refresh the user asks for either', async () => {
-      expect(await lookup(anHourOld, noDog, { refresh: 'true' })).toEqual({ name: undefined, status: 404 })
+      expect(await lookup(anHourOld, noDog, { refresh: 'true' })).toEqual({ body: { error: 'not found' }, status: 404 })
     })
 
     describe.each<Answer>([
@@ -809,20 +826,26 @@ describe('getDogHandler', () => {
       it.each([overAnHourOld, '2020-01-01T00:00:00.000Z', undefined])(
         'is the stored dog of %s, and the failure is logged as an error',
         async (date) => {
-          expect(await lookup(date, failure)).toEqual({ name: 'Stored', status: 200 })
+          expect(await lookup(date, failure)).toEqual({ body: storedAt(date), status: 200 })
           expect(loggedLines(errorSpy)).toContainEqual(
             expect.objectContaining({ message: 'lueKoira failed', status: failure.status })
           )
         }
       )
 
-      it('is an upstream error when no dog is stored', async () => {
+      it('is the stored dog on the refresh the user asks for too', async () => {
+        const answer = await lookup(anHourOld, failure, { refresh: 'true' })
+
+        expect(answer).toEqual({ body: storedAt(anHourOld), status: 200 })
+      })
+
+      it('is not found when no dog is stored, so that it can be typed in the form', async () => {
         mockReadDog.mockResolvedValueOnce(undefined)
         klint.lueKoira.mockResolvedValueOnce(failure)
 
         const res = await getDogHandler(constructAPIGwEvent('test', { pathParameters: { regNo: 'FI12345~24' } }))
 
-        expect(res.statusCode).toBe(502)
+        expect(res.statusCode).toBe(404)
       })
     })
   })
@@ -858,6 +881,7 @@ describe('getDogHandler', () => {
       const kept = { ...stored, kcId: 1, refreshDate: '2024-06-20T10:00:00.000Z' }
 
       expect(await lookup({ status: 500 })).toEqual(kept)
+      expect(await lookup({ status: 404 })).toEqual(kept)
       expect(mockWriteDog).toHaveBeenCalledWith({ ...kept, dob: undefined })
     })
 

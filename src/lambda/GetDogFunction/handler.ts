@@ -1,8 +1,9 @@
-import type { BreedCode, DogGender, DogName, JsonDog, JsonEventType, JsonTestResult } from '../../types'
+import type { BreedCode, DogName, JsonDog, JsonEventType, JsonTestResult } from '../../types'
 import type KLIntegraatio from '../lib/KLIntegraatio'
 import type { KLIntKoetulos, KLIntKoira } from '../types/KLIntegraatio'
 import { differenceInMinutes } from 'date-fns/differenceInMinutes'
 import { klDay } from '../../lib/day'
+import { dogGenderOfKc } from '../../lib/kennelliittoResults'
 import { getKLIntegraatio, isNoResult } from '../lib/KLIntegraatio'
 import { getParam, LambdaError, lambda, response } from '../lib/lambda'
 import { logger } from '../lib/log'
@@ -19,9 +20,6 @@ export const filterDogResults = (
   const activeEventTypes = new Set(eventTypes.filter(({ active }) => active).map(({ eventType }) => eventType))
   return { ...dog, results: dog.results.filter(({ type }) => activeEventTypes.has(type)) }
 }
-
-/** By `id_Sukupuoli`. */
-const GENDER: Record<number, DogGender | undefined> = { 101: 'M', 102: 'F' }
 
 const mapResult = (result: KLIntKoetulos): JsonTestResult => {
   const notes = (result.lisämerkinnät || '').toLocaleLowerCase().trim()
@@ -80,7 +78,7 @@ const mergeDog = (json: KLIntKoira, stored?: JsonDog): JsonDog => ({
   breedCode: (json.rotukoodi as BreedCode | undefined) ?? stored?.breedCode,
   // Kennelliitto's empty date is an answer: no birth date.
   dob: json.syntymäaika ? klDay(json.syntymäaika) : stored?.dob,
-  gender: GENDER[json.id_Sukupuoli ?? 0] ?? stored?.gender,
+  gender: dogGenderOfKc(json.id_Sukupuoli) ?? stored?.gender,
   kcId: json.id ?? stored?.kcId,
   name: json.nimi ?? stored?.name,
   refreshDate: new Date().toISOString(),
@@ -103,16 +101,22 @@ const refreshDog = async (regNo: string, stored?: JsonDog): Promise<JsonDog> => 
   if (status !== 200 || !json) {
     logger.error('lueKoira failed', { error, regNo, status })
     if (stored) return stored
-    throw new LambdaError(502, `Upstream error: ${error ?? status}`)
+    // The form lets the details be typed for a dog that is not found, and only then.
+    throw new LambdaError(404, `Upstream error: ${error ?? status}`)
   }
 
+  const [dam, sire, results] = await Promise.all([
+    readParent(klint, json.id_Emä),
+    readParent(klint, json.id_Isä),
+    // Of a dog with several numbers, the results are under the one the answer has.
+    readResults(klint, json.rekisterinumero),
+  ])
   const dog: JsonDog = {
     ...mergeDog(json, stored),
     // A parent's name stays when the parent is not found: it may only have died.
-    dam: (await readParent(klint, json.id_Emä)) ?? stored?.dam,
-    // Of a dog with several numbers, the results are under the one the answer has.
-    results: (await readResults(klint, json.rekisterinumero)) ?? stored?.results ?? [],
-    sire: (await readParent(klint, json.id_Isä)) ?? stored?.sire,
+    dam: dam ?? stored?.dam,
+    results: results ?? stored?.results ?? [],
+    sire: sire ?? stored?.sire,
   }
   await writeDog(dog)
   return dog
