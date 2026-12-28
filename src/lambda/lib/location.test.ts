@@ -38,7 +38,7 @@ describe('fetchLocations', () => {
         town('Ähtäri', 3, 'POHJANMAAN KENNELPIIRI'),
         town('Espoo', 1),
         town('ESPOO', 1, 'Pohjanmaan kennelpiiri'),
-        town('', 4),
+        { paikkakunta_FI: '' },
       ],
       status: 200,
     })
