@@ -1,7 +1,7 @@
 import type { JsonEventType, JsonJudge, JsonUser } from '../../types'
 import type { KLIntKoeHenkilö } from '../types/KLIntegraatio'
 import type { PartialJsonJudge } from './judge'
-import type { DirectoryApi, FetchedDirectory, FetchedPerson } from './officialDirectory'
+import type { DirectoryApi, FetchedDirectory, FetchedPerson, SyncedDirectory } from './officialDirectory'
 import { vi } from 'vitest'
 import { constructAPIGwEvent } from '../test-utils/helpers'
 import { loggedLines } from '../test-utils/logs'
@@ -65,7 +65,7 @@ const klint: DirectoryApi = {
 }
 const fetched: FetchedDirectory = { people: [entry], read: ['NOME-B'], unread: [] }
 const fetch = vi.fn<(klint: DirectoryApi, eventTypes: string[]) => Promise<FetchedDirectory | undefined>>()
-const update = vi.fn<(directory: FetchedDirectory) => Promise<PartialJsonJudge[]>>()
+const update = vi.fn<(directory: FetchedDirectory) => Promise<SyncedDirectory<PartialJsonJudge>>>()
 const readAll = vi.fn<() => Promise<JsonJudge[]>>()
 const onRefreshed = vi.fn<(collections: string[]) => Promise<unknown>>()
 
@@ -143,13 +143,14 @@ describe('createOfficialDirectoryLambda', () => {
     fetch.mockResolvedValueOnce(fetched)
     // What the directory became, not what the lists said, is what the users follow.
     const synced = { ...entry, eventTypes: ['NOME-B', 'MEJÄ'] }
-    update.mockResolvedValueOnce([synced])
+    const unlisted = { ...entry, eventTypes: ['MEJÄ'], id: 789 }
+    update.mockResolvedValueOnce({ kept: [unlisted], listed: [synced] })
 
     const res = await refresh()
 
     expect(fetch).toHaveBeenCalledWith(klint, ['NOME-B'])
     expect(update).toHaveBeenCalledWith(fetched)
-    expect(mockUpdateUsers).toHaveBeenCalledWith([synced], 'judge')
+    expect(mockUpdateUsers).toHaveBeenCalledWith([synced], 'judge', [unlisted])
     expect(onRefreshed).toHaveBeenCalledWith(['judges', 'users'])
     expect(res.statusCode).toEqual(200)
     expect(JSON.parse(res.body)).toEqual([stored])
@@ -316,7 +317,7 @@ describe('syncOfficialDirectory', () => {
 
   const run = async (rows: JsonJudge[], directory: FetchedDirectory) => {
     const written: JsonJudge[] = []
-    const live = await syncOfficialDirectory<PartialJsonJudge, JsonJudge>(directory, {
+    const { kept, listed: live } = await syncOfficialDirectory<PartialJsonJudge, JsonJudge>(directory, {
       create: (entry, at): JsonJudge => ({
         active: true,
         createdAt: at,
@@ -343,7 +344,7 @@ describe('syncOfficialDirectory', () => {
         written.push(...entries)
       },
     })
-    return { live, written }
+    return { kept, live, written }
   }
   const sync = async (rows: JsonJudge[], people: FetchedPerson[]) =>
     (await run(rows, { people, read: ['NOME-B'], unread: [] })).written
@@ -413,13 +414,19 @@ describe('syncOfficialDirectory', () => {
     const read = { read: ['NOME-B', 'NOU'], unread: ['MEJÄ'] }
     const other: FetchedPerson = { ...entry, id: 789 }
 
-    it('keeps a person known for it alone as they are, and their user out of it', async () => {
+    it('keeps a person known for it alone as they are, and tells them from the listed', async () => {
       const row: JsonJudge = { ...stored, eventTypes: ['MEJÄ'], phone: '040' }
 
-      const { live, written } = await run([structuredClone(row)], { people: [other], ...read })
+      // VEPE could not be read either, but that gives it to nobody.
+      const { kept, live, written } = await run([structuredClone(row)], {
+        people: [other],
+        read: read.read,
+        unread: ['MEJÄ', 'VEPE'],
+      })
 
       expect(written).toEqual([expect.objectContaining({ id: 789 })])
       expect(live).toEqual([expect.objectContaining({ id: 789 })])
+      expect(kept).toEqual([expect.objectContaining({ eventTypes: ['MEJÄ'], id: row.id })])
     })
 
     it('stays with a person who is on another list', async () => {
@@ -434,9 +441,10 @@ describe('syncOfficialDirectory', () => {
     it('is all that is left to a person off the lists that were read', async () => {
       const row: JsonJudge = { ...stored, eventTypes: ['NOME-B', 'MEJÄ'] }
 
-      const { written } = await run([row], { people: [other], ...read })
+      const { kept, written } = await run([row], { people: [other], ...read })
 
       expect(written).toContainEqual({ ...stored, eventTypes: ['MEJÄ'], modifiedAt: now })
+      expect(kept).toEqual([expect.objectContaining({ eventTypes: ['MEJÄ'], id: row.id })])
       expect(row.deletedAt).toBeUndefined()
     })
 

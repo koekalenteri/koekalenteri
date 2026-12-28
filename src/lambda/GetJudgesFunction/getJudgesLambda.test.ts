@@ -114,7 +114,7 @@ describe('getJudgesLambda', () => {
     expect(mockKlint.lueYlituomarit).toHaveBeenCalledWith({ koemuoto: 'NOME-B' })
     expect(mockKlint.lueKoetoimitsijat).not.toHaveBeenCalled()
     expect(mockWriteAll).toHaveBeenCalledWith([entry])
-    expect(mockUpdateUsers).toHaveBeenCalledWith([entry], 'judge')
+    expect(mockUpdateUsers).toHaveBeenCalledWith([entry], 'judge', [])
     expect(mockPublishAdminDataInvalidation).toHaveBeenCalledWith(['judges', 'users'])
   })
 

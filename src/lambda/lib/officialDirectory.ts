@@ -232,25 +232,29 @@ const unlistedPeople = (
     .map(({ id, name }) => ({ eventTypes: [], id, name }))
 }
 
-/**
- * @returns the people on the lists, for the users to be brought in line with. One kept off the lists is not
- * among them: the other directory may have given their user a newer email or phone than this one holds.
- */
+/** The people the users are brought in line with, once the directory is up to date. */
+export interface SyncedDirectory<TIncoming extends OfficialDirectoryEntry> {
+  /** On no list that was read, kept for a type whose list could not be had: only their types are current. */
+  kept: TIncoming[]
+  listed: TIncoming[]
+}
+
 export const syncOfficialDirectory = async <
   TIncoming extends OfficialDirectoryEntry,
   TStored extends StoredOfficialDirectoryEntry,
 >(
   directory: FetchedDirectory,
   options: SyncOfficialDirectoryOptions<TIncoming, TStored>
-): Promise<TIncoming[]> => {
-  if (!directory.people.length) return []
+): Promise<SyncedDirectory<TIncoming>> => {
+  if (!directory.people.length) return { kept: [], listed: [] }
 
   const existingEntries = await options.readAll()
   const existingById = new Map(existingEntries.map((entry) => [entry.id, entry]))
   const read = new Set(directory.read)
   const complete = (person: FetchedPerson) => options.toEntry(completePerson(person, existingById.get(person.id), read))
   const listed = directory.people.map(complete)
-  const entries = [...listed, ...unlistedPeople(directory, existingEntries).map(complete)]
+  const kept = unlistedPeople(directory, existingEntries).map(complete)
+  const entries = [...listed, ...kept]
   const incomingIds = new Set(entries.map((entry) => entry.id))
   const write: TStored[] = []
   const now = new Date().toISOString()
@@ -277,7 +281,7 @@ export const syncOfficialDirectory = async <
   }
 
   if (write.length) await options.writeAll(write)
-  return listed
+  return { kept, listed }
 }
 
 interface OfficialDirectoryLambdaOptions<
@@ -300,7 +304,7 @@ interface OfficialDirectoryLambdaOptions<
   readAll: () => Promise<TStored[]>
   role: 'judge' | 'officer'
   service: string
-  update: (directory: FetchedDirectory) => Promise<TIncoming[]>
+  update: (directory: FetchedDirectory) => Promise<SyncedDirectory<TIncoming>>
 }
 
 export const createOfficialDirectoryLambda = <
@@ -324,8 +328,8 @@ export const createOfficialDirectoryLambda = <
       )
 
       if (directory?.people.length) {
-        const entries = await options.update(directory)
-        await updateUsersFromOfficialsOrJudges(entries, options.role)
+        const { kept, listed } = await options.update(directory)
+        await updateUsersFromOfficialsOrJudges(listed, options.role, kept)
       }
       await options.onRefreshed([options.collection, 'users'])
     }

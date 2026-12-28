@@ -113,7 +113,7 @@ describe('getOfficialsLambda', () => {
     expect(mockKlint.lueKoetoimitsijat).toHaveBeenCalledWith({ koemuoto: 'NOME-B' })
     expect(mockKlint.lueYlituomarit).not.toHaveBeenCalled()
     expect(mockWriteAll).toHaveBeenCalledWith([entry])
-    expect(mockUpdateUsers).toHaveBeenCalledWith([entry], 'officer')
+    expect(mockUpdateUsers).toHaveBeenCalledWith([entry], 'officer', [])
     expect(mockPublishAdminDataInvalidation).toHaveBeenCalledWith(['officials', 'users'])
   })
 

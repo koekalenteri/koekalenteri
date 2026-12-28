@@ -1,5 +1,5 @@
 import type { JsonOfficial, Official } from '../../types'
-import type { DirectoryApi, FetchedDirectory } from './officialDirectory'
+import type { DirectoryApi, FetchedDirectory, SyncedDirectory } from './officialDirectory'
 import { fetchOfficialDirectory, syncOfficialDirectory } from './officialDirectory'
 import { readOfficialsIncludingDeleted, writeOfficials } from './repositories/officialRepository'
 
@@ -13,7 +13,7 @@ export const fetchOfficialsForEventTypes = async (
     fetch: (client, eventType) => client.lueKoetoimitsijat({ koemuoto: eventType }),
   })
 
-export const updateOfficials = (directory: FetchedDirectory): Promise<Official[]> =>
+export const updateOfficials = (directory: FetchedDirectory): Promise<SyncedDirectory<Official>> =>
   syncOfficialDirectory<Official, JsonOfficial>(directory, {
     create: (official, now): JsonOfficial => ({
       createdAt: now,

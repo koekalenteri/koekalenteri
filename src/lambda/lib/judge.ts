@@ -1,5 +1,5 @@
 import type { JsonJudge, Judge, RequireAllKeys } from '../../types'
-import type { DirectoryApi, FetchedDirectory } from './officialDirectory'
+import type { DirectoryApi, FetchedDirectory, SyncedDirectory } from './officialDirectory'
 import { fetchOfficialDirectory, syncOfficialDirectory } from './officialDirectory'
 import { readJudgesIncludingDeleted, writeJudges } from './repositories/judgeRepository'
 
@@ -26,7 +26,7 @@ export const partializeJudge = (judge: JsonJudge): RequireAllKeys<PartialJsonJud
   phone: judge.phone,
 })
 
-export const updateJudges = (directory: FetchedDirectory): Promise<PartialJsonJudge[]> =>
+export const updateJudges = (directory: FetchedDirectory): Promise<SyncedDirectory<PartialJsonJudge>> =>
   syncOfficialDirectory<PartialJsonJudge, JsonJudge>(directory, {
     create: (judge, now): JsonJudge => ({
       active: true,

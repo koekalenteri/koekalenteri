@@ -422,6 +422,23 @@ const buildUserUpdates = (
   return write
 }
 
+type KeptPerson = Pick<Official, 'eventTypes' | 'id'>
+
+/** Only the types: the rest of such a user may come from the other directory, and be newer than this one's. */
+const buildKeptUserUpdates = (
+  users: JsonUser[],
+  eventTypesById: Map<number, string[]>,
+  eventTypesFiled: 'officer' | 'judge',
+  dateString: string
+): JsonUser[] =>
+  users.flatMap((user) => {
+    const eventTypes = user.deletedAt || !user.kcId ? undefined : eventTypesById.get(user.kcId)
+    const updated: JsonUser = { ...user, [eventTypesFiled]: eventTypes }
+    if (!eventTypes || !getChangedTopLevelKeys(user, updated).length) return []
+    logger.info('updating user from official directory', { changedKeys: [eventTypesFiled], userId: user.id })
+    return [{ ...updated, modifiedAt: dateString, modifiedBy: 'system' }]
+  })
+
 const normalizeItemsWithEmail = (items: Official[] | PartialJsonJudge[]): Official[] => {
   const itemsWithEmail: Official[] = []
   for (const item of items) {
@@ -581,7 +598,11 @@ const loadSyncContext = async (items: Official[] | PartialJsonJudge[]): Promise<
   return { allUsers, dateString, itemsWithEmail, linkedUserIds }
 }
 
-const planUserSync = (ctx: UserSyncContext, eventTypesFiled: 'officer' | 'judge'): UserSyncPlan => {
+const planUserSync = (
+  ctx: UserSyncContext,
+  eventTypesFiled: 'officer' | 'judge',
+  kept: KeptPerson[] = []
+): UserSyncPlan => {
   const { duplicateIdToCanonicalId, mergeWrites } = mergeDuplicateUsersByKcId(
     ctx.allUsers,
     ctx.linkedUserIds,
@@ -596,13 +617,18 @@ const planUserSync = (ctx: UserSyncContext, eventTypesFiled: 'officer' | 'judge'
     ctx.linkedUserIds
   )
 
-  const upsertWrites = buildUserUpdates(
-    ctx.itemsWithEmail,
-    newItems,
-    matchedExisting,
-    eventTypesFiled,
-    ctx.linkedUserIds
-  )
+  const keptTypesById = new Map(kept.map(({ eventTypes, id }) => [id, eventTypes]))
+  const upsertWrites = [
+    ...buildUserUpdates(
+      ctx.itemsWithEmail,
+      newItems,
+      // A listed person with the email of a kept one does not take over their user.
+      matchedExisting.filter(({ kcId }) => !kcId || !keptTypesById.has(kcId)),
+      eventTypesFiled,
+      ctx.linkedUserIds
+    ),
+    ...buildKeptUserUpdates(effectiveUsers, keptTypesById, eventTypesFiled, ctx.dateString),
+  ]
   return { duplicateIdToCanonicalId, mergeWrites, upsertWrites }
 }
 
@@ -633,12 +659,13 @@ const applyUserSyncPlan = async (ctx: UserSyncContext, plan: UserSyncPlan) => {
 
 export const updateUsersFromOfficialsOrJudges = async (
   items: Official[] | PartialJsonJudge[],
-  eventTypesFiled: 'officer' | 'judge'
+  eventTypesFiled: 'officer' | 'judge',
+  kept: KeptPerson[] = []
 ) => {
   if (!items.length) return
 
   const context = await loadSyncContext(items)
-  const plan = planUserSync(context, eventTypesFiled)
+  const plan = planUserSync(context, eventTypesFiled, kept)
   await applyUserSyncPlan(context, plan)
 }
 
