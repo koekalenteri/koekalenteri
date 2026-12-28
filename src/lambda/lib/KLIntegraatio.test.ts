@@ -832,7 +832,7 @@ describe('KLIntegraatio', () => {
     }
 
     it('is given up as unanswered after the time limit, with status 0', async () => {
-      const slow = new KLIntegraatio(loadConfig, { timeoutMs: 20 })
+      const slow = new KLIntegraatio(loadConfig, { tokenTimeoutMs: 20 })
       vi.stubGlobal('fetch', hangingFetch)
 
       const result = await slow.lueKoemuoto({ koemuoto: 'NOU' })
@@ -854,6 +854,19 @@ describe('KLIntegraatio', () => {
       const result = await slow.lueKoemuoto({ koemuoto: 'NOU' })
 
       expect(result.status).toBe(0)
+    })
+
+    it('waits longer for the sign-in than for a call, and at most 29 s for a dog lookup', async () => {
+      const timeout = vi.spyOn(AbortSignal, 'timeout')
+      replies.push(tokenReply(3600), { body: koemuotoNOWT })
+
+      await klint.lueKoemuoto({ koemuoto: 'NOU' })
+
+      const [token, call] = timeout.mock.calls.map(([ms]) => ms)
+      timeout.mockRestore()
+      expect(token).toBe(12_000)
+      expect(call).toBe(8_000)
+      expect(token + 2 * call).toBeLessThan(29_000)
     })
 
     it("gives up a call when the caller's own time is spent, whatever the call's limit", async () => {
@@ -951,7 +964,7 @@ describe('KLIntegraatio', () => {
     })
 
     it('gives up a token request that is never answered as well', async () => {
-      const slow = new KLIntegraatio(loadConfig, { timeoutMs: 20 })
+      const slow = new KLIntegraatio(loadConfig, { tokenTimeoutMs: 20 })
       vi.stubGlobal('fetch', hangingFetch)
 
       const result = await slow.tallennaTulos({

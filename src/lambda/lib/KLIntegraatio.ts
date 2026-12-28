@@ -35,6 +35,8 @@ type Options = {
   now?: () => number
   /** How long one call to KL may take before it is given up as unanswered. */
   timeoutMs?: number
+  /** The same for the sign-in, which is slower. */
+  tokenTimeoutMs?: number
 }
 
 /** What a caller may ask of one call: to be given up when the caller's own time is used up. */
@@ -56,11 +58,18 @@ const SCOPE = 'kennelapi'
 
 /**
  * One call's time limit. The reads of Testi2 took 0.1 to 0.3 s warm and 2.7 s at the very first call of
- * a cold session, the token 5.7 s once (15.10.2026), and a request through the API gateway has 29 s in
- * all. Eight seconds is ten times the warm read and three times the worst cold one: a call that takes
- * longer has hung, and waiting for it would use up the answer the secretary is waiting for.
+ * a cold session (15.10.2026), and a request through the API gateway has 29 s in all. Eight seconds is
+ * ten times the warm read and three times the worst cold one: a call that takes longer has hung, and
+ * waiting for it would use up the answer the secretary is waiting for.
  */
 const CALL_TIMEOUT_MS = 8000
+
+/**
+ * The token's own limit. Kennelliitto's sign-in is slow when nobody has used it for a while: 5.7 and 6.5 s
+ * when measured on Testi2, and over eight seconds twice on dev in December 2026, otherwise 0.2 s. A dog
+ * lookup makes two rounds of calls after it, and all three limits together stay under the gateway's 29 s.
+ */
+const TOKEN_TIMEOUT_MS = 12_000
 
 /** One call's own limit, and the caller's if it has one: whichever ends first. */
 const limitOf = (timeoutMs: number, signal?: AbortSignal): AbortSignal =>
@@ -166,16 +175,18 @@ export default class KLIntegraatio {
   private readonly _loadConfig: () => Promise<KLIntegraatioConfig>
   private readonly _now: () => number
   private readonly _timeoutMs: number
+  private readonly _tokenTimeoutMs: number
   private _token?: { expiresAt: number; token: string }
   private _tokenRequest?: Promise<TokenOutcome>
 
   public constructor(
     loadConfig: () => Promise<KLIntegraatioConfig>,
-    { now = Date.now, timeoutMs = CALL_TIMEOUT_MS }: Options = {}
+    { now = Date.now, timeoutMs = CALL_TIMEOUT_MS, tokenTimeoutMs = TOKEN_TIMEOUT_MS }: Options = {}
   ) {
     this._loadConfig = loadConfig
     this._now = now
     this._timeoutMs = timeoutMs
+    this._tokenTimeoutMs = tokenTimeoutMs
   }
 
   private async _fetchToken(cfg: KLIntegraatioConfig, signal?: AbortSignal): Promise<TokenOutcome> {
@@ -189,7 +200,7 @@ export default class KLIntegraatio {
         }),
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         method: 'POST',
-        signal: limitOf(this._timeoutMs, signal),
+        signal: limitOf(this._tokenTimeoutMs, signal),
       })
       if (!res.ok) {
         logger.error('KLIntegraatio token request was not ok', { status: res.status })
