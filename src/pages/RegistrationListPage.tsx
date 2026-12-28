@@ -83,8 +83,8 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
   )
   // The server says whether the entry holds a place it has been told of, which needs the group this
   // page does not have (KOE-1791). The button, the place message's link and the dialog read this one rule.
-  const confirmable = !allDisabled && !registration?.confirmed && !registration?.cancelled
-  const canConfirm = confirmable && Boolean(registration?.hasPlace)
+  const canConfirm =
+    !allDisabled && Boolean(registration?.hasPlace) && !registration?.confirmed && !registration?.cancelled
   // Paying has its own window, through the week after the trial, whatever the class's state (KOE-1589).
   const payDisabled = !event || !isConfirmedEvent(event) || !registration || !isPaymentWindowOpen(event)
   // Editing what the entry says closes by the edit form's own rule, which also holds from the close
@@ -260,14 +260,17 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
     }
   }, [canConfirm, confirm])
 
-  // The link of a place message says so when the place is gone: whoever follows it came to confirm (KOE-1791).
-  const linkWithoutPlace = confirm && confirmable && registration?.hasPlace === false
+  // Whoever came to confirm is told when there is no place: by the link of a place message, or with the
+  // dialog open as the place goes, which then stays closed though the place comes back (KOE-1791). A
+  // confirmation on its way gets the server's answer instead.
+  const placeGone = !allDisabled && !registration?.confirmed && registration?.hasPlace === false
+  const cameToConfirm = confirmOpen ?? (confirm && !registration?.cancelled)
   useEffect(() => {
-    if (linkWithoutPlace && confirmOpen === null) {
+    if (placeGone && cameToConfirm && !confirmPending) {
       setConfirmOpen(false)
       enqueueSnackbar(t('registration.notifications.placeNotHeld'), { variant: 'info' })
     }
-  }, [confirmOpen, linkWithoutPlace, t])
+  }, [cameToConfirm, confirmPending, placeGone, t])
 
   // A page with nothing but a sentence to show still has a name for a screen reader (KOE-1519).
   if (registration === null && paymentReturn && !params.editToken) {
@@ -367,7 +370,7 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
           registration={registration}
         />
         <ConfirmDialog
-          open={canConfirm && (confirmOpen ?? false)}
+          open={confirmOpen ?? false}
           onClose={handleConfirmClose}
           registration={registration}
           event={event}

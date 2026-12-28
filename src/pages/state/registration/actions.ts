@@ -2,7 +2,7 @@ import type { ConfirmedEvent, Registration, RegistrationPatchRequest } from '@/t
 import { useAtomValue } from 'jotai'
 import { useSnackbar } from 'notistack'
 import { useTranslation } from 'react-i18next'
-import { APIError } from '@/api/http'
+import { APIError, refusalCode } from '@/api/http'
 import { getRegistration, patchRegistration, postRegistration } from '@/api/registration'
 import { createPatchOperations } from '@/lib/patch'
 import {
@@ -10,7 +10,6 @@ import {
   PUBLIC_REGISTRATION_OPERATION_FIELDS,
   withRegistrationOverrides,
 } from '@/lib/registration'
-import { isObject } from '@/lib/utils'
 import { validIdTokenAtom } from '../user/derivedAtoms'
 import { showRegistrationSaveConflict } from './registrationSaveError'
 
@@ -53,7 +52,7 @@ export function useRegistrationActions() {
       } catch (error) {
         if (error instanceof APIError && error.status === 304) {
           saved = mod
-        } else if (error instanceof APIError && isObject(error.body) && error.body.error === 'placeNotHeld') {
+        } else if (refusalCode(error) === 'placeNotHeld') {
           // The place went after the page was read (KOE-1791): the entry as it stands is what to show.
           enqueueSnackbar(t('registration.notifications.placeNotHeld'), { variant: 'info' })
           return getRegistration(reg.eventId, reg.id, reg.editToken)

@@ -23,6 +23,7 @@ import * as eventApi from '../api/event'
 import { APIError } from '../api/http'
 import * as registrationApi from '../api/registration'
 import theme from '../assets/Theme'
+import { useRegistrationSubscription } from '../hooks/useRegistrationSubscription'
 import { locales } from '../i18n'
 import { languageStorageKey } from '../lib/client/storage'
 import { Path } from '../routeConfig'
@@ -713,7 +714,6 @@ describe('RegistrationListPage', () => {
       vi.spyOn(registrationApi, 'patchRegistration').mockRejectedValue(
         new APIError(new Response(null, { status: 410, statusText: 'Gone' }), { error: 'placeNotHeld' })
       )
-      vi.spyOn(console, 'error').mockImplementation(() => undefined)
       const { user } = await renderWithRouter('/r/test1/nou-registration/confirm')
       await flushPromises()
 
@@ -722,6 +722,36 @@ describe('RegistrationListPage', () => {
 
       expect(screen.queryByRole('dialog', { name: 'registration.confirmDialog.title' })).not.toBeInTheDocument()
       expect(screen.getByText('registration.status.received')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['to the reserve', {}],
+      ['to the cancelled', { cancelled: true }],
+    ])('closes the open dialog with a word when the dog is moved %s, and leaves it closed', async (_label, moved) => {
+      const withPlace = { ...inReserve, hasPlace: true }
+      vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue(withPlace)
+      let receive: Parameters<typeof useRegistrationSubscription>[1] = () => undefined
+      vi.mocked(useRegistrationSubscription).mockImplementation((_registration, setRegistration) => {
+        receive = setRegistration
+      })
+      await renderWithRouter('/r/test1/nou-registration/confirm')
+      await flushPromises()
+      expect(screen.getByRole('dialog', { name: 'registration.confirmDialog.title' })).toBeVisible()
+
+      await act(async () => receive({ ...inReserve, ...moved }))
+      await flushPromises()
+
+      expect(screen.queryByRole('dialog', { name: 'registration.confirmDialog.title' })).not.toBeInTheDocument()
+      expect(enqueueSnackbar).toHaveBeenCalledExactlyOnceWith('registration.notifications.placeNotHeld', {
+        variant: 'info',
+      })
+
+      await act(async () => receive(withPlace))
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: 'registration.confirmDialog.cta' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'registration.confirmDialog.title' })).not.toBeInTheDocument()
+      expect(enqueueSnackbar).toHaveBeenCalledTimes(1)
     })
   })
 

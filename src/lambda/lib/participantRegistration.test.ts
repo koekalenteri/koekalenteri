@@ -2571,6 +2571,12 @@ describe('participantRegistration', () => {
           ['member'],
           [create(['invitationRead'], true), dropMembership],
         ],
+        [
+          'a confirmation that drops the membership too',
+          { ...member, ...notifiedPlace },
+          ['member'],
+          [create(['confirmed'], true), dropMembership],
+        ],
       ])('refuses %s with 400', async (_label, stored, restrictions, operations) => {
         entryOpen()
 
