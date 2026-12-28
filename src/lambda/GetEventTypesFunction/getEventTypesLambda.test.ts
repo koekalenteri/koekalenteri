@@ -180,6 +180,30 @@ describe('getEventTypesLambda', () => {
     expect(mockWriteEventTypes).not.toHaveBeenCalled()
   })
 
+  it('stores a new type whole, with an empty name where the Kennel Club has none', async () => {
+    mockLueKoemuodot
+      .mockResolvedValueOnce({ json: [{ koemuoto: 'new', nimi: 'fi' }], status: 200 })
+      .mockResolvedValue({ json: [{ koemuoto: 'new', nimi: '' }], status: 200 })
+
+    await refresh({ description: { en: 'en', fi: 'fi', sv: 'sv' }, eventType: 'x' })
+
+    expect(mockWriteEventTypes.mock.calls).toEqual([
+      [
+        [
+          {
+            createdAt: expect.any(String),
+            createdBy: 'Test User',
+            description: { en: '', fi: 'fi', sv: '' },
+            eventType: 'new',
+            modifiedAt: expect.any(String),
+            modifiedBy: 'Test User',
+            official: true,
+          },
+        ],
+      ],
+    ])
+  })
+
   it.each([{ status: 500 }, { error: 'timeout', status: 0 }, { status: 403 }, { json: [], status: 200 }])(
     'writes nothing when one language fails: %j',
     async (failure) => {
