@@ -44,6 +44,7 @@ import {
   getSentInvitationAttachment,
   handlingPersonIsMember,
   hasInvalidRegistrationArrayFields,
+  hasNotifiedPlace,
   hasPriority,
   hasRefundableBalance,
   isAdminRegistrationOperationField,
@@ -2096,5 +2097,22 @@ describe('withoutAdminProtectedFields', () => {
 
     expect(result).toEqual({ dog: registrationWithStaticDates.dog, notes: 'notes' })
     expect(registration).toEqual({ dog: registrationWithStaticDates.dog, notes: 'notes', ...protectedValues })
+  })
+})
+
+describe('hasNotifiedPlace (KOE-1791)', () => {
+  const place = { date: '2026-08-15' as const, key: '2026-08-15-ap', number: 1, time: 'ap' as const }
+  const told = { messagesSent: { picked: true } }
+
+  it.each([
+    ['a place it has been told of', { ...told, group: place }, true],
+    ['a place it has not been told of', { group: place }, false],
+    ['a place told of by another message only', { group: place, messagesSent: { reserve: true } }, false],
+    ['the reserve after a place', { ...told, group: { key: 'reserve', number: 1 } }, false],
+    ['no group', told, false],
+    ['the cancelled group', { ...told, group: { key: 'cancelled', number: 1 } }, false],
+    ['a cancelled entry whose group names a place', { ...told, cancelled: true, group: place }, false],
+  ])('%s: %s', (_label, registration, expected) => {
+    expect(hasNotifiedPlace(registration)).toBe(expected)
   })
 })

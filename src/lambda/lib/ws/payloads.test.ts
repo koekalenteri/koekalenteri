@@ -54,6 +54,7 @@ describe('ws/payloads', () => {
       cancelled: false,
       confirmed: true,
       eventId: 'e1',
+      hasPlace: false,
       id: 'r1',
       messagesSent: undefined,
       paidAmount: 50,
@@ -113,6 +114,23 @@ describe('ws/payloads', () => {
     const wire = JSON.parse(JSON.stringify(buildParticipantPaymentPatch(row, event, [])))
 
     expect(patchMerge({ cancelled: !shown }, { cancelled: wire.cancelled })).toEqual({ cancelled: shown })
+  })
+
+  // KOE-1791: always a boolean, so a move to the reserve clears what the open page holds.
+  it.each([
+    ['2026-08-15-ap', true],
+    ['reserve', false],
+  ])('tells the open page whether a dog moved to %s has a place: %s', (key, hasPlace) => {
+    const event: JsonConfirmedEvent = JSON.parse(JSON.stringify(eventWithStaticDates))
+    const row = {
+      ...JSON.parse(JSON.stringify(registrationWithStaticDates)),
+      group: { key, number: 1 },
+      messagesSent: { picked: true },
+    }
+    const wire = JSON.parse(JSON.stringify(buildParticipantPaymentPatch(row, event, [])))
+
+    expect(wire).toMatchObject({ hasPlace })
+    expect(wire).not.toHaveProperty('group')
   })
 
   it('buildEventViewersPayload returns admin scope payload', () => {

@@ -30,7 +30,11 @@ const registrationStatus = (registration: Registration) => {
   if (registration.cancelled) {
     return 'registration.status.cancelled'
   }
-  if (registration.messagesSent?.picked && !registration.confirmed) {
+  // Told of a place it no longer has: what it answered then says nothing of where it stands now (KOE-1791).
+  if (registration.messagesSent?.picked && !registration.hasPlace) {
+    return 'registration.status.received'
+  }
+  if (registration.hasPlace && !registration.confirmed) {
     return 'registration.status.placeOffered'
   }
   if (registration.invitationRead) {
@@ -44,10 +48,10 @@ const registrationStatus = (registration: Registration) => {
 interface Props {
   event: PublicDogEvent
   registration: Registration & { payment: PaymentPicture }
-  /** Confirming closes with the trial or the judged class (KOE-1584)... */
-  confirmDisabled?: boolean
+  /** Whether there is a place to confirm and confirming is still open: the page's rule (KOE-1791). */
+  canConfirm?: boolean
   onConfirm: () => void
-  /** ...paying a week after the trial (KOE-1589). Neither offers its button once closed. */
+  /** Paying closes a week after the trial (KOE-1589), and its button is not offered after. */
   payDisabled?: boolean
   paymentVerificationInProgress?: boolean
 }
@@ -55,15 +59,13 @@ interface Props {
 export const InfoBox = ({
   event,
   registration,
-  confirmDisabled = false,
+  canConfirm = false,
   onConfirm,
   payDisabled = false,
   paymentVerificationInProgress = false,
 }: Props) => {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const needsConfirmation =
-    !confirmDisabled && !registration.cancelled && !registration.confirmed && !!registration.messagesSent?.picked
   // The server's answer, which only it can give as it reads the group (KOE-1526); not while a
   // payment is being verified, which only the page knows.
   const { payment } = registration
@@ -124,7 +126,7 @@ export const InfoBox = ({
             slotProps={{ primary: { sx: { fontWeight: 'bold' }, variant: 'subtitle1' } }}
             sx={{ minWidth: 0, mr: { sm: 1 } }}
           />
-          {needsConfirmation ? (
+          {canConfirm ? (
             <Box
               sx={{ flexBasis: { sm: 'auto', xs: 'calc(100% - 32px)' }, ml: { sm: 0, xs: 4 }, mt: { sm: 0, xs: 1 } }}
             >

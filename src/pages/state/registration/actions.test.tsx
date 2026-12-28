@@ -77,6 +77,30 @@ describe('useRegistrationActions', () => {
     )
   })
 
+  it('says there is no place to confirm and answers with the entry as it is stored (KOE-1791)', async () => {
+    const registration = { ...registrationWithStaticDates, editToken: 'participant-token', hasPlace: true }
+    const stored = { ...registration, hasPlace: false }
+    vi.spyOn(registrationApi, 'patchRegistration').mockRejectedValueOnce(
+      new APIError(new Response(null, { status: 410 }), { error: 'placeNotHeld' })
+    )
+    vi.spyOn(registrationApi, 'getRegistration').mockResolvedValueOnce(stored)
+
+    const { result } = renderHook(() => useRegistrationActions(), { wrapper })
+
+    await act(async () => {
+      expect(await result.current.confirm(registration, eventWithStaticDates)).toBe(stored)
+    })
+
+    expect(registrationApi.getRegistration).toHaveBeenCalledWith(
+      registration.eventId,
+      registration.id,
+      'participant-token'
+    )
+    expect(mockEnqueueSnackbar).toHaveBeenCalledExactlyOnceWith('registration.notifications.placeNotHeld', {
+      variant: 'info',
+    })
+  })
+
   it('saves edited registration with patch operations', async () => {
     const savedRegistration = { ...registrationWithStaticDates, editToken: 'participant-token' }
     const editedRegistration = { ...savedRegistration, notes: 'changed notes' }

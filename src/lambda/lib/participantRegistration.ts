@@ -6,6 +6,7 @@ import { isEntryOpen } from '../../lib/event'
 import { InvalidPatchError, writesNull } from '../../lib/patch'
 import { qualifyJsonRegistration } from '../../lib/qualification'
 import {
+  hasNotifiedPlace,
   isCompleteRegistration,
   isPublicRegistrationOperationField,
   isRegistrationCancelClosed,
@@ -116,7 +117,7 @@ const buildPublicRegistrationData = (
 ) => {
   const { registration } = request
   const cancel = !existing?.cancelled && Boolean(registration.cancelled)
-  const confirm = !existing?.confirmed && Boolean(registration.confirmed) && !existing?.cancelled
+  const confirm = !existing?.confirmed && Boolean(registration.confirmed)
   const invitation = existing
     ? resolveInvitationRead(confirmedEvent, existing, registration.invitationRead ?? undefined)
     : { read: false }
@@ -190,6 +191,17 @@ const assertCancellationOpen = (
 ) => {
   if (!existing || !cancel || !isRegistrationCancelClosed(confirmedEvent, existing)) return
   throw httpError(410, { message: 'Gone: the entry can no longer be cancelled' })
+}
+
+/**
+ * Refuses the participant's confirmation of an entry that holds no place they have been told of, by the
+ * rule their page offers it by (`hasNotifiedPlace`, KOE-1791): a dog moved to the reserve or cancelled
+ * after its place message, or one never offered a place. Whatever else the request does is refused with
+ * it. A resend of a confirmation already stored confirms nothing and passes.
+ */
+const assertPlaceConfirmable = (existing: JsonRegistration | undefined, confirm: boolean) => {
+  if (!existing || !confirm || hasNotifiedPlace(existing)) return
+  throw httpError(410, { error: 'placeNotHeld', message: 'Gone: there is no place to confirm' })
 }
 
 /**
@@ -306,6 +318,7 @@ export const saveParticipantRegistration = async ({
   assertRegistrationDays(data)
   assertEntryContentEditable(existing, data, confirmedEvent)
   assertCancellationOpen(existing, flags.cancel, confirmedEvent)
+  assertPlaceConfirmable(existing, flags.confirm)
   const locks = existing ? getParticipantFieldLocks(confirmedEvent, existing) : NO_PARTICIPANT_FIELD_LOCKS
   assertParticipantFieldsUnlocked(existing, data, locks)
   // Compared before the steps below write into the row (the team as its name alone, the owner as the

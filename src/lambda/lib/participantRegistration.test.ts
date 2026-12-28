@@ -148,6 +148,15 @@ const { participantRegistrationRequest, saveParticipantRegistration } = await im
 
 const origin = 'https://koekalenteri.snj.fi'
 
+const place = {
+  date: eventWithStaticDates.startDate,
+  key: `${eventWithStaticDates.startDate}-ap`,
+  number: 1,
+  time: 'ap' as const,
+}
+/** A place the entrant has been told of: what a confirmation asks for (KOE-1791). */
+const notifiedPlace = { group: place, messagesSent: { picked: true } }
+
 /** The trial, and the stored registration a request with an id edits: what the handler reads first. */
 let confirmedEvent: JsonConfirmedEvent
 let existing: JsonRegistration | undefined
@@ -1046,7 +1055,7 @@ describe('participantRegistration', () => {
   })
 
   it('should do happy path for confirming registration', async () => {
-    const existingJson = storedRegistrationJson(registrationWithStaticDates)
+    const existingJson = { ...storedRegistrationJson(registrationWithStaticDates), ...notifiedPlace }
     confirmedEvent = JSON.parse(JSON.stringify(eventWithStaticDates))
     existing = existingJson
     const res = await save({ ...registrationWithStaticDates, confirmed: true })
@@ -1181,38 +1190,68 @@ describe('participantRegistration', () => {
     expect(res.outcome).toBe('saved')
   })
 
-  it('should not confirm an already cancelled registration', async () => {
-    const existingJson = storedRegistrationJson({ ...registrationWithStaticDates, cancelled: true })
-    confirmedEvent = JSON.parse(JSON.stringify(eventWithStaticDates))
-    existing = existingJson
-    const res = await save({ ...registrationWithStaticDates, cancelled: true, confirmed: true })
+  // KOE-1791: the place message stays on the row when the dog leaves the place, so it alone gives nothing to confirm.
+  describe('confirming a place (KOE-1791)', () => {
+    const reserve = { key: GROUP_KEY_RESERVE, number: 1 }
+    const told = { messagesSent: { picked: true } }
+    const patch = (...paths: string[]) => ({
+      eventId: registrationWithStaticDates.eventId,
+      id: registrationWithStaticDates.id,
+      operations: paths.map((path) => ({ path: [path], type: 'CREATE', value: true })),
+    })
+    const store = (fields: Partial<JsonRegistration>) => {
+      existing = { ...storedRegistrationJson(registrationWithStaticDates), ...fields }
+    }
 
-    expect(mockPatchRegistration).toHaveBeenCalledWith(
-      eventWithStaticDates.id,
-      registrationWithStaticDates.id,
-      existingJson,
-      {
-        ...existingJson,
-        confirmed: true, // data is merged
-        modifiedAt: new Date().toISOString(),
-        modifiedBy: 'Owner Name',
-        updatedAt: new Date().toISOString(),
+    it.each<[string, Partial<JsonRegistration>]>([
+      ['a dog moved to the reserve', { ...told, group: reserve }],
+      ['a dog without a group', told],
+      ['a cancelled dog', { ...told, cancelled: true, group: { key: 'cancelled', number: 1 } }],
+      ['a cancelled dog whose group still names a place', { ...told, cancelled: true, group: place }],
+      ['a dog whose place message has not gone out', { group: place }],
+    ])('refuses the confirmation of %s with 410 and stores nothing', async (_label, fields) => {
+      for (const request of [patch('confirmed'), { ...registrationWithStaticDates, ...fields, confirmed: true }]) {
+        store(fields)
+        const res = await save(request)
+
+        expect(res.outcome).toBe(410)
+        expect(res.refusal).toMatchObject({ error: 'placeNotHeld' })
+      }
+      expect(mockPatchRegistration).not.toHaveBeenCalled()
+      expect(mockSES.send).not.toHaveBeenCalled()
+      expect(mockWriteAudit).not.toHaveBeenCalled()
+    })
+
+    it.each(['cancelled', 'invitationRead'])(
+      'refuses a request of a reserve that confirms and sets %s as a whole',
+      async (flag) => {
+        store({ ...told, group: reserve })
+
+        expect((await save(patch('confirmed', flag))).outcome).toBe(410)
+        expect(mockPatchRegistration).not.toHaveBeenCalled()
       }
     )
-    expect(mockPatchRegistration).toHaveBeenCalledTimes(1)
-    expect(mockWriteRegistration).not.toHaveBeenCalled()
 
-    // No audit message for confirmation
-    expect(mockWriteAudit).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        messageKey: 'audit.messages.registrationConfirmed',
-      })
-    )
+    it('saves the confirmation of a dog in a place, also one back from the reserve', async () => {
+      store({ ...told, group: place, reserveNotified: 1 })
 
-    // No email for confirmation
-    expect(mockSES.send).toHaveBeenCalledTimes(1)
+      const res = await save(patch('confirmed'))
 
-    expect(res.outcome).toBe('saved')
+      expect(res.outcome).toBe('saved')
+      expect(res.saved?.registration).toMatchObject({ confirmed: true, group: place })
+    })
+
+    it('answers a resent confirmation of a reserve confirmed earlier as unchanged', async () => {
+      store({ ...told, confirmed: true, group: reserve })
+
+      expect((await save({ ...registrationWithStaticDates, confirmed: true })).outcome).toBe('unchanged')
+    })
+
+    it('lets a reserve cancel', async () => {
+      store({ ...told, group: reserve })
+
+      expect((await save(patch('cancelled'))).outcome).toBe('saved')
+    })
   })
 
   it('should not fail if secretary email fails', async () => {
@@ -1308,6 +1347,7 @@ describe('participantRegistration', () => {
     const event = () => ({ ...JSON.parse(JSON.stringify(eventWithStaticDates)), state })
     const existingJson = () => ({
       ...storedRegistrationJson(registrationWithStaticDates),
+      group: place,
       invitationAttachmentSent: 'sent-attachment',
       messagesSent: { invitation: true, picked: true },
     })
@@ -2099,7 +2139,7 @@ describe('participantRegistration', () => {
   describe('participant field locks (KOE-1588)', () => {
     const entryOpen = () => vi.setSystemTime(eventWithStaticDates.entryStartDate)
     const trialDay = () => vi.setSystemTime(addMinutes(dayStart(eventWithStaticDates.startDate, TIME_ZONE), 720))
-    const picked = { ...unpaidRegistrationWithStaticDates, messagesSent: { picked: true } }
+    const picked = { ...unpaidRegistrationWithStaticDates, ...notifiedPlace }
     const reserveEntrant = { ...unpaidRegistrationWithStaticDates, messagesSent: { reserve: true } }
     const paid = registrationWithStaticDates
     const paidAndPicked = { ...registrationWithStaticDates, messagesSent: { picked: true } }
@@ -2526,8 +2566,14 @@ describe('participantRegistration', () => {
         ['the notes of an entry that never met it', unpaid, ['member'], [change(['notes'], 'changed')]],
         ['a cancellation that edits the notes too', unpaid, ['member'], [...cancel, change(['notes'], 'changed')]],
         [
-          'a confirmation that drops the membership too',
+          'an invitation read that drops the membership too',
           member,
+          ['member'],
+          [create(['invitationRead'], true), dropMembership],
+        ],
+        [
+          'a confirmation that drops the membership too',
+          { ...member, ...notifiedPlace },
           ['member'],
           [create(['confirmed'], true), dropMembership],
         ],
@@ -2920,6 +2966,7 @@ describe('participantRegistration', () => {
       const days: Refusal = [400, 'every day must be a day as yyyy-MM-dd']
       const contentLocked: Refusal = [410, 'the entry can no longer be edited']
       const cancelClosed: Refusal = [410, 'the entry can no longer be cancelled']
+      const noPlace: Refusal = [410, 'there is no place to confirm']
       const sectionLocked: Refusal = [410, 'the entry section can no longer be changed']
       const invalidClass: Refusal = [400, 'invalidClass']
       const invalidTeam: Refusal = [400, 'invalidTeamEntry']
@@ -2978,6 +3025,20 @@ describe('participantRegistration', () => {
           { now: dayBefore, request: asBody(stored(), { cancelled: true, notes: 'changed' }) },
           cancelClosed,
           { now: dayBefore, request: asBody(stored(), { cancelled: true }) },
+        ],
+        [
+          'a closed cancellation before a confirmation without a place',
+          cancelClosed,
+          { now: dayBefore, request: asBody(stored(), { cancelled: true, confirmed: true }) },
+          noPlace,
+          { now: dayBefore, request: asBody(stored(), { confirmed: true }) },
+        ],
+        [
+          'a confirmation without a place before a locked section',
+          noPlace,
+          { now: trialDay, request: asBody(stored(), { ...otherDays, confirmed: true }) },
+          sectionLocked,
+          { now: trialDay, request: asBody(stored(), otherDays) },
         ],
         [
           'a closed cancellation before a locked section',

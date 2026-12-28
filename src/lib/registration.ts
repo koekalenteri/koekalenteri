@@ -797,6 +797,14 @@ export const getRegistrationGroupKey = (reg: RegistrationPlacement): string => {
 export const isStarter = (reg: RegistrationPlacement): boolean => isParticipantGroup(getRegistrationGroupKey(reg))
 
 /**
+ * Whether the entry holds a place now and its place message has gone out: only then is there a place to
+ * confirm (KOE-1791). The message alone does not tell it, as its mark stays on the row when the dog
+ * leaves the place.
+ */
+export const hasNotifiedPlace = (reg: RegistrationPlacement & Pick<JsonRegistration, 'messagesSent'>): boolean =>
+  isStarter(reg) && Boolean(reg.messagesSent?.picked)
+
+/**
  * A registration that carries the server's payment picture, as every response to the participant
  * does (KOE-1530): what the participant's pages need before they can say anything of the payment.
  */

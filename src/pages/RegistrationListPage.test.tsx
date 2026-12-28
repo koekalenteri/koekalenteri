@@ -23,6 +23,7 @@ import * as eventApi from '../api/event'
 import { APIError } from '../api/http'
 import * as registrationApi from '../api/registration'
 import theme from '../assets/Theme'
+import { useRegistrationSubscription } from '../hooks/useRegistrationSubscription'
 import { locales } from '../i18n'
 import { languageStorageKey } from '../lib/client/storage'
 import { Path } from '../routeConfig'
@@ -104,6 +105,15 @@ describe('RegistrationListPage', () => {
     vi.resetAllMocks()
     vi.useRealTimers()
   })
+
+  /** The server answers with an entry that holds a place to confirm (KOE-1791). */
+  const servePlace = () =>
+    vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
+      ...registrationWithStaticDates,
+      hasPlace: true,
+      messagesSent: { picked: true },
+      payment: paymentPictureWith(),
+    })
 
   // Helper function to render the component with router
   const renderWithRouter = async (
@@ -346,6 +356,7 @@ describe('RegistrationListPage', () => {
     ['the trial ended yesterday', '2021-02-12T12:00:00.000+02:00', false],
   ])('opens the confirm dialog on the confirm route when %s: %s', async (_label, now, opens) => {
     vi.setSystemTime(new Date(now))
+    servePlace()
     await renderWithRouter('/r/test1/nou-registration/confirm')
     await flushPromises()
 
@@ -374,6 +385,7 @@ describe('RegistrationListPage', () => {
     })
 
     it('does not open the confirm dialog on the confirm route', async () => {
+      servePlace()
       await renderWithRouter('/r/test1/nou-registration/confirm')
       await flushPromises()
 
@@ -449,6 +461,7 @@ describe('RegistrationListPage', () => {
       vi.setSystemTime(new Date(now))
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...unpaidRegistrationWithStaticDates,
+        hasPlace: true,
         messagesSent: { picked: true },
         payment: owing,
       })
@@ -466,6 +479,7 @@ describe('RegistrationListPage', () => {
       vi.setSystemTime(new Date('2021-02-14T12:00:00.000+02:00'))
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...unpaidRegistrationWithStaticDates,
+        hasPlace: true,
         messagesSent: { picked: true },
         payment: owing,
       })
@@ -479,6 +493,7 @@ describe('RegistrationListPage', () => {
     it('goes to pay from the payment dialog after the trial, while confirming is closed', async () => {
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...unpaidRegistrationWithStaticDates,
+        hasPlace: true,
         messagesSent: { picked: true },
         payment: owing,
       })
@@ -495,6 +510,7 @@ describe('RegistrationListPage', () => {
       vi.setSystemTime(new Date('2021-02-18T23:59:00.000+02:00'))
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...unpaidRegistrationWithStaticDates,
+        hasPlace: true,
         messagesSent: { picked: true },
         payment: owing,
       })
@@ -523,6 +539,7 @@ describe('RegistrationListPage', () => {
       vi.setSystemTime(new Date(now))
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...registrationWithStaticDates,
+        hasPlace: true,
         messagesSent: { picked: true },
         payment: paymentPictureWith(),
       })
@@ -592,6 +609,7 @@ describe('RegistrationListPage', () => {
 
   it('opens confirm dialog when on confirm route', async () => {
     vi.setSystemTime(new Date('2021-02-08')) // must be before event.endDate
+    servePlace()
     await renderWithRouter('/r/test1/nou-registration/confirm')
 
     await flushPromises()
@@ -605,6 +623,7 @@ describe('RegistrationListPage', () => {
     vi.setSystemTime(new Date('2021-02-08'))
     vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
       ...registrationWithStaticDates,
+      hasPlace: true,
       messagesSent: { picked: true },
       payment: paymentPictureWith(),
     })
@@ -619,6 +638,121 @@ describe('RegistrationListPage', () => {
 
     expect(screen.getByRole('dialog', { name: 'registration.confirmDialog.title' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'cancel' }))
+  })
+
+  // KOE-1791: the place message stays sent when the dog leaves the place; the server says whether it has one now.
+  describe('a dog moved from its place to the reserve', () => {
+    const inReserve = {
+      ...registrationWithStaticDates,
+      hasPlace: false,
+      messagesSent: { picked: true },
+      payment: paymentPictureWith(),
+    }
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date('2021-02-08'))
+    })
+
+    it.each([
+      ['not confirmed', {}],
+      ['confirmed while it had the place', { confirmed: true }],
+      ['invited while it had the place', { confirmed: true, invitationRead: true }],
+    ])('reads as received and offers nothing to confirm when %s', async (_label, fields) => {
+      vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({ ...inReserve, ...fields })
+      await renderWithRouter('/r/test1/nou-registration')
+      await flushPromises()
+
+      expect(screen.getByText('registration.status.received')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'registration.confirmDialog.cta' })).not.toBeInTheDocument()
+    })
+
+    it('does not open the confirm dialog from the link of the place message', async () => {
+      vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue(inReserve)
+      await renderWithRouter('/r/test1/nou-registration/confirm')
+      await flushPromises()
+
+      expect(screen.queryByRole('dialog', { name: 'registration.confirmDialog.title' })).not.toBeInTheDocument()
+      expect(enqueueSnackbar).toHaveBeenCalledExactlyOnceWith('registration.notifications.placeNotHeld', {
+        variant: 'info',
+      })
+    })
+
+    it.each([
+      ['a place', { hasPlace: true }],
+      ['a cancelled entry', { cancelled: true }],
+      ['an entry confirmed before', { confirmed: true }],
+    ])('says nothing of a missing place on the link of %s', async (_label, fields) => {
+      vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({ ...inReserve, ...fields })
+      await renderWithRouter('/r/test1/nou-registration/confirm')
+      await flushPromises()
+
+      expect(enqueueSnackbar).not.toHaveBeenCalled()
+    })
+
+    it('opens no payment dialog by itself, and still offers to pay what is owed', async () => {
+      vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({ ...inReserve, payment: owing })
+      await renderWithRouter('/r/test1/nou-registration')
+      await flushPromises()
+
+      expect(screen.queryByRole('dialog', { name: 'registration.paymentDialog.title' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'registration.cta.pay' })).toBeInTheDocument()
+    })
+
+    it('does not call a paid entry confirmed on the return from the payment', async () => {
+      vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue(inReserve)
+      await renderWithRouter('/r/test1/nou-registration/saved')
+      await flushPromises()
+
+      expect(enqueueSnackbar).toHaveBeenCalledWith('registration.saved count, to', expect.anything())
+      expect(enqueueSnackbar).not.toHaveBeenCalledWith('registration.paidAndConfirmed to', expect.anything())
+    })
+
+    it('closes the dialog of a stale page and shows the entry as it is when the server refuses', async () => {
+      vi.spyOn(registrationApi, 'getRegistration')
+        .mockResolvedValueOnce({ ...inReserve, hasPlace: true })
+        .mockResolvedValue(inReserve)
+      vi.spyOn(registrationApi, 'patchRegistration').mockRejectedValue(
+        new APIError(new Response(null, { status: 410, statusText: 'Gone' }), { error: 'placeNotHeld' })
+      )
+      const { user } = await renderWithRouter('/r/test1/nou-registration/confirm')
+      await flushPromises()
+
+      await user.click(screen.getByRole('button', { name: 'registration.confirmDialog.cta' }))
+      await flushPromises()
+
+      expect(screen.queryByRole('dialog', { name: 'registration.confirmDialog.title' })).not.toBeInTheDocument()
+      expect(screen.getByText('registration.status.received')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['to the reserve', {}],
+      ['to the cancelled', { cancelled: true }],
+    ])('closes the open dialog with a word when the dog is moved %s, and leaves it closed', async (_label, moved) => {
+      const withPlace = { ...inReserve, hasPlace: true }
+      vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue(withPlace)
+      let receive: Parameters<typeof useRegistrationSubscription>[1] = () => undefined
+      vi.mocked(useRegistrationSubscription).mockImplementation((_registration, setRegistration) => {
+        receive = setRegistration
+      })
+      await renderWithRouter('/r/test1/nou-registration/confirm')
+      await flushPromises()
+      expect(screen.getByRole('dialog', { name: 'registration.confirmDialog.title' })).toBeVisible()
+
+      await act(async () => receive({ ...inReserve, ...moved }))
+      await flushPromises()
+
+      expect(screen.queryByRole('dialog', { name: 'registration.confirmDialog.title' })).not.toBeInTheDocument()
+      expect(enqueueSnackbar).toHaveBeenCalledExactlyOnceWith('registration.notifications.placeNotHeld', {
+        variant: 'info',
+      })
+
+      await act(async () => receive(withPlace))
+      await flushPromises()
+
+      expect(screen.getByRole('button', { name: 'registration.confirmDialog.cta' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'registration.confirmDialog.title' })).not.toBeInTheDocument()
+      expect(enqueueSnackbar).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('shows loading instead of event not found while confirm route event fetch is pending', async () => {
@@ -684,6 +818,7 @@ describe('RegistrationListPage', () => {
     const patchRegistrationSpy = vi.spyOn(registrationApi, 'patchRegistration').mockReturnValue(confirmRequest as never)
 
     vi.setSystemTime(new Date('2021-02-08')) // must be before event.endDate
+    servePlace()
     await renderWithRouter('/r/test1/nou-registration/confirm')
 
     await flushPromises()
@@ -717,6 +852,7 @@ describe('RegistrationListPage', () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
     vi.setSystemTime(new Date('2021-02-08'))
+    servePlace()
     const { user } = await renderWithRouter('/r/test1/nou-registration/confirm')
 
     await flushPromises()
@@ -817,6 +953,7 @@ describe('RegistrationListPage', () => {
   it('closes confirm dialog when close button is clicked', async () => {
     vi.setSystemTime(new Date('2021-02-08')) // must be before event.endDate
 
+    servePlace()
     const { user } = await renderWithRouter('/r/test1/nou-registration/confirm')
 
     await flushPromises()
@@ -838,6 +975,7 @@ describe('RegistrationListPage', () => {
     // GetRegistration offers paying to a picked place that owes its fee (KOE-1526).
     vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
       ...unpaidRegistrationWithStaticDates,
+      hasPlace: true,
       id: 'unpaid-picked-nou-registration',
       messagesSent: { picked: true },
       payment: owing,
@@ -877,6 +1015,7 @@ describe('RegistrationListPage', () => {
     it('asks for the fee again once the reserve is lifted into a place', async () => {
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...refunded,
+        hasPlace: true,
         messagesSent: { picked: true },
         payment: paymentPictureWith({ ...owing, refundedAmount: 123 }),
       })
@@ -895,6 +1034,7 @@ describe('RegistrationListPage', () => {
       vi.spyOn(eventApi, 'getEvent').mockResolvedValue({ ...eventWithStaticDates, paymentTime: 'confirmation' })
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...unpaidRegistrationWithStaticDates,
+        hasPlace: false,
         messagesSent: { picked: true },
         payment: paymentPictureWith({ due: 123, standing: false, status: 'waitingForPlace' }),
       })
@@ -907,6 +1047,7 @@ describe('RegistrationListPage', () => {
     it('stays closed while a payment is being verified', async () => {
       vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
         ...unpaidRegistrationWithStaticDates,
+        hasPlace: true,
         messagesSent: { picked: true },
         payment: owing,
       })
@@ -1050,6 +1191,7 @@ describe('RegistrationListPage', () => {
   it('shows no paid snackbar on the saved route while no money stands, whatever the stored status says', async () => {
     vi.spyOn(registrationApi, 'getRegistration').mockResolvedValue({
       ...registrationWithStaticDates,
+      hasPlace: true,
       messagesSent: { picked: true },
       payment: owing,
       paymentStatus: 'SUCCESS',

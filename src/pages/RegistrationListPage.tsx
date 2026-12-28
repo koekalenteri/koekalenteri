@@ -81,6 +81,10 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
     () => !event || !isConfirmedEvent(event) || !registration || isRegistrationEditingClosed(event, registration),
     [event, registration]
   )
+  // The server says whether the entry holds a place it has been told of, which needs the group this
+  // page does not have (KOE-1791). The button, the place message's link and the dialog read this one rule.
+  const canConfirm =
+    !allDisabled && Boolean(registration?.hasPlace) && !registration?.confirmed && !registration?.cancelled
   // Paying has its own window, through the week after the trial, whatever the class's state (KOE-1589).
   const payDisabled = !event || !isConfirmedEvent(event) || !registration || !isPaymentWindowOpen(event)
   // Editing what the entry says closes by the edit form's own rule, which also holds from the close
@@ -121,7 +125,7 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
     if (confirmPending) {
       return
     }
-    if (allDisabled || !event || !registration || registration.confirmed || registration.cancelled) {
+    if (!canConfirm || !event || !registration) {
       setConfirmOpen(false)
       return
     }
@@ -138,7 +142,7 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
     } finally {
       setConfirmPending(false)
     }
-  }, [actions, allDisabled, confirmPending, event, registration, setRegistration, t])
+  }, [actions, canConfirm, confirmPending, event, registration, setRegistration, t])
 
   const handlePayment = useCallback(async () => {
     if (payDisabled || registration.cancelled) {
@@ -180,7 +184,7 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
   useEffect(() => {
     if (!registration) return
     if (location.pathname.endsWith('/saved')) {
-      if (registration?.messagesSent?.picked && registration.payment?.standing) {
+      if (registration?.hasPlace && registration.payment?.standing) {
         enqueueSnackbar(
           t('registration.paidAndConfirmed', {
             to: registration.payer?.email,
@@ -233,20 +237,14 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
     // On the confirm route the confirm dialog goes first: the payment dialog would stack on top of
     // it and its backdrop would swallow the confirm button (KOE-1265). It opens once confirmed, or at
     // once when confirming has closed and the fee is still payable (KOE-1589).
-    if (confirm && !registration.confirmed && !allDisabled) return
+    if (confirm && canConfirm) return
 
     // The same offer as the pay button: the server's picture, never while a payment is being
     // verified (KOE-1526).
-    if (
-      paymentDue > 0 &&
-      registration.messagesSent?.picked &&
-      payment?.canPay &&
-      !payDisabled &&
-      !paymentVerificationInProgress
-    ) {
+    if (paymentDue > 0 && registration.hasPlace && payment?.canPay && !payDisabled && !paymentVerificationInProgress) {
       setPaymentOpen((current) => current ?? true)
     }
-  }, [allDisabled, confirm, event, registration, payment, paymentDue, payDisabled, paymentVerificationInProgress])
+  }, [canConfirm, confirm, event, registration, payment, paymentDue, payDisabled, paymentVerificationInProgress])
 
   useEffect(() => {
     if (!registration || registration.cancelled) return
@@ -257,12 +255,22 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
   }, [cancel, registration])
 
   useEffect(() => {
-    if (!event || !registration || registration.cancelled || registration.confirmed) return
-
-    if (confirm && !allDisabled) {
+    if (confirm && canConfirm) {
       setConfirmOpen((current) => current ?? true)
     }
-  }, [allDisabled, confirm, event, registration])
+  }, [canConfirm, confirm])
+
+  // Whoever came to confirm is told when there is no place: by the link of a place message, or with the
+  // dialog open as the place goes, which then stays closed though the place comes back (KOE-1791). A
+  // confirmation on its way gets the server's answer instead.
+  const placeGone = !allDisabled && !registration?.confirmed && registration?.hasPlace === false
+  const cameToConfirm = confirmOpen ?? (confirm && !registration?.cancelled)
+  useEffect(() => {
+    if (placeGone && cameToConfirm && !confirmPending) {
+      setConfirmOpen(false)
+      enqueueSnackbar(t('registration.notifications.placeNotHeld'), { variant: 'info' })
+    }
+  }, [cameToConfirm, confirmPending, placeGone, t])
 
   // A page with nothing but a sentence to show still has a name for a screen reader (KOE-1519).
   if (registration === null && paymentReturn && !params.editToken) {
@@ -324,7 +332,7 @@ export function RegistrationListPage({ cancel, confirm, invitation }: Registrati
             <InfoBox
               event={event}
               registration={registration}
-              confirmDisabled={allDisabled}
+              canConfirm={canConfirm}
               onConfirm={() => setConfirmOpen(true)}
               payDisabled={payDisabled}
               paymentVerificationInProgress={paymentVerificationInProgress}
