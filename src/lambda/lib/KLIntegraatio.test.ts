@@ -353,6 +353,30 @@ describe('KLIntegraatio', () => {
     })
   })
 
+  describe('the directory lists', () => {
+    it.each([
+      ['lueYlituomarit', 'Koe/Ylituomarit'],
+      ['lueKoetoimitsijat', 'Koe/Koetoimitsijat'],
+    ] as const)('%s asks the people of one koemuoto and returns the rows as they are', async (method, path) => {
+      const rows = [{ jäsennumero: 1, kennelpiiri: 5, nimi: 'testinen testi', puhelin: '' }]
+      replies.push(tokenReply(3600), { body: rows })
+
+      await expect(klint[method]({ koemuoto: 'MEJÄ' })).resolves.toEqual({ json: rows, status: 200 })
+
+      expect(requests[1].method).toBe('GET')
+      expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/${path}?koemuoto=MEJ%C3%84`)
+    })
+
+    it('lueKennelpiirit asks the districts', async () => {
+      const rows = [{ kennelpiiri: 'Etelä-Hämeen kennelpiiri ry.', numero: 1 }]
+      replies.push(tokenReply(3600), { body: rows })
+
+      await expect(klint.lueKennelpiirit()).resolves.toEqual({ json: rows, status: 200 })
+
+      expect(requests[1].url).toBe(`${config.KL_INT_API_URL}Integraatio/Yleista/Kennelpiirit`)
+    })
+  })
+
   describe('lueKoemuoto', () => {
     it('asks Integraatio/Koe/Koemuoto with the koemuoto parameter', async () => {
       replies.push(tokenReply(3600), { body: koemuotoNOWT })

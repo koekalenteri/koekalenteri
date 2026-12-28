@@ -90,6 +90,28 @@ export type KLIntKoemuotoParametrit = {
   koemuoto: string
 }
 
+/**
+ * A chief judge or a trial official of Koe/Ylituomarit or Koe/Koetoimitsijat (Testi2 and production,
+ * 28.12.2026, KOE-1754). The document of v1.02 names only the first three fields. The contact fields are
+ * optional here for that reason: one that is not in the row is not known, which is not the same as the
+ * empty string of a person who has none.
+ */
+export type KLIntKoeHenkilö = {
+  jäsennumero: number
+  nimi: string
+  /** The number of the district; its name is in Yleista/Kennelpiirit. */
+  kennelpiiri: number
+  paikkakunta?: string | null
+  puhelin?: string | null
+  sähköposti?: string | null
+}
+
+/** One district of Yleista/Kennelpiirit (Testi2, 28.12.2026). */
+export type KLIntKennelpiiri = {
+  kennelpiiri: string
+  numero: number
+}
+
 /** What both versions of the API call by the same name in a trial of the Koe/Kokeet list. */
 type KLIntKoeListassaYhteiset = {
   alku: string

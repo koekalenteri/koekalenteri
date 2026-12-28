@@ -1,8 +1,10 @@
 import type { JsonEventType, JsonJudge, JsonUser } from '../../types'
+import type { KLIntKoeHenkilö } from '../types/KLIntegraatio'
 import type { PartialJsonJudge } from './judge'
+import type { DirectoryApi, FetchedDirectory, FetchedPerson } from './officialDirectory'
 import { vi } from 'vitest'
 import { constructAPIGwEvent } from '../test-utils/helpers'
-import KLAPI from './KLAPI'
+import { loggedLines } from '../test-utils/logs'
 
 const mockAuthorize = vi.fn<(event: unknown) => Promise<JsonUser | null>>()
 vi.doMock('./auth', () => ({
@@ -19,7 +21,9 @@ vi.doMock('./user', () => ({
   updateUsersFromOfficialsOrJudges: mockUpdateUsers,
 }))
 
-const { createOfficialDirectoryLambda, syncOfficialDirectory } = await import('./officialDirectory')
+const { createOfficialDirectoryLambda, fetchOfficialDirectory, syncOfficialDirectory } = await import(
+  './officialDirectory'
+)
 const { collectionChangesSince } = await import('./incremental')
 
 const user: JsonUser = {
@@ -52,17 +56,23 @@ const stored: JsonJudge = {
 }
 const deleted: JsonJudge = { ...stored, deletedAt: '2024-01-02T00:00:00.000Z', id: 456 }
 
-// Never asked for its config: the fetch below is a test double.
-const klapi = new KLAPI(() => Promise.reject(new Error('not used')))
-const fetch = vi.fn<(klapi: KLAPI, eventTypes: string[]) => Promise<PartialJsonJudge[] | undefined>>()
-const update = vi.fn<(entries: PartialJsonJudge[]) => Promise<void>>()
+const readList = vi.fn<DirectoryApi['lueYlituomarit']>()
+const readDistricts = vi.fn<DirectoryApi['lueKennelpiirit']>()
+const klint: DirectoryApi = {
+  lueKennelpiirit: readDistricts,
+  lueKoetoimitsijat: vi.fn(),
+  lueYlituomarit: readList,
+}
+const fetched: FetchedDirectory = { people: [entry], read: ['NOME-B'], unread: [] }
+const fetch = vi.fn<(klint: DirectoryApi, eventTypes: string[]) => Promise<FetchedDirectory | undefined>>()
+const update = vi.fn<(directory: FetchedDirectory) => Promise<PartialJsonJudge[]>>()
 const readAll = vi.fn<() => Promise<JsonJudge[]>>()
 const onRefreshed = vi.fn<(collections: string[]) => Promise<unknown>>()
 
 const directoryLambda = createOfficialDirectoryLambda({
   collection: 'judges',
   fetch,
-  klapi: () => klapi,
+  klint: () => klint,
   onRefreshed,
   readAll,
   role: 'judge',
@@ -130,21 +140,27 @@ describe('createOfficialDirectoryLambda', () => {
 
   it('refreshes from the active official event types, then syncs the directory and its users', async () => {
     mockAuthorize.mockResolvedValueOnce(admin)
-    fetch.mockResolvedValueOnce([entry])
+    fetch.mockResolvedValueOnce(fetched)
+    // What the directory became, not what the lists said, is what the users follow.
+    const synced = { ...entry, eventTypes: ['NOME-B', 'MEJÄ'] }
+    update.mockResolvedValueOnce([synced])
 
     const res = await refresh()
 
-    expect(fetch).toHaveBeenCalledWith(klapi, ['NOME-B'])
-    expect(update).toHaveBeenCalledWith([entry])
-    expect(mockUpdateUsers).toHaveBeenCalledWith([entry], 'judge')
+    expect(fetch).toHaveBeenCalledWith(klint, ['NOME-B'])
+    expect(update).toHaveBeenCalledWith(fetched)
+    expect(mockUpdateUsers).toHaveBeenCalledWith([synced], 'judge')
     expect(onRefreshed).toHaveBeenCalledWith(['judges', 'users'])
     expect(res.statusCode).toEqual(200)
     expect(JSON.parse(res.body)).toEqual([stored])
   })
 
-  it('leaves the directory and the users alone when the Kennel Club returns nothing', async () => {
+  it.each<[string, FetchedDirectory | undefined]>([
+    ['a read failed', undefined],
+    ['no list could be had', { people: [], read: [], unread: ['NOME-B'] }],
+  ])('leaves the directory and the users alone when %s', async (_, directory) => {
     mockAuthorize.mockResolvedValueOnce(admin)
-    fetch.mockResolvedValueOnce(undefined)
+    fetch.mockResolvedValueOnce(directory)
 
     const res = await refresh()
 
@@ -152,6 +168,135 @@ describe('createOfficialDirectoryLambda', () => {
     expect(mockUpdateUsers).not.toHaveBeenCalled()
     expect(onRefreshed).toHaveBeenCalledWith(['judges', 'users'])
     expect(res.statusCode).toEqual(200)
+  })
+})
+
+describe('fetchOfficialDirectory', () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+  const row: KLIntKoeHenkilö = {
+    jäsennumero: 1,
+    kennelpiiri: 5,
+    nimi: 'testinen testi',
+    paikkakunta: 'jossain',
+    puhelin: '040',
+    sähköposti: 'Testi1@Example.com',
+  }
+  const refused = { status: 403, virheet: ['Ei käyttöoikeutta koemuotoon'] }
+
+  type ListResult = Awaited<ReturnType<DirectoryApi['lueYlituomarit']>>
+  const read = (lists: Record<string, ListResult>) => {
+    readList.mockImplementation(async ({ koemuoto }) => lists[koemuoto])
+    return fetchOfficialDirectory(klint, Object.keys(lists), {
+      errorContext: 'test',
+      errorLabel: 'judges',
+      fetch: (client, eventType) => client.lueYlituomarit({ koemuoto: eventType }),
+    })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    readDistricts.mockResolvedValue({ json: [{ kennelpiiri: 'Helsingin kennelpiiri', numero: 5 }], status: 200 })
+  })
+
+  it('asks nothing without event types', async () => {
+    await expect(read({})).resolves.toEqual({ people: [], read: [], unread: [] })
+    expect(readDistricts).not.toHaveBeenCalled()
+  })
+
+  it('gives each person once, with every type whose list they are on and the name of their district', async () => {
+    const other = { ...row, jäsennumero: 2 }
+
+    const directory = await read({
+      'NOME-A': { json: [row], status: 200 },
+      'NOME-B': { json: [other, row], status: 200 },
+    })
+
+    const person = {
+      district: 'Helsingin kennelpiiri',
+      email: 'testi1@example.com',
+      location: 'Jossain',
+      name: 'Testinen Testi',
+      phone: '040',
+    }
+    expect(directory).toEqual({
+      people: [
+        { ...person, eventTypes: ['NOME-A', 'NOME-B'], id: 1 },
+        { ...person, eventTypes: ['NOME-B'], id: 2 },
+      ],
+      read: ['NOME-A', 'NOME-B'],
+      unread: [],
+    })
+  })
+
+  it('tells an empty contact field from one that is not in the answer', async () => {
+    const directory = await read({
+      'NOME-B': {
+        json: [
+          { ...row, paikkakunta: '', puhelin: '', sähköposti: '' },
+          { jäsennumero: 2, kennelpiiri: 5, nimi: 'ilman kenttiä' },
+          { ...row, jäsennumero: 3, kennelpiiri: 99, paikkakunta: null, puhelin: null, sähköposti: null },
+        ],
+        status: 200,
+      },
+    })
+
+    // toStrictEqual: a key holding undefined is not a key left out.
+    expect(directory?.people).toStrictEqual([
+      {
+        district: 'Helsingin kennelpiiri',
+        email: '',
+        eventTypes: ['NOME-B'],
+        id: 1,
+        location: '',
+        name: 'Testinen Testi',
+        phone: '',
+      },
+      { district: 'Helsingin kennelpiiri', eventTypes: ['NOME-B'], id: 2, name: 'Ilman Kenttiä' },
+      { eventTypes: ['NOME-B'], id: 3, name: 'Testinen Testi' },
+    ])
+  })
+
+  it.each<[string, ListResult]>([
+    ['refused', refused],
+    ['not found', { status: 404, virheet: ['Ei tulosta'] }],
+    ['empty', { json: [], status: 200 }],
+  ])('goes on past a list that is %s, and says that nothing is known of its people', async (_, result) => {
+    const directory = await read({ MEJÄ: result, 'NOME-B': { json: [row], status: 200 } })
+
+    expect(directory).toMatchObject({ people: [{ eventTypes: ['NOME-B'], id: 1 }], read: ['NOME-B'], unread: ['MEJÄ'] })
+    expect(loggedLines(warnSpy)).toEqual([
+      expect.objectContaining({ eventType: 'MEJÄ', label: 'judges', status: result.status }),
+    ])
+  })
+
+  it.each<[string, ListResult]>([
+    ['a server error', { status: 500 }],
+    ['a call that got no answer', { error: 'timeout', status: 0 }],
+    ['an answer that is not JSON', { error: 'Response is not JSON', status: 200 }],
+    ['an answer without a body', { status: 200 }],
+    // What the API could send against its types: the cast is the point of these two.
+    ['an answer that is not a list', { json: {} as KLIntKoeHenkilö[], status: 200 }],
+    ['a row without a member number', { json: [row, { nimi: 'x' } as KLIntKoeHenkilö], status: 200 }],
+    ['a row without a name', { json: [{ ...row, nimi: ' ' }], status: 200 }],
+  ])('gives nothing at all after %s', async (_, result) => {
+    await expect(read({ 'NOME-A': { json: [row], status: 200 }, 'NOME-B': result })).resolves.toBeUndefined()
+
+    expect(loggedLines(errorSpy)).toEqual([
+      expect.objectContaining({ context: 'test', eventType: 'NOME-B', label: 'judges', status: result.status }),
+    ])
+  })
+
+  it.each([{ status: 500 }, { json: [], status: 200 }])('gives nothing without the districts: %j', async (result) => {
+    readDistricts.mockResolvedValue(result)
+
+    await expect(read({ 'NOME-B': { json: [row], status: 200 } })).resolves.toBeUndefined()
+
+    expect(readList).not.toHaveBeenCalled()
+    expect(loggedLines(errorSpy)).toEqual([
+      expect.objectContaining({ message: 'failed to fetch districts, aborting', status: result.status }),
+    ])
   })
 })
 
@@ -173,9 +318,9 @@ describe('syncOfficialDirectory', () => {
     vi.useRealTimers()
   })
 
-  const sync = async (rows: JsonJudge[], incoming: PartialJsonJudge[]) => {
+  const run = async (rows: JsonJudge[], directory: FetchedDirectory) => {
     const written: JsonJudge[] = []
-    await syncOfficialDirectory(incoming, {
+    const live = await syncOfficialDirectory<PartialJsonJudge, JsonJudge>(directory, {
       create: (entry, at): JsonJudge => ({
         active: true,
         createdAt: at,
@@ -197,12 +342,15 @@ describe('syncOfficialDirectory', () => {
         phone,
       }),
       readAll: async () => rows,
+      toEntry: (complete) => ({ ...complete, official: true }),
       writeAll: async (entries) => {
         written.push(...entries)
       },
     })
-    return written
+    return { live, written }
   }
+  const sync = async (rows: JsonJudge[], people: FetchedPerson[]) =>
+    (await run(rows, { people, read: ['NOME-B'], unread: [] })).written
 
   it('restores a deleted entry that is back on the list, in place, once', async () => {
     const row = structuredClone(returning)
@@ -235,5 +383,94 @@ describe('syncOfficialDirectory', () => {
     const written = await sync([structuredClone(returning)], [{ ...entry, id: 789 }])
 
     expect(written).toEqual([expect.objectContaining({ id: 789 })])
+  })
+
+  describe('a type whose list could not be had', () => {
+    const read = { read: ['NOME-B', 'NOU'], unread: ['MEJÄ'] }
+    const other: FetchedPerson = { ...entry, id: 789 }
+
+    it('keeps a person known for it alone as they are', async () => {
+      const row: JsonJudge = { ...stored, eventTypes: ['MEJÄ'], phone: '040' }
+
+      const { live, written } = await run([structuredClone(row)], { people: [other], ...read })
+
+      expect(written).toEqual([expect.objectContaining({ id: 789 })])
+      expect(live).toContainEqual({ ...entry, eventTypes: ['MEJÄ'], phone: '040' })
+    })
+
+    it('stays with a person who is on another list', async () => {
+      const row: JsonJudge = { ...stored, eventTypes: ['MEJÄ', 'NOME-B'] }
+
+      const { live, written } = await run([row], { people: [{ ...entry, eventTypes: ['NOME-B', 'NOU'] }], ...read })
+
+      expect(written).toEqual([{ ...stored, eventTypes: ['MEJÄ', 'NOME-B', 'NOU'], modifiedAt: now }])
+      expect(live).toEqual([{ ...entry, eventTypes: ['MEJÄ', 'NOME-B', 'NOU'] }])
+    })
+
+    it('is all that is left to a person off the lists that were read', async () => {
+      const row: JsonJudge = { ...stored, eventTypes: ['NOME-B', 'MEJÄ'] }
+
+      const { written } = await run([row], { people: [other], ...read })
+
+      expect(written).toContainEqual({ ...stored, eventTypes: ['MEJÄ'], modifiedAt: now })
+      expect(row.deletedAt).toBeUndefined()
+    })
+
+    it('does not bring back a person deleted earlier, nor the rights of one who comes back', async () => {
+      const gone: JsonJudge = { ...returning, eventTypes: ['MEJÄ'], id: 456 }
+      const back: JsonJudge = { ...returning, eventTypes: ['MEJÄ', 'NOME-B'] }
+
+      const { live, written } = await run([gone, back], { people: [entry], ...read })
+
+      expect(written).toEqual([{ ...back, eventTypes: ['NOME-B'], modifiedAt: now, modifiedBy: 'system' }])
+      expect(live).toEqual([entry])
+    })
+  })
+
+  it('deletes a person off every list that was read, whatever types nobody asked for they had', async () => {
+    const row: JsonJudge = { ...stored, eventTypes: ['NOME-B', 'NKM'] }
+
+    const written = await sync([row], [{ ...entry, id: 789 }])
+
+    expect(written).toContainEqual({ ...row, deletedAt: now, deletedBy: 'system' })
+  })
+
+  it('writes nothing for the same rights listed in another order', async () => {
+    const row: JsonJudge = { ...stored, eventTypes: ['NOU', 'NOME-B'] }
+
+    const { written } = await run([row], {
+      people: [{ ...entry, eventTypes: ['NOME-B', 'NOU'] }],
+      read: ['NOME-B', 'NOU'],
+      unread: [],
+    })
+
+    expect(written).toEqual([])
+  })
+
+  describe('a contact field', () => {
+    const row: JsonJudge = { ...stored, location: 'Espoo', phone: '040' }
+
+    it('that is not in the answer stays as stored', async () => {
+      const { live, written } = await run([structuredClone(row)], {
+        people: [{ eventTypes: ['NOME-B'], id: entry.id, name: entry.name }],
+        read: ['NOME-B'],
+        unread: [],
+      })
+
+      expect(written).toEqual([])
+      expect(live).toEqual([{ ...entry, location: 'Espoo', phone: '040' }])
+    })
+
+    it('that is empty in the answer is emptied', async () => {
+      const written = await sync([structuredClone(row)], [{ ...entry, email: '', location: '', phone: '' }])
+
+      expect(written).toEqual([{ ...row, email: '', location: '', modifiedAt: now, phone: '' }])
+    })
+
+    it('that is not in the answer is empty for a new person', async () => {
+      const written = await sync([], [{ eventTypes: ['NOME-B'], id: 789, name: 'New Person' }])
+
+      expect(written).toEqual([expect.objectContaining({ district: '', email: '', id: 789, name: 'New Person' })])
+    })
   })
 })

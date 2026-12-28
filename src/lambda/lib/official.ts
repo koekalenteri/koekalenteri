@@ -1,22 +1,20 @@
 import type { JsonOfficial, Official } from '../../types'
-import type KLAPI from './KLAPI'
-import { KLKieli } from '../types/KLAPI'
-import { fetchOfficialDirectory, mapOfficialDirectoryEntry, syncOfficialDirectory } from './officialDirectory'
+import type { DirectoryApi, FetchedDirectory } from './officialDirectory'
+import { fetchOfficialDirectory, syncOfficialDirectory } from './officialDirectory'
 import { readOfficialsIncludingDeleted, writeOfficials } from './repositories/officialRepository'
 
 export const fetchOfficialsForEventTypes = async (
-  klapi: KLAPI,
+  klint: DirectoryApi,
   eventTypes: string[]
-): Promise<Official[] | undefined> =>
-  fetchOfficialDirectory(klapi, eventTypes, {
+): Promise<FetchedDirectory | undefined> =>
+  fetchOfficialDirectory(klint, eventTypes, {
     errorContext: 'fetchOfficialsForEventTypes',
     errorLabel: 'officials',
-    fetch: (client, eventType) => client.lueKoemuodonKoetoimitsijat({ Kieli: KLKieli.Suomi, Koemuoto: eventType }),
-    map: mapOfficialDirectoryEntry,
+    fetch: (client, eventType) => client.lueKoetoimitsijat({ koemuoto: eventType }),
   })
 
-export const updateOfficials = (officials: Official[]): Promise<void> =>
-  syncOfficialDirectory(officials, {
+export const updateOfficials = (directory: FetchedDirectory): Promise<Official[]> =>
+  syncOfficialDirectory<Official, JsonOfficial>(directory, {
     create: (official, now): JsonOfficial => ({
       createdAt: now,
       createdBy: 'system',
@@ -35,5 +33,6 @@ export const updateOfficials = (officials: Official[]): Promise<void> =>
       phone: official.phone,
     }),
     readAll: readOfficialsIncludingDeleted,
+    toEntry: (entry): Official => entry,
     writeAll: writeOfficials,
   })

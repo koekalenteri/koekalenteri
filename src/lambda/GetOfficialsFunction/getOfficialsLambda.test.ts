@@ -8,14 +8,13 @@ vi.doMock('../lib/ws/actions', () => ({
 
 import { constructAPIGwEvent } from '../test-utils/helpers'
 
-const mockKLAPI = {
-  lueKoemuodonKoetoimitsijat: vi.fn(),
-  lueKoemuodonYlituomarit: vi.fn(),
+const mockKlint = {
+  lueKennelpiirit: vi.fn(),
+  lueKoetoimitsijat: vi.fn(),
+  lueYlituomarit: vi.fn(),
 }
-vi.doMock('../lib/KLAPI', () => ({
-  default: vi.fn(function MockKLAPI() {
-    return mockKLAPI
-  }),
+vi.doMock('../lib/KLIntegraatio', () => ({
+  getKLIntegraatio: () => mockKlint,
 }))
 
 vi.doMock('../lib/api-gw', () => ({
@@ -83,12 +82,15 @@ describe('getOfficialsLambda', () => {
   it('refreshes the officials from the Kennel Club and syncs them as officer users', async () => {
     authorizeMock.mockResolvedValueOnce({ ...mockUser, admin: true })
     mockReadEventTypes.mockResolvedValueOnce([{ active: true, eventType: 'NOME-B', official: true }])
-    mockKLAPI.lueKoemuodonKoetoimitsijat.mockResolvedValueOnce({
+    mockKlint.lueKennelpiirit.mockResolvedValueOnce({
+      json: [{ kennelpiiri: 'Helsinki', numero: 5 }],
+      status: 200,
+    })
+    mockKlint.lueKoetoimitsijat.mockResolvedValueOnce({
       json: [
         {
           jäsennumero: 7,
-          kennelpiiri: 'Helsinki',
-          koemuodot: [{ koemuoto: 'NOME-B', lyhenne: 'NOME-B' }],
+          kennelpiiri: 5,
           nimi: 'henkilö testi',
           paikkakunta: 'espoo',
           puhelin: '040',
@@ -102,13 +104,14 @@ describe('getOfficialsLambda', () => {
     const res = await getOfficialsLambda(constructAPIGwEvent({}, { query: { refresh: 'true' } }))
 
     const entry = expect.objectContaining({
+      district: 'Helsinki',
       email: 'testi@example.com',
       eventTypes: ['NOME-B'],
       id: 7,
     })
     expect(res.statusCode).toEqual(200)
-    expect(mockKLAPI.lueKoemuodonKoetoimitsijat).toHaveBeenCalledWith({ Kieli: 1, Koemuoto: 'NOME-B' })
-    expect(mockKLAPI.lueKoemuodonYlituomarit).not.toHaveBeenCalled()
+    expect(mockKlint.lueKoetoimitsijat).toHaveBeenCalledWith({ koemuoto: 'NOME-B' })
+    expect(mockKlint.lueYlituomarit).not.toHaveBeenCalled()
     expect(mockWriteAll).toHaveBeenCalledWith([entry])
     expect(mockUpdateUsers).toHaveBeenCalledWith([entry], 'officer')
     expect(mockPublishAdminDataInvalidation).toHaveBeenCalledWith(['officials', 'users'])

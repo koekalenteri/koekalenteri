@@ -1,14 +1,13 @@
-import KLAPI from '../lib/KLAPI'
+import { getKLIntegraatio } from '../lib/KLIntegraatio'
 import { fetchOfficialsForEventTypes, updateOfficials } from '../lib/official'
 import { createOfficialDirectoryLambda } from '../lib/officialDirectory'
 import { readOfficialsIncludingDeleted } from '../lib/repositories/officialRepository'
-import { getKLAPIConfig } from '../lib/secrets'
 import { publishAdminDataInvalidation } from '../lib/ws/actions'
 
 export default createOfficialDirectoryLambda({
   collection: 'officials',
   fetch: fetchOfficialsForEventTypes,
-  klapi: () => new KLAPI(getKLAPIConfig),
+  klint: getKLIntegraatio,
   onRefreshed: publishAdminDataInvalidation,
   readAll: readOfficialsIncludingDeleted,
   role: 'officer',

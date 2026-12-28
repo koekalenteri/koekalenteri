@@ -1,5 +1,5 @@
 import type { JsonOfficial, Official } from '../../types'
-import type KLAPI from './KLAPI'
+import type { DirectoryApi, FetchedDirectory } from './officialDirectory'
 import { vi } from 'vitest'
 import { loggedLines } from '../test-utils/logs'
 
@@ -18,6 +18,13 @@ vi.doMock('./repositories/officialRepository', () => ({
   writeOfficials: mockBatchWrite,
 }))
 
+/** The lists of both types as read, with these people on them. */
+const listed = (people: FetchedDirectory['people']): FetchedDirectory => ({
+  people,
+  read: ['NOME-A', 'NOME-B'],
+  unread: [],
+})
+
 const { fetchOfficialsForEventTypes, updateOfficials } = await import('./official')
 
 describe('official', () => {
@@ -28,140 +35,63 @@ describe('official', () => {
   })
 
   describe('fetchOfficialsForEventTypes', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const mockReadOfficials = vi.fn<KLAPI['lueKoemuodonKoetoimitsijat']>().mockResolvedValue({ json: [], status: 200 })
-    const mockKlapi = {
-      lueKoemuodonKoetoimitsijat: mockReadOfficials,
-      // The code under test calls only this method; the partial double converts here.
-    } as unknown as KLAPI
-    it('should return empty array for empty eventTypes input', async () => {
-      const result = await fetchOfficialsForEventTypes(mockKlapi, [])
-      expect(result).toEqual([])
-      expect(mockReadOfficials).not.toHaveBeenCalled()
-    })
+    it("reads the officials' own list of each event type", async () => {
+      const person = {
+        jäsennumero: 1,
+        kennelpiiri: 5,
+        nimi: 'testinen testi',
+        paikkakunta: 'jossain',
+        puhelin: '040',
+        sähköposti: 'Testi1@example.com',
+      }
+      const read = vi.fn<DirectoryApi['lueKoetoimitsijat']>().mockResolvedValue({ json: [person], status: 200 })
+      const klint: DirectoryApi = {
+        lueKennelpiirit: async () => ({ json: [{ kennelpiiri: 'Piiri', numero: 5 }], status: 200 }),
+        lueKoetoimitsijat: read,
+        lueYlituomarit: vi.fn(),
+      }
 
-    it('should call klapi for each event type', async () => {
-      const result = await fetchOfficialsForEventTypes(mockKlapi, ['NOME-A', 'NOME-B'])
-      expect(result).toEqual([])
-      expect(mockReadOfficials).toHaveBeenCalledWith({ Kieli: 1, Koemuoto: 'NOME-A' })
-      expect(mockReadOfficials).toHaveBeenCalledWith({ Kieli: 1, Koemuoto: 'NOME-B' })
-      expect(mockReadOfficials).toHaveBeenCalledTimes(2)
-    })
+      const result = await fetchOfficialsForEventTypes(klint, ['NOME-A', 'NOME-B'])
 
-    it('should abort if some call fails', async () => {
-      mockReadOfficials
-        .mockResolvedValueOnce({ json: [], status: 200 })
-        .mockResolvedValueOnce({ error: 'error', status: 500 })
-      const result = await fetchOfficialsForEventTypes(mockKlapi, ['NOME-A', 'NOME-B'])
-
-      expect(result).toBeUndefined()
-      expect(loggedLines(errorSpy)).toEqual([
-        expect.objectContaining({
-          context: 'fetchOfficialsForEventTypes',
-          error: 'error',
-          eventType: 'NOME-B',
-          label: 'officials',
-          message: 'failed to fetch official directory, aborting',
-          status: 500,
-        }),
-      ])
-    })
-
-    it('should not return duplicates', async () => {
-      mockReadOfficials
-        .mockResolvedValueOnce({
-          json: [
-            {
-              jäsennumero: 1,
-              kennelpiiri: 'piiri',
-              koemuodot: [
-                { koemuoto: '', lyhenne: 'NOME-A' },
-                { koemuoto: '', lyhenne: 'NOME-B' },
-              ],
-              nimi: 'toimari 1',
-              paikkakunta: 'jossain ',
-              puhelin: 'puh',
-              sähköposti: 'toumari1@example.com',
-            },
-          ],
-          status: 200,
-        })
-        .mockResolvedValueOnce({
-          json: [
-            {
-              jäsennumero: 1,
-              kennelpiiri: 'piiri',
-              koemuodot: [
-                { koemuoto: '', lyhenne: 'NOME-A' },
-                { koemuoto: '', lyhenne: 'NOME-B' },
-              ],
-              nimi: 'toimitsija 1',
-              paikkakunta: 'jossain ',
-              puhelin: 'puh',
-              sähköposti: 'toumari1@example.com',
-            },
-            {
-              jäsennumero: 2,
-              kennelpiiri: 'piiri',
-              koemuodot: [{ koemuoto: '', lyhenne: 'NOME-B' }],
-              nimi: 'toimitsija 2',
-              paikkakunta: 'jossain ',
-              puhelin: 'puh',
-              sähköposti: 'toumari2@example.com',
-            },
-          ],
-          status: 200,
-        })
-      const result = await fetchOfficialsForEventTypes(mockKlapi, ['NOME-A', 'NOME-B'])
-
-      expect(result).toMatchInlineSnapshot(`
-        [
+      expect(read.mock.calls).toEqual([[{ koemuoto: 'NOME-A' }], [{ koemuoto: 'NOME-B' }]])
+      expect(result).toEqual({
+        people: [
           {
-            "district": "piiri",
-            "email": "toumari1@example.com",
-            "eventTypes": [
-              "NOME-A",
-              "NOME-B",
-            ],
-            "id": 1,
-            "location": "Jossain ",
-            "name": "Toimari 1",
-            "phone": "puh",
+            district: 'Piiri',
+            email: 'testi1@example.com',
+            eventTypes: ['NOME-A', 'NOME-B'],
+            id: 1,
+            location: 'Jossain',
+            name: 'Testinen Testi',
+            phone: '040',
           },
-          {
-            "district": "piiri",
-            "email": "toumari2@example.com",
-            "eventTypes": [
-              "NOME-B",
-            ],
-            "id": 2,
-            "location": "Jossain ",
-            "name": "Toimitsija 2",
-            "phone": "puh",
-          },
-        ]
-      `)
+        ],
+        read: ['NOME-A', 'NOME-B'],
+        unread: [],
+      })
     })
   })
 
   describe('updateOfficials', () => {
     it('should do nothing with empty array', async () => {
-      await updateOfficials([])
+      await updateOfficials(listed([]))
 
       expect(mockReadAll).not.toHaveBeenCalled()
       expect(mockBatchWrite).not.toHaveBeenCalled()
     })
 
     it('should add new officials', async () => {
-      await updateOfficials([
-        {
-          district: 'some district',
-          email: 'test@example.com',
-          eventTypes: ['NOME-B'],
-          id: 0,
-          name: 'test',
-        },
-      ])
+      await updateOfficials(
+        listed([
+          {
+            district: 'some district',
+            email: 'test@example.com',
+            eventTypes: ['NOME-B'],
+            id: 0,
+            name: 'test',
+          },
+        ])
+      )
 
       expect(mockReadAll).toHaveBeenCalledTimes(1)
       expect(mockBatchWrite).toHaveBeenCalledTimes(1)
@@ -197,16 +127,18 @@ describe('official', () => {
       }
       mockReadAll.mockResolvedValueOnce([existing])
 
-      await updateOfficials([
-        {
-          district: existing.district,
-          email: existing.email,
-          eventTypes: ['NOME-B', 'NOME-A'],
-          id: existing.id,
-          location: 'home',
-          name: existing.name,
-        },
-      ])
+      await updateOfficials(
+        listed([
+          {
+            district: existing.district,
+            email: existing.email,
+            eventTypes: ['NOME-B', 'NOME-A'],
+            id: existing.id,
+            location: 'home',
+            name: existing.name,
+          },
+        ])
+      )
 
       expect(mockReadAll).toHaveBeenCalledTimes(1)
       expect(mockBatchWrite).toHaveBeenCalledTimes(1)
@@ -249,7 +181,7 @@ describe('official', () => {
         name: 'other',
       }
 
-      await updateOfficials([added])
+      await updateOfficials(listed([added]))
 
       expect(mockReadAll).toHaveBeenCalledTimes(1)
       expect(mockBatchWrite).toHaveBeenCalledTimes(1)
@@ -298,7 +230,7 @@ describe('official', () => {
       it('is restored with what the app stored for it, though the Kennel Club fields did not change', async () => {
         mockReadAll.mockResolvedValueOnce([structuredClone(deleted)])
 
-        await updateOfficials([back])
+        await updateOfficials(listed([back]))
 
         expect(mockBatchWrite).toHaveBeenCalledTimes(1)
         expect(mockBatchWrite).toHaveBeenCalledWith([
@@ -322,7 +254,7 @@ describe('official', () => {
       it('is restored with the changed Kennel Club fields', async () => {
         mockReadAll.mockResolvedValueOnce([structuredClone(deleted)])
 
-        await updateOfficials([{ ...back, location: 'home' }])
+        await updateOfficials(listed([{ ...back, location: 'home' }]))
 
         expect(mockBatchWrite).toHaveBeenCalledTimes(1)
         expect(mockBatchWrite).toHaveBeenCalledWith([
