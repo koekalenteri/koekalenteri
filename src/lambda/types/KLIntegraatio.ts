@@ -124,6 +124,17 @@ export type KLIntPaikkakunta = {
   paikkakunta_SV: string
 }
 
+/**
+ * One association of Yleista/Yhdistykset (Testi2, 28.12.2026: 1294). The list has every association, not
+ * only the ones that hold trials.
+ */
+export type KLIntYhdistys = {
+  jäsennumero: number
+  /** The district's number, 0 for a breed association. */
+  kennelpiiri: number
+  yhdistys: string
+}
+
 /** One format of Koe/Koemuodot (Testi2, 28.12.2026). Four of the 63 have an empty name in Swedish and English. */
 export type KLIntKoemuotoListassa = {
   /** The abbreviation, such as NOME-B. */
