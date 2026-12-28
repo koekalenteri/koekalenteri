@@ -204,9 +204,11 @@ describe('getOrganizersLambda', () => {
     mockLueYhdistykset.mockResolvedValueOnce({
       json: [
         { jäsennumero: '123', yhdistys: 'New 1' },
-        { jäsennumero: '456', yhdistys: 'Same' },
-        { jäsennumero: '789', yhdistys: 'New 3' },
-        { jäsennumero: '999', yhdistys: 'Added' },
+        { jäsennumero: '456', yhdistys: ' Same ' },
+        { yhdistys: 'No number' },
+        { jäsennumero: '5' },
+        { jäsennumero: '789', yhdistys: ' New 3 ' },
+        { jäsennumero: '999', yhdistys: ' Added ' },
       ],
       status: 200,
     })
@@ -230,6 +232,7 @@ describe('getOrganizersLambda', () => {
   it.each([
     { status: 403 },
     { error: 'timeout', status: 0 },
+    { json: {}, status: 200 },
     { json: [], status: 200 },
     { json: [{ jäsennumero: 123, yhdistys: '' }, { yhdistys: 'No number' }], status: 200 },
   ])('changes no organizer for the answer %j', async (answer) => {
@@ -247,6 +250,6 @@ describe('getOrganizersLambda', () => {
     expect(mockRenameOrganizer).not.toHaveBeenCalled()
     expect(mockAddOrganizers).not.toHaveBeenCalled()
     expect(mockResponse).toHaveBeenCalledWith(200, organizers, expect.anything())
-    expect(errorSpy).toHaveBeenCalledTimes(answer.status === 200 ? 0 : 1)
+    expect(errorSpy).toHaveBeenCalledTimes(Array.isArray(answer.json) ? 0 : 1)
   })
 })
