@@ -119,4 +119,5 @@ what the tester should try, add a Jira comment saying what changed, with the PR 
 disagree with a finding, say why with evidence;
 do not quietly skip it. Report what you changed per finding.
 
-Never touch production, not even to read, without the user's permission.
+Never touch production, not even to read, without the user's permission. The public trials (the
+calendar and a trial's public details, without signing in) may be read freely.

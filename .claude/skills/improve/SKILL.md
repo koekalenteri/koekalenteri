@@ -156,5 +156,6 @@ state, the questions asked and their answers, and what waits on the user. Then t
 
 - No change reduces quality checking without the user's answer.
 - The numbers come from `retro.mjs`, never from an agent's report or a transcript read by hand.
-- Production only with the user's permission, also for reading.
+- Production only with the user's permission, also for reading. The public trials (the calendar and a trial's
+  public details, without signing in) may be read freely.
 - Agents never merge, queue, enable auto-merge or push to main.

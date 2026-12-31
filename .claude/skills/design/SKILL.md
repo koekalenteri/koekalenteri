@@ -101,4 +101,5 @@ on an open PR. Then the card:
   a footprint does not narrow, rather than guess narrow.
 - No Jira changes here, except Blocks links between issues that the design shows the user agreed
   to.
-- Production only with the user's permission, also for reading.
+- Production only with the user's permission, also for reading. The public trials (the calendar and a trial's
+  public details, without signing in) may be read freely.

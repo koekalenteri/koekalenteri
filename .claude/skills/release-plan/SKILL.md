@@ -96,4 +96,5 @@ step as a card the user pastes into a new session:
 - Asks, then records; never the other way round.
 - An issue held by a PR, a branch or a session stays out of every area; the report lists it under
   "Jo käynnissä".
-- Production only with the user's permission, also for reading.
+- Production only with the user's permission, also for reading. The public trials (the calendar and a trial's
+  public details, without signing in) may be read freely.

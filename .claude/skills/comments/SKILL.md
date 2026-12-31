@@ -26,7 +26,8 @@ For every listed issue read the open comments and the thread before them, with
 show or link (`/rest/api/3/attachment/content/<id>`) and look at it; a `blob:` image in a comment
 is an attachment, not something unreadable. Link to the environment the tester used (dev, test)
 and read the state there when it settles the question. Production only with the user's
-permission, also for reading.
+permission, also for reading. The public trials (the calendar and a trial's public details,
+without signing in) may be read freely.
 
 ## 3. Sort
 

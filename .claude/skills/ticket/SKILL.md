@@ -222,7 +222,8 @@ When the user approves an issue for something found while working on `<KEY>`:
 ## Rules
 
 - No CI, test or Sonar housekeeping issues in Jira; those PRs carry no issue key.
-- Production only with the user's permission, also for reading.
+- Production only with the user's permission, also for reading. The public trials (the calendar and a trial's
+  public details, without signing in) may be read freely.
 - Agents never merge, queue, enable auto-merge or push to main. Only the orchestrator queues, in
   step 6.
 - A PR is a draft until step 6 says otherwise, and only the orchestrator marks it ready. A review
